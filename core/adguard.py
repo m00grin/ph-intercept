@@ -101,7 +101,8 @@ class _SessionAuth(httpx.Auth):
         if now < self._basic_until:
             self._check_basic(request, (yield self._basic(request)))
             return
-        if now < self._retry_at:
+        # A login in progress also sets _retry_at; wait for it rather than going out bare.
+        if now < self._retry_at and not self._lock.locked():
             yield self._without_credentials(request)
             return
         async with self._lock:
