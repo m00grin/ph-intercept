@@ -205,28 +205,16 @@ Use the tags from [Image Tags](#image-tags).
 
 ### Podman
 
-The image runs under Podman, rootless included. Podman ignores the image's built-in healthcheck, so the command below sets it. Store the password as a Podman secret first:
+Works rootless. Store the password as a Podman secret, then run, with `BLOCKER_URL` set as in the [Quick Start](#quick-start):
 
 ```bash
 read -rsp 'Password: ' pw; printf '%s' "$pw" | podman secret create ph-intercept-password -; unset pw
-```
-
-Then start the container, with `BLOCKER_URL` set as in the [Quick Start](#quick-start):
-
-```bash
-podman run -d --name ph-intercept --restart unless-stopped \
-  -p 4653:4653 \
-  -e BLOCKER_URL=http://CHANGE.ME \
+podman run -d --name ph-intercept -p 4653:4653 -e BLOCKER_URL=http://CHANGE.ME \
   --secret ph-intercept-password,type=env,target=BLOCKER_PASSWORD \
-  -v ph-intercept-data:/app/data \
-  --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --memory 128m --pids-limit 20 \
-  --health-cmd "wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status" \
-  --health-interval 30s --health-start-period 20s \
-  quay.io/m00grin/ph-intercept:latest
+  -v ph-intercept-data:/app/data quay.io/m00grin/ph-intercept:latest
 ```
 
-Add `-e BLOCKER_USERNAME=admin` for AdGuard Home or Technitium. `podman healthcheck run ph-intercept` should print nothing and exit 0 once it is up.
+Podman ignores the image's built-in healthcheck. To get one, add `--health-cmd "wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status"`.
 
 ### Build from source
 
