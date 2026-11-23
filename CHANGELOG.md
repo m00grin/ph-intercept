@@ -11,6 +11,7 @@ Planned as 1.7.0. Click or tap any ship to scan it and see what your ad-blocker 
 ### Added
 
 - **Ship scans** -- click or tap a ship and a reticle locks on while a panel shows its domain's recent activity (how often it was queried, the share blocked, when it was last seen, and for answered queries the upstream server, reply time, and CNAME), the devices asking for it, and what blocked or allowed it: lists by name, your own rules, and blocks through a CNAME. Works with all four ad-blockers and on both sides of 2-player, where the panel names the ad-blocker the ship came from. A scan only reads, costs one request to the ad-blocker, and is shared between open screens for 5 seconds. With `READ_ONLY` scans are off; `HIDE_DOMAIN` and `HIDE_CLIENT` still allow them, without the domain or device names. See [Scanning a ship](README.md#scanning-a-ship).
+- **Quay mirror** -- releases are also published, unchanged, to `quay.io/m00grin/ph-intercept`, next to Codeberg and GitLab.
 
 ### Fixed
 
