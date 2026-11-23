@@ -568,3 +568,111 @@ async def p2_config_error(http_client: httpx.AsyncClient | None) -> str | None:
     if http_client:
         return await probe_p2(http_client)
     return None
+
+
+# ── Scan: what this Technitium knows about one domain (shaped for core.scan) ──
+
+def _iso_time(s) -> float | None:
+    from datetime import datetime
+    try:
+        s = str(s).rstrip("Z")
+        if "." in s:
+            head, frac = s.split(".", 1)
+            s = f"{head}.{frac[:6]}"
+        return datetime.fromisoformat(s + "+00:00").timestamp()
+    except Exception:
+        return None
+
+
+def _zone_hit(envelope: dict | None, name: str) -> bool:
+    return any(str(r.get("name", "")).lower() == name for r in _response(envelope).get("records") or [])
+
+
+_ZONE_DEPTH = 6   # names checked at most: zone entries are the exact name or sit near the registrable one
+
+
+async def _zone_match(http_client: httpx.AsyncClient, inst: _Instance, zone: str, domain: str) -> str | None:
+    """The domain or parent your allowed/blocked zone holds, nearest first."""
+    labels = domain.lower().split(".")
+    names = [".".join(labels[i:]) for i in range(len(labels) - 1)] or [domain.lower()]
+    if len(names) > _ZONE_DEPTH:
+        names = names[:1] + names[-(_ZONE_DEPTH - 1):]   # the name itself, then the shortest parents
+    found = await asyncio.gather(*(
+        _api_call(http_client, inst, f"{zone}/list", {"domain": n}, timeout=5.0) for n in names
+    ))
+    for n, env in zip(names, found):
+        if _zone_hit(env, n):
+            return n
+    return None
+
+
+async def _scan(http_client: httpx.AsyncClient, inst: _Instance, domain: str) -> dict:
+    from .scan import SAMPLE
+    base = {"name": inst.log_app, "classPath": inst.log_class, "pageNumber": "1"}
+    log_env, first_env = await asyncio.gather(
+        _api_call(http_client, inst, "logs/query",
+                  {**base, "qname": domain, "entriesPerPage": str(SAMPLE), "descendingOrder": "true"}, timeout=5.0),
+        _api_call(http_client, inst, "logs/query",
+                  {**base, "entriesPerPage": "1", "descendingOrder": "false"}, timeout=5.0),
+    )
+    if log_env is None:
+        return {"error": "Technitium query log unavailable"}
+    body = _response(log_env)
+    records, blocked_types = [], set()
+    for e in body.get("entries") or []:
+        rt = str(e.get("responseType") or "")
+        kind = _source_for(rt)
+        if kind == "blocked":
+            blocked_types.add(rt.lower())
+        cname = ""
+        for part in str(e.get("answer") or "").split(","):
+            part = part.strip()
+            if part.upper().startswith("CNAME "):
+                cname = part[6:].strip().rstrip(".")
+                break
+        rtt = e.get("responseRtt")
+        records.append({
+            "t": _iso_time(e.get("timestamp")),
+            "kind": kind,
+            "client": e.get("clientIpAddress") or "",
+            "ms": float(rtt) if isinstance(rtt, (int, float)) else None,
+            "cname": cname,
+        })
+    first = (_response(first_env).get("entries") or [{}])[0] if first_env else {}
+
+    matches = []
+    # Only the zone that could explain what happened: blocked rows -> blocked zone,
+    # answered rows -> allowed zone (an allowed entry is what lets a listed name through).
+    answered = any(r["kind"] != "blocked" for r in records)
+
+    async def none():
+        return None
+    allowed_at, blocked_at = await asyncio.gather(
+        _zone_match(http_client, inst, "allowed", domain) if answered or not records else none(),
+        _zone_match(http_client, inst, "blocked", domain) if blocked_types or not records else none(),
+    )
+    if allowed_at:
+        matches.append({"allow": True, "mine": True, "label": "Your allowed zone", "pattern": allowed_at})
+    if blocked_at:
+        matches.append({"mine": True, "label": "Your blocked zone", "pattern": blocked_at})
+    if "upstreamblocked" in blocked_types:
+        matches.append({"label": "Blocked by the upstream server"})
+    if not blocked_at and blocked_types - {"upstreamblocked"}:
+        urls = _response(await _api_call(http_client, inst, "settings/get", timeout=5.0)).get("blockListUrls") or []
+        note = "Technitium doesn't say which list"
+        matches.append({"label": f"One of your {len(urls)} block lists" if len(urls) > 1 else "A block list",
+                        "note": note, "url": urls[0] if len(urls) == 1 else ""})
+    return {
+        "records": records,
+        "total": body.get("totalEntries"),
+        "since": _iso_time(first.get("timestamp")) if first else None,
+        "matches": matches,
+    }
+
+
+async def scan(http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await _scan(http_client, _p1, domain)
+
+
+async def scan_p2(http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await _scan(http_client, _p2, domain)

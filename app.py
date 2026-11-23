@@ -30,6 +30,7 @@ from core import settings as _settings
 from core.detect import identify
 from core.multiplayer import get_status as mp_status, set_mode as mp_set_mode
 from core.providers import Slot, p2_config_error, surface
+from core.scan import scan as run_scan
 
 logger = logging.getLogger("ph-intercept")
 _COLOR = _banner.COLOR
@@ -598,6 +599,24 @@ async def pihole2_gravity_update(_request: Request) -> JSONResponse:
     return JSONResponse(await trigger_p2_gravity_update(_http_client2))
 
 
+async def _scan_side(request: Request, target, client) -> JSONResponse:
+    if READ_ONLY:
+        return JSONResponse({"error": "scan is off in read-only mode"}, status_code=403)
+    if target is None or client is None:
+        return JSONResponse({"error": "not configured"}, status_code=400)
+    slot = 1 if target is _P1 else 2
+    result = await run_scan(slot, target.scan, client, request.query_params.get("domain", ""))
+    return JSONResponse(result, status_code=400 if result.get("error") == "bad domain" else 200)
+
+
+async def pihole_scan(request: Request) -> JSONResponse:
+    return await _scan_side(request, _P1, _http_client)
+
+
+async def pihole2_scan(request: Request) -> JSONResponse:
+    return await _scan_side(request, _P2 if TWO_PLAYER_LOCAL_CONFIGURED else None, _http_client2)
+
+
 async def pihole_events(request: Request) -> StreamingResponse:
     return _event_stream(1, add_ws_client, remove_ws_client, reset_watermark)
 
@@ -612,10 +631,12 @@ app = Starlette(
         Route("/api/2p/status", two_player_status),
         Route("/api/2p/mode", two_player_set_mode, methods=["POST"]),
         Route("/api/pihole/events", pihole_events),
+        Route("/api/pihole/scan", pihole_scan),
         Route("/api/pihole2/stats", pihole2_stats),
         Route("/api/pihole2/toggle", pihole2_toggle, methods=["POST"]),
         Route("/api/pihole2/gravity-update", pihole2_gravity_update, methods=["POST"]),
         Route("/api/pihole2/events", pihole2_events),
+        Route("/api/pihole2/scan", pihole2_scan),
         Mount("/static", StaticFiles(directory=_base / "static"), name="static"),
         Mount("/bg", _OptionalStaticFiles(directory=_base / "static" / "bg", check_dir=False), name="bg"),
     ],
