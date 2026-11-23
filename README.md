@@ -252,6 +252,36 @@ WantedBy=default.target
 
 Then `systemctl --user daemon-reload && systemctl --user start ph-intercept`. On a server nobody logs in to, run `loginctl enable-linger` once so either way starts at boot.
 
+### Kubernetes
+
+[kubernetes/ph-intercept.yaml](kubernetes/ph-intercept.yaml) is one plain manifest: a Namespace, a Deployment, a ClusterIP Service on port 4653, and a small volume for 2-player state. It passes the `restricted` Pod Security Standard, which its namespace enforces, and keeps the compose file's hardening and limits. The password is read from a Secret as a file, never from an environment variable. Tested on Kubernetes 1.37 with kind and k3s.
+
+Download it, set `BLOCKER_URL`, then:
+
+```bash
+kubectl create namespace ph-intercept --save-config
+read -rsp 'Password: ' pw; printf '%s' "$pw" | kubectl -n ph-intercept create secret generic ph-intercept --from-file=BLOCKER_PASSWORD=/dev/stdin; unset pw
+kubectl apply -f ph-intercept.yaml
+```
+
+- **Reaching it:** `kubectl -n ph-intercept port-forward svc/ph-intercept 4653`, or put an Ingress or Gateway in front, or make the Service `type: LoadBalancer`. The live event stream tells proxies not to buffer it, and works through Traefik as is.
+- **More settings:** add them to `env` the same way. Each secret is another key in the same Secret plus a `_FILE` entry, such as `BLOCKER2_PASSWORD_FILE` set to `/run/secrets/ph-intercept/BLOCKER2_PASSWORD`. Blocky has no login: skip the Secret and delete the `BLOCKER_PASSWORD_FILE` entry.
+- **Kustomize or Argo CD:** the image is pinned to a release, so use the folder at that release's tag as a base:
+
+  ```yaml
+  resources:
+    - https://github.com/m00grin/ph-intercept//kubernetes?ref=v1.6.0
+  patches:
+    - target: {kind: Deployment, name: ph-intercept}
+      patch: |
+        - op: replace
+          path: /spec/template/spec/containers/0/env/0/value
+          value: http://192.168.1.2
+  ```
+
+- **User namespaces:** on Kubernetes 1.36 or newer, with Linux 6.3 or newer and containerd 2.0 or newer, add `hostUsers: false` to the pod spec so the container's user maps to an unprivileged one on the node. It isn't on by default because pods won't start on nodes without that support, or with NFS volumes.
+- **Process limit:** Kubernetes has no per-pod setting for the compose file's 20-process cap; your cluster sets it for every pod (`podPidsLimit` in the kubelet config).
+
 ### Other platforms
 
 - **TrueNAS 25.10:** **Apps → Discover → ⋮ → Install via YAML**. Paste the [Quick Start](#quick-start) compose with your `BLOCKER_URL`, and replace `${BLOCKER_PASSWORD}` with the password itself, since there is no `.env` file.
