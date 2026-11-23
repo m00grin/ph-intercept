@@ -252,6 +252,18 @@ Ship weapon color tracks tier: green for tier 1, cyan for tier 2, gold for tier 
 
 ---
 
+## Scanning a ship
+
+Click or tap any ship to scan it. A reticle locks on and follows it, and a panel shows what your ad-blocker knows about that domain:
+
+- **Activity:** how often it was queried and over what window, the share blocked, when it was last seen, and for answered queries the upstream server, reply time, and CNAME.
+- **Devices:** which devices asked for it.
+- **Blocked by / Allowed by:** the lists and your own rules that match, including blocks through a CNAME.
+
+What a scan shows depends on the ad-blocker: Technitium doesn't report which block list matched, and Blocky reports its denylist group and searches the newest 4 MB of its query log. In 2-player mode the panel names the ad-blocker the ship came from. A scan only reads; close it with the ×, Esc, or a click anywhere else.
+
+---
+
 ## The ship
 
 The ship targets and destroys blocked entities autonomously. At five on-screen threats a support drone launches and flanks; at ten a second drone deploys. Drones are recalled when the threat count drops.
@@ -342,9 +354,9 @@ All configuration is via environment variables in `compose.yaml`.
 | `BG_MODE` | `starfield` | Default background: `starfield` · `nebula` · `outrun` · `dark`. Switchable live in-app. |
 | `SKY_PRESET` | `summer_triangle` | Default sky region: `summer_triangle` · `orion` · `scorpius` · `southern_cross`. Switchable live in-app. |
 | `BG_IMAGE` | `""` | Custom image URL or `/bg/filename.jpg`. When set, it's the default and enables the in-app `CUSTOM` option; blank leaves `CUSTOM` disabled. |
-| `READ_ONLY` | `false` | Set to `true` for a wall display or a page others can open: the server refuses every request that changes something (blocking toggle, list update, 2-player mode) with HTTP 403, and the HUD disables or hides those controls. Status and stats stay visible. |
-| `HIDE_CLIENT` | `false` | Set to `true` to drop the client name or IP from every query before it is sent to the browser. The in-app `CLIENT` toggle is hidden. |
-| `HIDE_DOMAIN` | `false` | Set to `true` to replace every domain with an opaque token before it is sent to the browser (HMAC-SHA256 with a random key generated at each start, so tokens can't be looked up from a list of common domains). Repeat queries still group into tiers; domain labels, the letter fragments on a kill, and the in-app `DOMAIN` toggle are left out. |
+| `READ_ONLY` | `false` | Set to `true` for a wall display or a page others can open: the server refuses every request that changes something (blocking toggle, list update, 2-player mode) with HTTP 403, and the HUD disables or hides those controls. Ship scans are off too. Status and stats stay visible. |
+| `HIDE_CLIENT` | `false` | Set to `true` to drop the client name or IP from every query before it is sent to the browser. The in-app `CLIENT` toggle is hidden, and ship scans show only how many devices asked. |
+| `HIDE_DOMAIN` | `false` | Set to `true` to replace every domain with an opaque token before it is sent to the browser (HMAC-SHA256 with a random key generated at each start, so tokens can't be looked up from a list of common domains). Repeat queries still group into tiers; domain labels, the letter fragments on a kill, and the in-app `DOMAIN` toggle are left out. Ship scans still work (the server looks the token up), without the domain, CNAMEs, or matched list patterns. |
 | `IGNORE_DOMAINS` | _(unset)_ | Comma-separated regex patterns. Domains that match spawn no ships, on both sides. Case-insensitive; escape literal dots (`\.local$`). Example: `.*\.local$,.*\.internal$` |
 | `IGNORE_CLIENTS` | _(unset)_ | Comma-separated regex patterns, matched against the client name and IP. Queries from matching clients spawn no ships, on both sides. Case-insensitive; escape literal dots (`^192\.168\.1\.99$`). Example: `^uptime-kuma$,^10\.0\.0\.5$` |
 | `BLOCKER_IGNORE_DOMAINS`, `BLOCKER_IGNORE_CLIENTS` | _(unset)_ | Same, for player 1's side only. `BLOCKER2_IGNORE_*` for player 2's. |

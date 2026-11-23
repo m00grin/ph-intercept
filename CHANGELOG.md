@@ -4,6 +4,25 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
+## [Unreleased]
+
+Planned as 1.7.0. Click or tap any ship to scan it and see what your ad-blocker knows about that domain. Plus the fixes from the 1.6.1 list.
+
+### Added
+
+- **Ship scans** -- click or tap a ship and a reticle locks on while a panel shows its domain's recent activity (how often it was queried, the share blocked, when it was last seen, and for answered queries the upstream server, reply time, and CNAME), the devices asking for it, and what blocked or allowed it: lists by name, your own rules, and blocks through a CNAME. Works with all four ad-blockers and on both sides of 2-player, where the panel names the ad-blocker the ship came from. A scan only reads, costs one request to the ad-blocker, and is shared between open screens for 5 seconds. With `READ_ONLY` scans are off; `HIDE_DOMAIN` and `HIDE_CLIENT` still allow them, without the domain or device names. See [Scanning a ship](README.md#scanning-a-ship).
+
+### Fixed
+
+- **AdGuard Home: empty stats right after a login** -- the stats poll sends three requests at once, and the two that arrived while the first was logging in went out without credentials, so the first stats after startup and after every session expiry came back empty. They now wait for the login and use its session. Found running the unchanged 1.5.8 AdGuard Home compose on 1.6.0.
+- **`BLOCKER_URL` without `BLOCKER_TYPE` ignored an older `*_VERIFY_SSL`** -- for example `ADGUARD_VERIFY_SSL: "false"` next to `BLOCKER_URL`. Any older verify setting for that side set to false now turns certificate checks off from the start, like `BLOCKER_VERIFY_SSL`.
+
+### Security
+
+- **The SBOM lists Alpine's system packages** -- the image now keeps Alpine's installed-package list (72 KB), so the SBOM and scanners see musl, OpenSSL, zlib, CA certificates, and the rest, not only the Python packages. The `apk` tool itself is still removed. See [SECURITY.md](SECURITY.md#verifying-a-release).
+
+---
+
 ## [1.6.0] - 2026-11-22
 
 1.6 adds Blocky as a fourth supported ad-blocker, alongside Pi-hole, AdGuard Home, and Technitium. The two sides of 2-player can now run different ad-blockers, and one set of `BLOCKER_*` settings works for all four. Settings from earlier releases keep working.

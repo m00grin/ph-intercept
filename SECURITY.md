@@ -24,7 +24,7 @@ docker buildx imagetools inspect ghcr.io/m00grin/ph-intercept:latest --format '{
 
 The output names the Actions run (`runDetails.builder.id`) and the commit it built from (the `org.opencontainers.image.revision` label). That commit should match the one the signed tag points to, which ties the image to the source I signed.
 
-Releases after 1.5.8 also include an SBOM, a list of the packages inside each image: the Python packages and the Python runtime. Alpine's own system libraries aren't listed yet; that's planned for the next release.
+Releases after 1.5.8 also include an SBOM, a list of the packages inside each image. The 1.6.0 SBOM lists the Python packages and the Python runtime; from 1.7.0 it lists Alpine's system packages too (musl, OpenSSL, zlib, and the rest).
 
 ```bash
 docker buildx imagetools inspect ghcr.io/m00grin/ph-intercept:latest --format '{{json .SBOM}}'
