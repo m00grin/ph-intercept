@@ -203,6 +203,31 @@ GitHub is where the work happens and where every image is built. Each release is
 
 Use the tags from [Image Tags](#image-tags).
 
+### Podman
+
+The image runs under Podman, rootless included. Podman ignores the image's built-in healthcheck, so the command below sets it. Store the password as a Podman secret first:
+
+```bash
+read -rsp 'Password: ' pw; printf '%s' "$pw" | podman secret create ph-intercept-password -; unset pw
+```
+
+Then start the container, with `BLOCKER_URL` set as in the [Quick Start](#quick-start):
+
+```bash
+podman run -d --name ph-intercept --restart unless-stopped \
+  -p 4653:4653 \
+  -e BLOCKER_URL=http://CHANGE.ME \
+  --secret ph-intercept-password,type=env,target=BLOCKER_PASSWORD \
+  -v ph-intercept-data:/app/data \
+  --read-only --cap-drop ALL --security-opt no-new-privileges \
+  --memory 128m --pids-limit 20 \
+  --health-cmd "wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status" \
+  --health-interval 30s --health-start-period 20s \
+  quay.io/m00grin/ph-intercept:latest
+```
+
+Add `-e BLOCKER_USERNAME=admin` for AdGuard Home or Technitium. `podman healthcheck run ph-intercept` should print nothing and exit 0 once it is up.
+
 ### Build from source
 
 Prefer to build it yourself? Clone a release tag, check that I signed it, and build. The image builds natively for whatever architecture your machine is, with no buildx needed.
