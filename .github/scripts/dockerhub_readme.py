@@ -34,6 +34,16 @@ PROVIDERS = [
 # Links to a dropped subsection go to it on GitHub.
 DROP = ["Other Ways to Get It", "Testing"]
 DROP_SUB = ["Older settings"]
+# The GitHub README names every container runtime. Docker Hub readers run Docker, so
+# the page keeps the Docker wording: (GitHub text, Docker Hub text), "" drops it.
+DOCKER_WORDING = [
+    ("runs as a single container on Docker, Podman, or any other OCI runtime.",
+     "runs as a standalone Docker container."),
+    ("On Podman, `podman compose up -d` runs the same file; see [Podman](#podman) for starting it at boot.\n\n", ""),
+    ("- A container runtime: Docker with Compose, Podman, or any other OCI runtime\n", "- Docker with Compose\n"),
+    ("On Podman, `podman logs ph-intercept`.\n\n", ""),
+    ("(`/run/secrets/...`) or any secret mounted as a file.", "(`/run/secrets/...`)."),
+]
 BADGE_LINE = re.compile(r'^<a href="[^"]+"><img [^>]*src="https://img\.shields\.io/[^"]*"[^>]*></a>\n', re.MULTILINE)
 
 
@@ -187,6 +197,14 @@ def drop_subsections(body: str) -> str:
     return text
 
 
+def docker_wording(text: str) -> str:
+    for github, hub in DOCKER_WORDING:
+        if github not in text:
+            sys.exit(f"README.md no longer has this DOCKER_WORDING text: {github!r}")
+        text = text.replace(github, hub)
+    return text
+
+
 def strip_trailing_rule(body: str) -> str:
     return re.sub(r"\n---\s*$", "\n", body.rstrip() + "\n")
 
@@ -245,7 +263,7 @@ def fix_links(text: str) -> str:
 
 
 def build() -> str:
-    main_text = (ROOT / "README.md").read_text()
+    main_text = docker_wording((ROOT / "README.md").read_text())
     shared = fenced_comments(main_text)
     pre, sections = split_sections(main_text)
     pre = re.sub(r"\n{3,}", "\n\n", BADGE_LINE.sub("", pre))

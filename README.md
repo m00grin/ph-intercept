@@ -5,7 +5,7 @@
 <a href="https://github.com/m00grin/ph-intercept/actions/workflows/codeql.yml"><img alt="CodeQL status" src="https://img.shields.io/github/actions/workflow/status/m00grin/ph-intercept/codeql.yml?style=for-the-badge&label=CodeQL&logo=github&logoColor=fff"></a>
 <a href="https://www.bestpractices.dev/projects/16750"><img alt="OpenSSF Best Practices" src="https://img.shields.io/cii/level/16750?style=for-the-badge&label=OpenSSF%20Best%20Practices&logo=linuxfoundation&logoColor=fff"></a>
 
-A visualizer and dashboard for Pi-hole v6, AdGuard Home, Technitium DNS, and Blocky that runs as a standalone Docker container. It streams live DNS queries from your server and renders them as pixel-art friendlies and enemies. Blocked queries are destroyed by the ship, allowed queries fly through. Toggle blocking, set timed disables, update block lists, and switch ships from the HUD.
+A visualizer and dashboard for Pi-hole v6, AdGuard Home, Technitium DNS, and Blocky that runs as a single container on Docker, Podman, or any other OCI runtime. It streams live DNS queries from your server and renders them as pixel-art friendlies and enemies. Blocked queries are destroyed by the ship, allowed queries fly through. Toggle blocking, set timed disables, update block lists, and switch ships from the HUD.
 
 Designed to be dropped in alongside an existing DNS setup with no extra dependencies. Two ad-blockers, even different kinds, can run side by side in [local 2-player split-screen](#local-2-player-mode).
 
@@ -173,6 +173,8 @@ volumes:
 docker compose up -d
 ```
 
+On Podman, `podman compose up -d` runs the same file; see [Podman](#podman) for starting it at boot.
+
 Open `http://your-host:4653`.
 
 ---
@@ -205,16 +207,42 @@ Use the tags from [Image Tags](#image-tags).
 
 ### Podman
 
-Works rootless. Store the password as a Podman secret, then run, with `BLOCKER_URL` set as in the [Quick Start](#quick-start):
+Works rootless. The [Quick Start](#quick-start) compose runs unchanged with `podman compose up -d`. Podman has no daemon, so to bring it back after a reboot, also run `systemctl --user enable podman-restart.service`.
+
+To run it as a systemd service instead, with a healthcheck, use Quadlet. Store the password as a Podman secret:
 
 ```bash
 read -rsp 'Password: ' pw; printf '%s' "$pw" | podman secret create ph-intercept-password -; unset pw
-podman run -d --name ph-intercept -p 4653:4653 -e BLOCKER_URL=http://CHANGE.ME \
-  --secret ph-intercept-password,type=env,target=BLOCKER_PASSWORD \
-  -v ph-intercept-data:/app/data quay.io/m00grin/ph-intercept:latest
 ```
 
-Podman ignores the image's built-in healthcheck. To get one, add `--health-cmd "wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status"`.
+Save this as `~/.config/containers/systemd/ph-intercept.container`, with `BLOCKER_URL` set as in the Quick Start:
+
+```ini
+[Container]
+Image=quay.io/m00grin/ph-intercept:latest
+ContainerName=ph-intercept
+PublishPort=4653:4653
+Environment=BLOCKER_URL=http://CHANGE.ME
+Secret=ph-intercept-password,type=env,target=BLOCKER_PASSWORD
+Volume=ph-intercept-data:/app/data
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+Memory=128m
+PidsLimit=20
+HealthCmd=wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status
+HealthInterval=30s
+HealthStartPeriod=20s
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target
+```
+
+Then `systemctl --user daemon-reload && systemctl --user start ph-intercept`. On a server nobody logs in to, run `loginctl enable-linger` once so either way starts at boot.
 
 ### Build from source
 
@@ -232,7 +260,9 @@ docker build -t ph-intercept .
 
 `tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.6.0 && git checkout -q "$tag"` instead.
 
-Then use the [Quick Start](#quick-start) compose file, replacing its `image:` line with `image: ph-intercept`. Compose uses the image you just built, so there is nothing to pull. Then run `docker compose up -d`.
+On Podman, use `podman build --format docker -t ph-intercept .` to keep the image's healthcheck.
+
+Then use the [Quick Start](#quick-start) compose file, replacing its `image:` line with `image: ph-intercept`. Compose uses the image you just built, so there is nothing to pull. Then run `docker compose up -d` (or `podman compose up -d`).
 
 ---
 
@@ -372,7 +402,7 @@ All configuration is via environment variables in `compose.yaml`.
 | `IGNORE_DOMAINS` | _(unset)_ | Comma-separated regex patterns. Domains that match spawn no ships, on both sides. Case-insensitive; escape literal dots (`\.local$`). Example: `.*\.local$,.*\.internal$` |
 | `IGNORE_CLIENTS` | _(unset)_ | Comma-separated regex patterns, matched against the client name and IP. Queries from matching clients spawn no ships, on both sides. Case-insensitive; escape literal dots (`^192\.168\.1\.99$`). Example: `^uptime-kuma$,^10\.0\.0\.5$` |
 | `BLOCKER_IGNORE_DOMAINS`, `BLOCKER_IGNORE_CLIENTS` | _(unset)_ | Same, for player 1's side only. `BLOCKER2_IGNORE_*` for player 2's. |
-| `BLOCKER_PASSWORD_FILE` | _(unset)_ | Read the password from a file, for Docker secrets (`/run/secrets/...`). Also `BLOCKER_TOKEN_FILE` and `BLOCKER_USERNAME_FILE`. |
+| `BLOCKER_PASSWORD_FILE` | _(unset)_ | Read the password from a file, for Docker secrets (`/run/secrets/...`) or any secret mounted as a file. Also `BLOCKER_TOKEN_FILE` and `BLOCKER_USERNAME_FILE`. |
 | `LOG_LEVEL` | `info` | `info`: the banner, a line per player, and real events. `debug`: extra detail. `warning`: problems only. `error`: errors only. |
 
 The startup log shows what each player found and which settings it used. It never prints a password or token.
@@ -465,7 +495,7 @@ The other `BLOCKER2_*` settings work like their player 1 versions. A Blocky on p
 ## Requirements
 
 - One of: Pi-hole v6 (v5 is not compatible), AdGuard Home 0.107.52 or newer (1.0 included), Technitium DNS 13 or newer, or Blocky 0.28 or newer
-- Docker with Compose
+- A container runtime: Docker with Compose, Podman, or any other OCI runtime
 - Network route from the container to your ad-blocker
 - **Architecture:** `linux/amd64` · `linux/arm64` · `linux/arm/v7` · `linux/arm/v6` · `linux/386` · `linux/riscv64` · `linux/ppc64le`
 
@@ -482,6 +512,8 @@ If something's off, check the log first:
 ```bash
 docker logs ph-intercept
 ```
+
+On Podman, `podman logs ph-intercept`.
 
 It starts with the banner and a line per player. After that, ph-intercept logs one line when a problem starts and one when it clears, so a healthy setup stays quiet. For more detail, set `LOG_LEVEL: debug` and restart (it's chatty, so set it back after).
 
