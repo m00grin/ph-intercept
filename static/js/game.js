@@ -4095,6 +4095,9 @@
         shieldItems: (P1.shieldMenuItems || []).map(i => i.hitbox),
         p2ShieldItems: (P2.shieldMenuItems || []).map(i => i.hitbox),
       }),
+      // Live ships on one side, for tests that click or tap them (ship scans).
+      ships: side => (side === 2 ? P2 : P1).entities.filter(e => e.state !== 'shot')
+        .map(e => ({ x: e.x, y: e.y, domain: e.domain, type: e.type })),
       setBlocking: (e, t = null) => setBlocking(e, t),
       openShieldMenu: (side = 1) => { (side === 2 ? P2 : P1).shieldMenuOpen = true; },
       setP2Blocking: (e, t = null) => setP2Blocking(e, t),
