@@ -252,6 +252,11 @@ WantedBy=default.target
 
 Then `systemctl --user daemon-reload && systemctl --user start ph-intercept`. On a server nobody logs in to, run `loginctl enable-linger` once so either way starts at boot.
 
+### Other platforms
+
+- **TrueNAS 25.10:** **Apps → Discover → ⋮ → Install via YAML**. Paste the [Quick Start](#quick-start) compose with your `BLOCKER_URL`, and replace `${BLOCKER_PASSWORD}` with the password itself, since there is no `.env` file.
+- **Proxmox VE 9.1 or newer:** on a storage's **CT Templates**, use **Pull from OCI Registry** for `ghcr.io/m00grin/ph-intercept:latest`, then create a container from it. Add each setting as a line in `/etc/pve/lxc/<id>.conf`, such as `lxc.environment.runtime: BLOCKER_URL=http://192.168.1.2`, then start it. It gets its own IP, on port 4653. Proxmox calls these containers a tech preview; Docker or Podman in a VM or LXC works too.
+
 ### Build from source
 
 Prefer to build it yourself? Clone a release tag, check that I signed it, and build. The image builds natively for whatever architecture your machine is, with no buildx needed.
