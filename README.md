@@ -256,6 +256,7 @@ Then `systemctl --user daemon-reload && systemctl --user start ph-intercept`. On
 
 - **TrueNAS 25.10:** **Apps → Discover → ⋮ → Install via YAML**. Paste the [Quick Start](#quick-start) compose with your `BLOCKER_URL`, and replace `${BLOCKER_PASSWORD}` with the password itself, since there is no `.env` file.
 - **Proxmox VE 9.1 or newer:** on a storage's **CT Templates**, use **Pull from OCI Registry** for `ghcr.io/m00grin/ph-intercept:latest`, then create a container from it. Add each setting as a line in `/etc/pve/lxc/<id>.conf`, such as `lxc.environment.runtime: BLOCKER_URL=http://192.168.1.2`, then start it. It gets its own IP, on port 4653. Proxmox calls these containers a tech preview; Docker or Podman in a VM or LXC works too.
+- **Incus 6.3 or newer:** `incus remote add quay https://quay.io --protocol=oci`, then `incus launch quay:m00grin/ph-intercept:latest ph-intercept -c environment.BLOCKER_URL=http://192.168.1.2 -c environment.BLOCKER_PASSWORD=yourpassword -c limits.memory=128MiB -c limits.processes=20`. It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`.
 
 ### Build from source
 
