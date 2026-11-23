@@ -2,7 +2,7 @@ import logging
 import re
 
 from .log import configure as _configure_logging
-from .settings import PROVIDERS, display_url, resolve as _resolve
+from .settings import PROVIDERS, display_url, legacy_name, resolve as _resolve
 
 # The HTTP library logs every request URL at INFO, query string included. Keep it
 # to warnings so a raised log level can never print a URL's credentials.
@@ -151,9 +151,16 @@ def env_prefix(legacy: str, slot: int) -> str:
     return legacy if slot == 1 else f"{legacy}2"
 
 
+def _off(name: str) -> bool:
+    return _env.get(name, "true").strip().lower() in ("false", "0", "no")
+
+
+# Verification before an untyped BLOCKER_* side's provider is known. The HTTP client is
+# built then and kept, so an older per-provider setting (ADGUARD_VERIFY_SSL and friends)
+# must count already: any of them set to false means don't verify.
 _NEUTRAL_VERIFY = {
-    1: _env.get("BLOCKER_VERIFY_SSL", "true").strip().lower() not in ("false", "0", "no"),
-    2: _env.get("BLOCKER2_VERIFY_SSL", "true").strip().lower() not in ("false", "0", "no"),
+    slot: not (_off(neutral) or any(_off(legacy_name(p, slot, "verify_ssl")) for p in PROVIDERS))
+    for slot, neutral in ((1, "BLOCKER_VERIFY_SSL"), (2, "BLOCKER2_VERIFY_SSL"))
 }
 
 
