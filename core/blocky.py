@@ -1,4 +1,5 @@
 import asyncio
+import calendar
 import csv
 import json
 import logging
@@ -502,3 +503,121 @@ async def p2_config_error(http_client: httpx.AsyncClient | None) -> str | None:
     if not os.path.isdir(_p2.log_dir):
         return f"{p2_name_cap('blocky', 'Blocky')} query log not found at {_p2.log_dir}. Mount its queryLog.target there read-only"
     return None
+
+
+# ── Scan: what Blocky's query log says about one domain (shaped for core.scan) ─
+
+# Blocky has no per-domain API, so a scan searches the newest part of the log.
+_SCAN_BUDGET = 4 * 1024 * 1024
+_REASON_RE = re.compile(r"^BLOCKED(?: [A-Z]+)? \(([^:)]+)")
+_UPSTREAM_RE = re.compile(r"^RESOLVED \((?:[a-z+-]+:)?([^)]+)\)")
+
+
+def _naive_time(s: str) -> float | None:
+    try:
+        return calendar.timegm(time.strptime(s.strip()[:19], "%Y-%m-%d %H:%M:%S"))
+    except (ValueError, OverflowError):
+        return None
+
+
+def _read_tail(path: str, budget: int) -> bytes:
+    """Up to budget bytes from the end of path, starting on a line boundary."""
+    with open(path, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        start = max(0, size - budget)
+        f.seek(start)
+        data = f.read(size - start)
+    if start:
+        data = data[data.find(b"\n") + 1:]
+    return data
+
+
+def _scan_files(inst: _Instance, domain: str) -> dict:
+    from .scan import SAMPLE
+    sizes = _scan_logs(inst)
+    if not sizes:
+        return {"error": "Blocky query log not readable"}
+    by_mtime = []
+    for p in sizes:
+        try:
+            by_mtime.append((os.stat(p).st_mtime, p))
+        except OSError:
+            pass
+    by_mtime.sort(reverse=True)
+    needle = b"\t" + domain.lower().encode() + b".\t"
+    lines: list[bytes] = []   # newest file first, each file's lines oldest first
+    budget, since = _SCAN_BUDGET, None
+    for mtime, path in by_mtime[:2]:
+        if budget <= 0:
+            break
+        try:
+            data = _read_tail(path, budget)
+        except OSError:
+            continue
+        budget -= len(data)
+        # Log times carry no zone. The file's last line was written at its mtime,
+        # so that gap (rounded to 15 min) is the zone offset.
+        last = data.rstrip(b"\n").rsplit(b"\n", 1)[-1].split(b"\t", 1)[0].decode("utf-8", "replace")
+        lt = _naive_time(last)
+        offset = round((mtime - lt) / 900) * 900 if lt is not None else 0
+        first = _naive_time(data[:19].decode("utf-8", "replace"))
+        if first is not None:
+            since = first + offset
+        found = []
+        low = data.lower()
+        pos = low.find(needle)
+        while pos != -1:
+            a = data.rfind(b"\n", 0, pos) + 1
+            b = data.find(b"\n", pos)
+            b = len(data) if b == -1 else b
+            found.append((data[a:b], offset))
+            pos = low.find(needle, b)
+        lines = found + lines
+    total = len(lines)
+    records, groups, rows_seen = [], {}, 0
+    for line, offset in reversed(lines):
+        row = _row(line)
+        if row is None:
+            continue
+        rows_seen += 1
+        if rows_seen > SAMPLE:
+            break
+        rtype = row[_COL_TYPE].strip().upper()
+        kind = "blocked" if rtype in _BLOCKED_TYPES else ("cache" if rtype == "CACHED" else "upstream")
+        reason = row[4].strip()
+        m = _REASON_RE.match(reason)
+        if m and kind == "blocked":
+            for g in m.group(1).split(","):
+                g = g.strip()
+                if g and "." not in g:   # never echo a domain out of the reason text
+                    groups[g] = groups.get(g, 0) + 1
+        up = _UPSTREAM_RE.match(reason)
+        ip = row[_COL_CLIENT_IP].strip()
+        name = row[_COL_CLIENT_NAMES].split(";", 1)[0].strip()
+        try:
+            ms = float(row[3])
+        except ValueError:
+            ms = None
+        t = _naive_time(row[0])
+        records.append({
+            "t": t + offset if t is not None else None,
+            "kind": kind,
+            "client": (name if name not in _NO_CLIENT else "") or (ip if ip not in _NO_CLIENT else ""),
+            "upstream": up.group(1) if up and kind == "upstream" else "",
+            "ms": ms if kind == "upstream" else None,
+        })
+    matches = [{"label": f"Denylist group: {g}"} for g in groups]
+    return {
+        "records": records,
+        "total": total,
+        "since": since,
+        "matches": matches,
+    }
+
+
+async def scan(_http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await asyncio.to_thread(_scan_files, _p1, domain)
+
+
+async def scan_p2(_http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await asyncio.to_thread(_scan_files, _p2, domain)

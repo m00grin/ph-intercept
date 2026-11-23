@@ -1,0 +1,122 @@
+"""Target scan: what one ad-blocker knows about one domain, for the click-a-ship panel.
+
+Each provider module returns raw facts through scan()/scan_p2() in one shape:
+    {"records": [Record...], "total": int | None, "more": bool, "since": float | None,
+     "matches": [Match...]} or {"error": str}
+Record: {"t": unix time, "kind": "blocked" | "cache" | "upstream",
+         "client": str, "upstream": str, "ms": float | None, "cname": str}
+Match:  {"allow": bool, "mine": bool, "label": str, "url": str, "pattern": str,
+         "comment": str, "note": str, "cname": str}   (missing keys mean empty;
+         cname is set when the list entry matched the domain's CNAME target)
+This module validates the request, shares one lookup between tabs for a few
+seconds, summarises, and strips what HIDE_DOMAIN / HIDE_CLIENT keep private.
+"""
+
+import asyncio
+import re
+import time
+
+from .config import HIDE_CLIENT, HIDE_DOMAIN
+from .redact import real_domain
+
+SAMPLE = 200          # newest queries fetched per scan
+TTL = 5.0             # seconds one lookup is shared between tabs and repeat clicks
+_MAX_CACHED = 64
+_DOMAIN_RE = re.compile(r"^[A-Za-z0-9_.-]{1,253}$")
+_TOKEN_RE = re.compile(r"^[0-9a-f]{16}$")
+
+_cache: dict[tuple[int, str], tuple[float, asyncio.Future]] = {}
+_gate = asyncio.Semaphore(4)   # scans reaching the ad-blockers at once, across both sides
+
+
+def resolve(raw: str) -> str | None:
+    """The real domain for a request, or None. With HIDE_DOMAIN the browser only
+    holds opaque tokens, so the token is looked up instead."""
+    raw = (raw or "").strip()
+    if HIDE_DOMAIN:
+        return real_domain(raw) if _TOKEN_RE.match(raw) else None
+    return raw if _DOMAIN_RE.match(raw) else None
+
+
+def _tally(values, top: int) -> list[list]:
+    counts: dict = {}
+    for v in values:
+        if v:
+            counts[v] = counts.get(v, 0) + 1
+    return [[k, n] for k, n in sorted(counts.items(), key=lambda kv: -kv[1])[:top]]
+
+
+def summarize(raw: dict) -> dict:
+    if raw.get("error"):
+        return {"error": raw["error"]}
+    recs = raw.get("records") or []
+    times = [r["t"] for r in recs if r.get("t")]
+    ms = [r["ms"] for r in recs if isinstance(r.get("ms"), (int, float)) and r["ms"] >= 0]
+    kinds = [r.get("kind") for r in recs]
+    clients = [r.get("client") or "" for r in recs]
+    total = raw.get("total")
+    out = {
+        "queries": {
+            "total": len(recs) if total is None else total,
+            "more": bool(raw.get("more")),
+            "since": raw.get("since"),
+            "sampled": len(recs),
+            "blocked": kinds.count("blocked"),
+            "cache": kinds.count("cache"),
+            "upstream": kinds.count("upstream"),
+            "last": max(times) if times else None,
+            "upstreams": _tally([r.get("upstream") for r in recs], 3),
+            "reply_ms": round(sum(ms) / len(ms), 2) if ms else None,
+            "cnames": _tally([r.get("cname") for r in recs], 3),
+            "clients": _tally(clients, 4),
+            "client_count": len({c for c in clients if c}),
+        },
+        "matches": [{k: m.get(k) or "" for k in ("label", "url", "pattern", "comment", "note", "cname")}
+                    | {"allow": bool(m.get("allow")), "mine": bool(m.get("mine"))}
+                    for m in raw.get("matches") or []],
+    }
+    return redact(out)
+
+
+def redact(out: dict) -> dict:
+    q = out.get("queries") or {}
+    if HIDE_CLIENT:
+        q["clients"] = []
+    if HIDE_DOMAIN:
+        q["cnames"] = []
+        for m in out.get("matches", []):
+            m["pattern"] = ""
+            m["comment"] = ""
+            m["cname"] = ""
+        out["hidden"] = True
+    return out
+
+
+async def scan(slot: int, fetch, http_client, raw_domain: str) -> dict:
+    """fetch is the side's provider scan op: async (http_client, domain) -> raw dict."""
+    domain = resolve(raw_domain)
+    if domain is None:
+        return {"error": "target no longer tracked" if HIDE_DOMAIN else "bad domain"}
+    now = time.monotonic()
+    key = (slot, domain.lower())
+    hit = _cache.get(key)
+    if hit and hit[0] > now:
+        return await asyncio.shield(hit[1])
+    if len(_cache) >= _MAX_CACHED:
+        for k in [k for k, (exp, f) in _cache.items() if exp <= now and f.done()]:
+            del _cache[k]
+    fut = asyncio.ensure_future(_run(fetch, http_client, domain))
+    _cache[key] = (now + TTL, fut)
+    result = await asyncio.shield(fut)
+    if result.get("error") and _cache.get(key, (0, None))[1] is fut:
+        del _cache[key]   # a failure is shared with tabs already waiting, never kept for retries
+    return result
+
+
+async def _run(fetch, http_client, domain: str) -> dict:
+    async with _gate:
+        try:
+            raw = await fetch(http_client, domain)
+        except Exception:
+            raw = {"error": "scan failed"}
+    return summarize(raw or {"error": "no answer"})

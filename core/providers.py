@@ -23,6 +23,7 @@ _P1_NAMES = {
     "remove_ws_client": "remove_ws_client",
     "reset_watermark": "reset_watermark",
     "drop_session": "drop_session",
+    "scan": "scan",
 }
 
 _P2_NAMES = {
@@ -34,6 +35,7 @@ _P2_NAMES = {
     "remove_ws_client": "remove_p2_ws_client",
     "reset_watermark": "reset_p2_watermark",
     "drop_session": "drop_p2_session",
+    "scan": "scan_p2",
 }
 
 # Pi-hole predates the shared names and keeps its own.
@@ -54,6 +56,7 @@ class Surface:
     remove_ws_client: Callable[..., Any]
     reset_watermark: Callable[..., Any]
     drop_session: Callable[..., Any]
+    scan: Callable[..., Any]
 
 
 class _SharedStats:
@@ -198,4 +201,9 @@ class Slot:
     async def drop_session(self, http_client) -> None:
         if self.target:
             await self.target.drop_session(http_client)
+
+    async def scan(self, http_client, domain: str) -> dict:
+        if not self.target:
+            return self._unavailable()
+        return await self.target.scan(http_client, domain)
 

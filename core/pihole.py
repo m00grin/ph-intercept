@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import time
+from urllib.parse import quote
 
 import httpx
 
@@ -571,3 +572,100 @@ async def p2_config_error(http_client: httpx.AsyncClient | None) -> str | None:
             except Exception:
                 pass
     return None
+
+
+# ── Scan: what this Pi-hole knows about one domain (shaped for core.scan) ────
+
+def _scan_kind(status_raw) -> str:
+    if isinstance(status_raw, int):
+        if status_raw in _BLOCKED_STATUS_INT:
+            return "blocked"
+        return "cache" if status_raw in _CACHE_STATUS_INT else "upstream"
+    s = str(status_raw).upper()
+    if any(kw in s for kw in _BLOCKED_STATUS_STR):
+        return "blocked"
+    return "cache" if any(kw in s for kw in _CACHE_STATUS_STR) else "upstream"
+
+
+def _search_matches(resp: httpx.Response) -> list[dict]:
+    sb = (resp.json() or {}).get("search") or {}
+    matches = [{
+        "allow": d.get("type") == "allow", "mine": True,
+        "label": "Your " + ("allowlist" if d.get("type") == "allow" else "denylist")
+                 + (" regex" if d.get("kind") == "regex" else ""),
+        "pattern": d.get("domain") or "", "comment": d.get("comment") or "",
+    } for d in sb.get("domains") or [] if d.get("enabled", True)]
+    matches += [{
+        "allow": g.get("type") == "allow", "url": g.get("address") or "",
+        "pattern": g.get("domain") or "", "comment": g.get("comment") or "",
+    } for g in sb.get("gravity") or [] if g.get("enabled", True)]
+    return matches
+
+
+async def _scan(http_client, domain: str, base: str, ensure_auth, sid, drop) -> dict:
+    from .scan import SAMPLE
+    if not await ensure_auth(http_client):
+        return {"error": "not signed in to Pi-hole"}
+    headers = {"X-FTL-SID": sid()} if sid() else {}
+    try:
+        q_resp, s_resp = await asyncio.gather(
+            http_client.get(f"{base}/queries", params={"domain": domain, "length": SAMPLE},
+                            headers=headers, timeout=5.0),
+            http_client.get(f"{base}/search/{quote(domain, safe='')}", params={"partial": "false", "N": 20},
+                            headers=headers, timeout=5.0),
+        )
+    except httpx.HTTPError:
+        return {"error": "Pi-hole unreachable"}
+    if 401 in (q_resp.status_code, s_resp.status_code):
+        await drop(http_client)
+        return {"error": "session expired, try again"}
+    qb = q_resp.json()
+    records = []
+    for q in qb.get("queries") or []:
+        if q.get("domain") != domain:
+            continue
+        c = q.get("client") or {}
+        reply = q.get("reply") if isinstance(q.get("reply"), dict) else {}
+        rt = reply.get("time")
+        records.append({
+            "t": q.get("time"),
+            "kind": _scan_kind(q.get("status")),
+            "client": (c.get("name") or c.get("ip") or "") if isinstance(c, dict) else str(c),
+            "upstream": q.get("upstream") or "",
+            "ms": rt * 1000 if isinstance(rt, (int, float)) else None,
+            "cname": q.get("cname") or "",
+        })
+    matches = _search_matches(s_resp)
+    # Deep CNAME inspection: the list entry is on the CNAME target, not the name asked for.
+    via = []
+    for q in qb.get("queries") or []:
+        if q.get("domain") == domain and str(q.get("status", "")).upper().endswith("_CNAME") and q.get("cname"):
+            if q["cname"] not in via:
+                via.append(q["cname"])
+    if via:
+        try:
+            found = await asyncio.gather(*(
+                http_client.get(f"{base}/search/{quote(c, safe='')}", params={"partial": "false", "N": 20},
+                                headers=headers, timeout=5.0) for c in via[:3]
+            ))
+            for c, resp in zip(via, found):
+                if resp.status_code == 200:
+                    matches += [{**m, "cname": c} for m in _search_matches(resp)]
+        except httpx.HTTPError:
+            pass
+    return {
+        "records": records,
+        "total": qb.get("recordsFiltered"),
+        "since": qb.get("earliest_timestamp"),
+        "matches": matches,
+    }
+
+
+async def scan(http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await _scan(http_client, domain, PIHOLE_BASE, _pihole_ensure_auth,
+                       lambda: _pihole_sid, _pihole_drop_session)
+
+
+async def scan_p2(http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await _scan(http_client, domain, PIHOLE2_URL, _p2_ensure_auth,
+                       lambda: _p2_pihole_sid, _p2_drop_session)
