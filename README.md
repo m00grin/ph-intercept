@@ -221,17 +221,16 @@ Podman ignores the image's built-in healthcheck. To get one, add `--health-cmd "
 Prefer to build it yourself? Clone a release tag, check that I signed it, and build. The image builds natively for whatever architecture your machine is, with no buildx needed.
 
 ```bash
-tag=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/m00grin/ph-intercept.git 'v*' | head -n1 | sed 's|.*refs/tags/||')
-git clone --depth 1 --branch "$tag" https://github.com/m00grin/ph-intercept.git
-cd ph-intercept
+git clone https://github.com/m00grin/ph-intercept.git && cd ph-intercept
+tag=$(git tag -l 'v*' --sort=-v:refname | head -n1) && git checkout -q "$tag"
 
-echo '* ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMdnYVfo4t2Ag1LkmaQ5nKiN66g23hyHHfWRlsaV93tZ' > /tmp/ph-intercept-signers
-git -c gpg.ssh.allowedSignersFile=/tmp/ph-intercept-signers tag -v "$tag"
+echo '* ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMdnYVfo4t2Ag1LkmaQ5nKiN66g23hyHHfWRlsaV93tZ' > .git/allowed_signers
+git -c gpg.ssh.allowedSignersFile=.git/allowed_signers tag -v "$tag"
 
 docker build -t ph-intercept .
 ```
 
-`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The first line picks the newest release. To build a specific one, set `tag` yourself, for example `tag=v1.6.0`.
+`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.6.0 && git checkout -q "$tag"` instead.
 
 Then use the [Quick Start](#quick-start) compose file, replacing its `image:` line with `image: ph-intercept`. Compose uses the image you just built, so there is nothing to pull. Then run `docker compose up -d`.
 
