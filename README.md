@@ -215,7 +215,7 @@ Use the tags from [Image Tags](#image-tags).
 
 ### Podman
 
-Works rootless. The [Quick Start](#quick-start) compose runs unchanged with `podman compose up -d`. Podman has no daemon, so to bring it back after a reboot, also run `systemctl --user enable podman-restart.service`.
+Works rootless. The [Quick Start](#quick-start) compose runs unchanged with `podman compose up -d`. Podman has no daemon, so to bring it back after a reboot, also run `systemctl --user enable podman-restart.service`. If `podman compose` hands off to Docker Compose, Podman 6.2.0 reports the healthcheck as unhealthy even when the app is fine ([podman#30245](https://github.com/podman-container-tools/podman/issues/30245), fixed for the next release); podman-compose and Quadlet aren't affected.
 
 To run it as a systemd service instead, with a healthcheck, use Quadlet. Store the password as a Podman secret:
 
@@ -287,6 +287,36 @@ kubectl apply -f ph-intercept.yaml
 - **TrueNAS 25.10:** **Apps → Discover → ⋮ → Install via YAML**. Paste the [Quick Start](#quick-start) compose with your `BLOCKER_URL`, and replace `${BLOCKER_PASSWORD}` with the password itself, since there is no `.env` file.
 - **Proxmox VE 9.1 or newer:** on a storage's **CT Templates**, use **Pull from OCI Registry** for `ghcr.io/m00grin/ph-intercept:latest`, then create a container from it. Add each setting as a line in `/etc/pve/lxc/<id>.conf`, such as `lxc.environment.runtime: BLOCKER_URL=http://192.168.1.2`, then start it. It gets its own IP, on port 4653. Proxmox calls these containers a tech preview; Docker or Podman in a VM or LXC works too.
 - **Incus 6.3 or newer:** `incus remote add quay https://quay.io --protocol=oci`, then `incus launch quay:m00grin/ph-intercept:latest ph-intercept -c environment.BLOCKER_URL=http://192.168.1.2 -c environment.BLOCKER_PASSWORD=yourpassword -c limits.memory=128MiB -c limits.processes=20`. It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`.
+- **NixOS 26.05:** add this to your configuration. Point the second volume at a password file owned by UID 1000 with mode 0400, such as one from sops-nix or agenix. Don't put the password in `environment`, which ends up in the Nix store. Podman ignores the image's healthcheck, so it is repeated here, and `sdnotify = "healthy"` makes the service count as started once it passes.
+
+  ```nix
+  virtualisation.oci-containers.containers.ph-intercept = {
+    image = "ghcr.io/m00grin/ph-intercept:1.6.0";
+    ports = [ "4653:4653" ];
+    environment = {
+      BLOCKER_URL = "http://CHANGE.ME";
+      BLOCKER_PASSWORD_FILE = "/run/secrets/ph-intercept/password";
+    };
+    volumes = [
+      "ph-intercept-data:/app/data"
+      "/run/secrets/ph-intercept-password:/run/secrets/ph-intercept/password:ro"
+    ];
+    podman.sdnotify = "healthy";
+    extraOptions = [
+      "--read-only"
+      "--cap-drop=all"
+      "--security-opt=no-new-privileges"
+      "--memory=128m"
+      "--cpus=1"
+      "--pids-limit=20"
+      "--health-cmd=wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status"
+      "--health-interval=30s"
+      "--health-timeout=3s"
+      "--health-start-period=20s"
+      "--health-retries=3"
+    ];
+  };
+  ```
 
 ### Build from source
 
