@@ -35,108 +35,39 @@ services:
           memory: 128m
           cpus: "1"
           pids: 20
-
     environment:
-      # REQUIRED: the address you open in a browser to manage AdGuard Home.
-      # Example: "http://192.168.1.2:3000"
+      # The address you open to manage AdGuard Home, like "http://192.168.1.2:3000"
       BLOCKER_URL: "http://CHANGE.ME:3000"
-
-      # REQUIRED: the username you log in to AdGuard Home with
+      # Your AdGuard Home login
       BLOCKER_USERNAME: "CHANGE.ME"
-
-      # CLI users: Create a .env file in the same dir as this compose file with:
-      #  BLOCKER_PASSWORD=your_adguard_password
-      # Portainer Web users: Add the environment variable: BLOCKER_PASSWORD=your_adguard_password
       BLOCKER_PASSWORD: ${BLOCKER_PASSWORD}
-
-      # Optional: where ESC navigates to (like your homelab dashboard or homepage)
-      # Accepts http://, https://, protocol-relative (//), relative paths, and custom app schemes
-      # Leave blank ("") to disable ESC entirely
+      # Where ESC goes, like your dashboard. Blank turns ESC off.
       RETURN_URL: ""
-
-      # Background. These set the DEFAULT; each user can also switch the background live
-      # from the in-app settings menu, and their choice is remembered per-browser.
-      # Style: starfield | nebula | outrun | dark
+      # Default background (viewers can switch in the menu): starfield, nebula, outrun, or dark
       BG_MODE: starfield
-
-      # Sky region shown for the starfield:
-      #   summer_triangle | orion | scorpius | southern_cross
+      # Starfield sky: summer_triangle, orion, scorpius, or southern_cross
       SKY_PRESET: summer_triangle
-
-      # Optional custom background image: a URL, or /bg/your-filename.jpg (mounted volume).
-      # When set, it becomes the default and enables the in-app "CUSTOM" option so it can be
-      # picked any time. Leave blank to disable it (CUSTOM shows greyed out in the menu).
+      # Custom background: an image URL, or /bg/your-file.jpg from the bg folder
       BG_IMAGE: ""
-
-      # SSL certificate verification. Set to "false" if AdGuard Home uses HTTPS
-      #  with a self-signed certificate. Leave as "true" for HTTP or valid HTTPS.
+      # "false" if AdGuard Home uses HTTPS with a self-signed certificate
       BLOCKER_VERIFY_SSL: "true"
-
-      # Optional: comma-separated regex patterns. Matching domains spawn no ships. Case-insensitive.
-      # IGNORE_DOMAINS: .*\.local$,.*\.internal$
-
-      # Optional: "true" makes the page view-only. The server refuses the blocking
-      # toggle, list update, and 2-player mode switch; the HUD disables or hides them.
-      # READ_ONLY: "true"
-
-      # Optional: "true" drops the client name/IP from every query on the server,
-      # so it never reaches the browser. Also hides the in-app CLIENT toggle.
-      # HIDE_CLIENT: "true"
-
-      # Optional: comma-separated regex patterns matched against the client name or IP.
-      # Queries from matching clients spawn no ships. Case-insensitive.
-      # IGNORE_CLIENTS: ^uptime-kuma$,^192\.168\.1\.99$
-
-      # Optional: "true" replaces every domain with an opaque per-start token on the
-      # server. Repeat queries still group; domain labels and the DOMAIN toggle go away.
-      # HIDE_DOMAIN: "true"
-
-      # Optional: how much goes in the container log: info (default), debug, warning, or error
-      # LOG_LEVEL: info
-
-      # 2-player local mode: a second ad-blocker, any of the four, for a second ship on
-      # the right half. Same settings as above with BLOCKER2_.
-      # BLOCKER2_URL: "http://192.168.1.3:3000"
-      # BLOCKER2_USERNAME: "admin"
-      # BLOCKER2_PASSWORD: ${BLOCKER2_PASSWORD}
-
+      # Every other setting, and 2-player mode: see Configuration in the main README
     volumes:
-      # Portainer Web users: This will resolve to /data/compose/<stack-id>/bg/
       - ./bg:/app/static/bg
-      # Persists 2-player mode state across container restarts
       - data:/app/data
-
     cap_drop:
       - ALL
-
     security_opt:
       - "no-new-privileges:true"
-
     read_only: true
-
     logging:
       driver: "json-file"
       options:
         max-size: "10m"
         max-file: "3"
-
     ports:
-      # Host port : container port. Change the left side if 4663 is taken
+      # Change the left side if 4663 is taken
       - "4663:4653"
-
-    # Optional: point DNS at your AdGuard Home (if used for DNS resolution) or resolver directly (like Unbound)
-    # dns:
-    #   - your.dns.dockernet.ip
-
-    # Optional: only needed if you use static IPs on a custom Docker network
-    # Uncomment both networks blocks if you need this
-    # networks:
-    #   intercept_net:
-    #     ipv4_address: this.container.dockernet.ip
-
-# networks:
-#   intercept_net:
-#     external: true
 
 volumes:
   data:

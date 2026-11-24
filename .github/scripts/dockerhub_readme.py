@@ -43,9 +43,9 @@ DOCKER_WORDING = [
     ("- A container runtime: Docker with Compose, Podman, or any other OCI runtime\n", "- Docker with Compose\n"),
     ("On Podman, `podman logs ph-intercept`.\n\n", ""),
     ("(`/run/secrets/...`) or any secret mounted as a file.", "(`/run/secrets/...`)."),
-    ("    # Same as the image's built-in check, repeated because Podman ignores that one\n    healthcheck:\n"
+    ("    # The image's own healthcheck, repeated because Podman ignores it\n    healthcheck:\n"
      "      test: [\"CMD\", \"wget\", \"--spider\", \"-q\", \"-T\", \"2\", \"http://127.0.0.1:4653/api/2p/status\"]\n"
-     "      interval: 30s\n      timeout: 3s\n      start_period: 20s\n      retries: 3\n\n", ""),
+     "      interval: 30s\n      timeout: 3s\n      start_period: 20s\n      retries: 3\n", ""),
 ]
 BADGE_LINE = re.compile(r'^<a href="[^"]+"><img [^>]*src="https://img\.shields\.io/[^"]*"[^>]*></a>\n', re.MULTILINE)
 
