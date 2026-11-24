@@ -9,6 +9,7 @@ services:
       resources:
         limits:
           memory: 128M
+          cpus: "1"
           pids: 20
         reservations:
           memory: 64M
@@ -34,6 +35,7 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    read_only: true
     logging:
       driver: json-file
       options:

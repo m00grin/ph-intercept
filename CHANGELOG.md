@@ -16,8 +16,13 @@ Planned as 1.7.0. Click or tap any ship to scan it and see what your ad-blocker 
 - **Kubernetes manifest** -- `kubernetes/ph-intercept.yaml` runs it on any cluster: a namespace that enforces the `restricted` Pod Security Standard, the compose file's hardening and limits, the password read from a Secret as a file, and a small volume for 2-player state. The image is pinned to the release, and the folder works as a Kustomize base. Tested on Kubernetes 1.37 with kind and k3s, and with user namespaces on k3s. See [Kubernetes](README.md#kubernetes).
 - **Healthcheck in the compose files** -- `compose.yaml` and the AdGuard Home and Technitium composes repeat the image's healthcheck with the same values, because Podman ignores the one in the image. Nothing changes on Docker.
 
+### Changed
+
+- **Read-only and a CPU limit on CasaOS and Unraid** -- the CasaOS app and the Unraid template now run ph-intercept with a read-only file system and cap it at one CPU, like the compose files. On Unraid, existing installs keep their own settings.
+
 ### Fixed
 
+- **2-player switch failed on a read-only container** -- with a read-only file system and no writable `/app/data` (or a host folder there that the app user can't write), turning 2-player on or off gave a server error. The choice now works and lasts until the next restart, and the log says once how to keep it: mount a volume UID 1000 can write at `/app/data`.
 - **AdGuard Home: empty stats right after a login** -- the stats poll sends three requests at once, and the two that arrived while the first was logging in went out without credentials, so the first stats after startup and after every session expiry came back empty. They now wait for the login and use its session. Found running the unchanged 1.5.8 AdGuard Home compose on 1.6.0.
 - **`BLOCKER_URL` without `BLOCKER_TYPE` ignored an older `*_VERIFY_SSL`** -- for example `ADGUARD_VERIFY_SSL: "false"` next to `BLOCKER_URL`. Any older verify setting for that side set to false now turns certificate checks off from the start, like `BLOCKER_VERIFY_SSL`.
 
