@@ -159,16 +159,20 @@ Image=quay.io/m00grin/ph-intercept:latest
 ContainerName=ph-intercept
 PublishPort=4653:4653
 Environment=BLOCKER_URL=http://CHANGE.ME
-Secret=ph-intercept-password,type=env,target=BLOCKER_PASSWORD
+Secret=ph-intercept-password,type=mount,target=/run/ph-intercept/password
+Environment=BLOCKER_PASSWORD_FILE=/run/ph-intercept/password
 Volume=ph-intercept-data:/app/data
 ReadOnly=true
 DropCapability=all
 NoNewPrivileges=true
 Memory=128m
 PidsLimit=20
+PodmanArgs=--cpus=1
 HealthCmd=wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status
 HealthInterval=30s
+HealthTimeout=3s
 HealthStartPeriod=20s
+HealthRetries=3
 
 [Service]
 Restart=always
@@ -214,7 +218,7 @@ kubectl apply -f ph-intercept.yaml
 
 - **TrueNAS 25.10:** **Apps → Discover → ⋮ → Install via YAML**. Paste the [Quick Start](#quick-start) compose with your `BLOCKER_URL`, and replace `${BLOCKER_PASSWORD}` with the password itself, since there is no `.env` file.
 - **Proxmox VE 9.1 or newer:** on a storage's **CT Templates**, use **Pull from OCI Registry** for `ghcr.io/m00grin/ph-intercept:latest`, then create a container from it. Add each setting as a line in `/etc/pve/lxc/<id>.conf`, such as `lxc.environment.runtime: BLOCKER_URL=http://192.168.1.2`, then start it. It gets its own IP, on port 4653. Proxmox calls these containers a tech preview; Docker or Podman in a VM or LXC works too.
-- **Incus 6.3 or newer:** `incus remote add quay https://quay.io --protocol=oci`, then `incus launch quay:m00grin/ph-intercept:latest ph-intercept -c environment.BLOCKER_URL=http://192.168.1.2 -c environment.BLOCKER_PASSWORD=yourpassword -c limits.memory=128MiB -c limits.processes=20`. It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`.
+- **Incus 6.3 or newer:** `incus remote add quay https://quay.io --protocol=oci`, then `read -rsp 'Password: ' pw` and `incus launch quay:m00grin/ph-intercept:latest ph-intercept -c environment.BLOCKER_URL=http://192.168.1.2 -c environment.BLOCKER_PASSWORD="$pw" -c limits.memory=128MiB -c limits.cpu=1 -c limits.processes=20; unset pw`. It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`.
 - **NixOS 26.05:** add this to your configuration. Point the second volume at a password file owned by UID 1000 with mode 0400, such as one from sops-nix or agenix. Don't put the password in `environment`, which ends up in the Nix store. Podman ignores the image's healthcheck, so it is repeated here, and `sdnotify = "healthy"` makes the service count as started once it passes.
 
   ```nix
