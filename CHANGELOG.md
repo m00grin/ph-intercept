@@ -14,7 +14,7 @@ Planned as 1.7.0. Click or tap any ship to scan it and see what your ad-blocker 
 - **Quay mirror** -- releases are also published, unchanged, to `quay.io/m00grin/ph-intercept`, next to Codeberg and GitLab.
 - **Podman, TrueNAS, Proxmox, Incus, and NixOS docs** -- the README now covers any OCI runtime, not only Docker. On Podman, the Quick Start compose runs unchanged with `podman compose`, and there is a Quadlet file for running it under systemd. New "Other platforms" notes cover TrueNAS 25.10 (Install via YAML), Proxmox VE 9.1 or newer (OCI containers, a tech preview there), Incus 6.3 or newer, and NixOS 26.05 (a `virtualisation.oci-containers` snippet with the compose file's hardening and healthcheck). See [Podman](README.md#podman).
 - **Kubernetes manifest** -- `kubernetes/ph-intercept.yaml` runs it on any cluster: a namespace that enforces the `restricted` Pod Security Standard, the compose file's hardening and limits, the password read from a Secret as a file, and a small volume for 2-player state. The image is pinned to the release, and the folder works as a Kustomize base. Tested on Kubernetes 1.37 with kind and k3s, and with user namespaces on k3s. See [Kubernetes](README.md#kubernetes).
-- **Healthcheck in the compose file** -- `compose.yaml` repeats the image's healthcheck with the same values, because Podman ignores the one in the image. Nothing changes on Docker.
+- **Healthcheck in the compose files** -- `compose.yaml` and the AdGuard Home and Technitium composes repeat the image's healthcheck with the same values, because Podman ignores the one in the image. Nothing changes on Docker.
 
 ### Fixed
 

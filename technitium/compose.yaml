@@ -38,6 +38,13 @@ services:
     security_opt:
       - "no-new-privileges:true"
     read_only: true
+    # The image's own healthcheck, repeated because Podman ignores it
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "-T", "2", "http://127.0.0.1:4653/api/2p/status"]
+      interval: 30s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
     logging:
       driver: "json-file"
       options:
