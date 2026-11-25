@@ -376,10 +376,12 @@ def _remember(inst: _Instance, key: str) -> bool:
 
 def _entry_to_event(entry: dict, inst: _Instance | None = None) -> dict | None:
     inst = inst or _p1
-    domain = entry.get("qname") or "unknown"
+    qname = entry.get("qname")
+    domain = qname if isinstance(qname, str) and qname else "unknown"
     if inst.ignore_domains and any(p.search(domain) for p in inst.ignore_domains):
         return None
-    client = entry.get("clientIpAddress") or ""
+    client = entry.get("clientIpAddress")
+    client = client if isinstance(client, str) else ""
     if inst.ignore_clients and client and any(p.search(client) for p in inst.ignore_clients):
         return None
     source = _source_for(str(entry.get("responseType") or ""))

@@ -304,7 +304,7 @@ async def query_poller(http_client: httpx.AsyncClient) -> None:
 
             events: list[dict] = []
             for q in new_qs[:20]:
-                domain = q.get("domain") or q.get("name", "unknown")
+                domain = q.get("domain") or q.get("name") or "unknown"
                 if _IGNORE_DOMAINS_1 and any(p.search(domain) for p in _IGNORE_DOMAINS_1):
                     continue
                 status_raw = q.get("status")
@@ -496,7 +496,7 @@ async def query_p2_poller(http_client: httpx.AsyncClient) -> None:
 
             events: list[dict] = []
             for qq in new_qs[:20]:
-                domain = qq.get("domain") or qq.get("name", "unknown")
+                domain = qq.get("domain") or qq.get("name") or "unknown"
                 if _IGNORE_DOMAINS_2 and any(p.search(domain) for p in _IGNORE_DOMAINS_2):
                     continue
                 status_raw = qq.get("status")

@@ -448,7 +448,7 @@ async def _poll_tick(
     ignore_domains, ignore_clients = _IGNORE[2 if _label(base) == "AdGuard 2" else 1]
     events: list[dict] = []
     for q, _ in new_timed_qs[:20]:
-        domain = q.get("question", {}).get("name", "unknown")
+        domain = (q.get("question") or {}).get("name") or "unknown"
         if ignore_domains and any(p.search(domain) for p in ignore_domains):
             continue
         reason = q.get("reason", "")

@@ -106,6 +106,16 @@ def _secret_state(provider: str, slot: int, fld: str) -> str:
 def _report_side(slot: int, status: str = "") -> None:
     side = SIDE1 if slot == 1 else SIDE2
     if slot == 2 and not TWO_PLAYER_LOCAL_CONFIGURED:
+        # The older player 2 settings follow player 1's ad-blocker, so another one's are never used.
+        p1 = _side_provider(1)
+        stray = [n for n in _config._LEGACY2_URLS
+                 if SIDE2.style == "legacy" and p1 and (RESOLVED.source.get(n) or "").strip()
+                 and n.split("2_")[0].lower() != p1]
+        if stray:
+            logger.warning(_banner.problem(2, f"not started: {stray[0]} is set, but player 1 uses {_settings.NAMES[p1]}. "
+                                              "Player 2's older settings only work with the same ad-blocker as player 1; "
+                                              "for a different one, use BLOCKER2_URL and BLOCKER2_TYPE", _COLOR))
+            return
         logger.info(_banner.side(2, "not configured", color=_COLOR))
         return
     provider = _side_provider(slot)

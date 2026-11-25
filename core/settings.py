@@ -67,13 +67,13 @@ def root_url(url: str) -> str:
     """The server root from whatever the user pasted: drops a query, a fragment,
     trailing slashes, and known UI/API suffixes, keeping any reverse-proxy prefix."""
     parts = urlsplit(url.strip())
-    path = parts.path.rstrip("/")
+    path = parts.path.rstrip("/ ")
     changed = True
     while changed:
         changed = False
         for suffix in _UI_SUFFIXES:
             if path.lower().endswith(suffix):
-                path = path[: -len(suffix)].rstrip("/")
+                path = path[: -len(suffix)].rstrip("/ ")
                 changed = True
     return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 

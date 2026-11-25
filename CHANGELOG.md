@@ -24,6 +24,9 @@ Planned as 1.7.0. Click or tap any ship to scan it and see what your ad-blocker 
 
 - **2-player switch failed on a read-only container** -- with a read-only file system and no writable `/app/data` (or a host folder there that the app user can't write), turning 2-player on or off gave a server error. The choice now works and lasts until the next restart, and the log says once how to keep it: mount a volume UID 1000 can write at `/app/data`.
 - **AdGuard Home: empty stats right after a login** -- the stats poll sends three requests at once, and the two that arrived while the first was logging in went out without credentials, so the first stats after startup and after every session expiry came back empty. They now wait for the login and use its session. Found running the unchanged 1.5.8 AdGuard Home compose on 1.6.0.
+- **Player 2's older settings for a different ad-blocker were ignored without a word** -- for example `TECHNITIUM2_URL` next to an AdGuard Home player 1. The older player 2 settings only work with player 1's ad-blocker, so 2-player stayed off and the log only said "not configured". It now names the setting and says to use `BLOCKER2_URL` and `BLOCKER2_TYPE` for a different ad-blocker.
+- **Ships with no name** -- a Pi-hole or AdGuard Home query log entry with an empty domain showed a ship with a blank label; it now reads "unknown", as it already did when the domain was missing. A Technitium entry whose domain or client wasn't text is shown as "unknown" with no client instead of being passed to the browser as is.
+- **A space before a trailing slash stayed in `BLOCKER_URL`** -- for example `http://pihole/admin /`. It's now trimmed with the slash.
 - **`BLOCKER_URL` without `BLOCKER_TYPE` ignored an older `*_VERIFY_SSL`** -- for example `ADGUARD_VERIFY_SSL: "false"` next to `BLOCKER_URL`. Any older verify setting for that side set to false now turns certificate checks off from the start, like `BLOCKER_VERIFY_SSL`.
 
 ### Security
