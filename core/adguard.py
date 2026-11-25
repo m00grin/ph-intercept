@@ -11,7 +11,7 @@ from .config import (
     ADGUARD_BASE, ADGUARD_USERNAME, ADGUARD_PASSWORD, ADGUARD2_BASE,
     ADGUARD2_USERNAME, ADGUARD2_PASSWORD, HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
-from .notice import clear, warn_once
+from .notice import clear, unreachable, warn_once
 from .settings import display_url
 from .redact import public_domain
 
@@ -168,9 +168,9 @@ def _env(base: str) -> str:
     return _E2 if _label(base) == "AdGuard 2" else _E1
 
 
-def _report(key: str, base: str, resp: httpx.Response | None) -> bool:
+def _report(key: str, base: str, resp: httpx.Response | None, exc: BaseException | None = None) -> bool:
     if resp is None:
-        warn_once(key, f"{key}: could not reach {display_url(base)}. Check {_env(base)}_URL")
+        warn_once(key, unreachable(key, display_url(base), _env(base), exc))
         return False
     if resp.status_code in (401, 403):
         warn_once(key, f"{key}: login rejected (HTTP {resp.status_code}). Check {_env(base)}_USERNAME and {_env(base)}_PASSWORD")
@@ -206,8 +206,8 @@ async def _fetch_stats(http_client: httpx.AsyncClient, base: str, auth: httpx.Au
                 http_client.get(f"{base}/status", auth=auth),
                 http_client.get(f"{base}/filtering/status", auth=auth),
             )
-        except httpx.TransportError:
-            _report(_label(base), base, None)
+        except httpx.TransportError as exc:
+            _report(_label(base), base, None, exc)
             return None
         if stats_resp.status_code == 401:
             _report(_label(base), base, stats_resp)
@@ -418,8 +418,8 @@ async def _poll_tick(
     key = f"{_label(base)} query log"
     try:
         resp = await http_client.get(f"{base}/querylog?limit=50", auth=auth, timeout=1.5)
-    except httpx.TransportError:
-        _report(key, base, None)
+    except httpx.TransportError as exc:
+        _report(key, base, None, exc)
         raise
     if resp.status_code == 401:
         logger.debug("query_poller: 401 from AdGuard; check credentials")

@@ -14,7 +14,7 @@ from .config import (
     BLOCKY_BASE, BLOCKY_LOG_DIR, BLOCKY2_BASE, BLOCKY2_LOG_DIR,
     HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
-from .notice import clear, warn_once
+from .notice import clear, unreachable, warn_once
 from .settings import display_url
 from .redact import public_domain
 
@@ -286,11 +286,9 @@ def _fetch_events(inst: _Instance) -> list[dict]:
 
 # ── REST API (stats, blocking control, list refresh) ─────────────────────────
 
-def _api_problem(inst: _Instance) -> None:
-    warn_once(inst.label, (
-        f"{inst.label}: could not reach {display_url(inst.base)}/api. Check {inst.env}_URL points at "
-        f"Blocky's HTTP port (ports.http), not its DNS port"
-    ))
+def _api_problem(inst: _Instance, exc: BaseException | None = None) -> None:
+    warn_once(inst.label, unreachable(inst.label, f"{display_url(inst.base)}/api", inst.env, exc,
+                                      " points at Blocky's HTTP port (ports.http), not its DNS port"))
 
 
 async def _get_json(http_client: httpx.AsyncClient, inst: _Instance, path: str, timeout: float) -> tuple[int, dict | None]:
@@ -310,9 +308,9 @@ async def _fetch_stats(http_client: httpx.AsyncClient, inst: _Instance) -> dict 
             _get_json(http_client, inst, "blocking/status", _STATS_TIMEOUT),
             _get_json(http_client, inst, "stats", _STATS_TIMEOUT),
         )
-    except Exception:
+    except Exception as exc:
         logger.debug("Blocky stats failed", exc_info=True)
-        _api_problem(inst)
+        _api_problem(inst, exc)
         return None
     if st_code != 200 or status is None:
         _api_problem(inst)
@@ -360,9 +358,9 @@ async def _set_blocking(http_client: httpx.AsyncClient, inst: _Instance, enable:
         path, params = "blocking/disable", ({"duration": f"{int(timer)}s"} if timer and timer > 0 else None)
     try:
         resp = await http_client.get(f"{inst.base}/api/{path}", params=params, timeout=5.0)
-    except Exception:
+    except Exception as exc:
         logger.debug("Blocky blocking toggle failed", exc_info=True)
-        _api_problem(inst)
+        _api_problem(inst, exc)
         return {"error": "api request failed"}
     if resp.status_code != 200:
         return {"error": "api request failed"}

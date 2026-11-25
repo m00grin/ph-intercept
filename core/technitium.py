@@ -14,7 +14,7 @@ from .config import (
     TECHNITIUM2_TOTP, TECHNITIUM2_LOG_APP, TECHNITIUM2_LOG_CLASS,
     HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
-from .notice import clear, shape, warn_once
+from .notice import clear, shape, unreachable, warn_once
 from .settings import display_url
 from .redact import public_domain
 
@@ -98,14 +98,14 @@ def _name(inst: _Instance, suffix: str) -> str:
 
 # ── Auth ─────────────────────────────────────────────────────────────────────
 
-def _problem(inst: _Instance, path: str, code: str) -> None:
+def _problem(inst: _Instance, path: str, code: str, exc: BaseException | None = None) -> None:
     if path.startswith("logs/"):
         warn_once(f"{inst.label} query log", f"{inst.label} query log: API returned '{code}'. Install the 'Query Logs (Sqlite)' DNS app, or check {_name(inst, 'QUERY_LOG_APP')} / {_name(inst, 'QUERY_LOG_CLASS')}")
         return
     hints = {
         "auth_required": f"set {_name(inst, 'TOKEN')}, or {_name(inst, 'USER')} and {_name(inst, 'PASSWORD')}",
-        "auth_failed": f"could not reach {display_url(inst.base)}. Check {_name(inst, 'URL')}",
-        "unreachable": f"could not reach {display_url(inst.base)}. Check {_name(inst, 'URL')}",
+        "auth_failed": unreachable("", display_url(inst.base), inst.env, exc)[2:],
+        "unreachable": unreachable("", display_url(inst.base), inst.env, exc)[2:],
         "invalid-token": f"token rejected. Check {_name(inst, 'TOKEN')}",
     }
     warn_once(inst.label, f"{inst.label}: " + hints.get(code, f"API returned '{code}'. Check {_name(inst, 'USER')} / {_name(inst, 'PASSWORD')} / {_name(inst, 'TOTP')}"))
@@ -138,10 +138,10 @@ async def _ensure_auth(http_client: httpx.AsyncClient, inst: _Instance) -> bool:
             data = resp.json()
             if not isinstance(data, dict):
                 raise ValueError("reply is not a JSON object")
-        except Exception:
+        except Exception as exc:
             inst.last_error = "auth_failed"
             logger.debug("Technitium login failed", exc_info=True)
-            _problem(inst, "", "auth_failed")
+            _problem(inst, "", "auth_failed", exc)
             _login_failed(inst, resp)
             return False
         if data.get("status") == "ok" and data.get("token"):
@@ -216,10 +216,10 @@ async def _api_call(
             data = resp.json()
             if not isinstance(data, dict):
                 raise ValueError("reply is not a JSON object")
-    except Exception:
+    except Exception as exc:
         inst.last_error = "unreachable"
         logger.debug("Technitium call failed: %s", path, exc_info=True)
-        _problem(inst, "", "unreachable")
+        _problem(inst, "", "unreachable", exc)
         return None
     if data.get("status") == "invalid-token":
         inst.last_error = "invalid-token"
