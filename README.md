@@ -196,7 +196,8 @@ kubectl apply -f ph-intercept.yaml
 ```
 
 - **Reaching it:** `kubectl -n ph-intercept port-forward svc/ph-intercept 4653`, or put an Ingress or Gateway in front, or make the Service `type: LoadBalancer`. The live event stream tells proxies not to buffer it, and works through Traefik as is.
-- **More settings:** add them to `env` the same way. Each secret is another key in the same Secret plus a `_FILE` entry, such as `BLOCKER2_PASSWORD_FILE` set to `/run/secrets/ph-intercept/BLOCKER2_PASSWORD`. Blocky has no login: skip the Secret and delete the `BLOCKER_PASSWORD_FILE` entry.
+- **More settings:** add them to `env` the same way. Each secret is another key in the same Secret plus a `_FILE` entry, such as `BLOCKER2_PASSWORD_FILE` set to `/run/secrets/ph-intercept/BLOCKER2_PASSWORD`.
+- **Blocky:** it has no login, so skip the Secret and delete the `BLOCKER_PASSWORD_FILE` entry. Mount the folder Blocky writes its CSV query log to at `/blocky-logs`, read-only. A folder on the node (`hostPath`) is only allowed at the `privileged` Pod Security level, so set the namespace's `pod-security.kubernetes.io/enforce` label to `privileged` for it.
 - **Kustomize or Argo CD:** the image is pinned to a release, so use the folder at that release's tag as a base:
 
   ```yaml

@@ -1,5 +1,5 @@
 # ph-intercept on Kubernetes: kubectl apply -f ph-intercept.yaml
-# Set BLOCKER_URL below and create the password Secret first; see kubernetes/README.md.
+# Set BLOCKER_URL below and create the password Secret first; see https://github.com/m00grin/ph-intercept#kubernetes
 apiVersion: v1
 kind: Namespace
 metadata:
