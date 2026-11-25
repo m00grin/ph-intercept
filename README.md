@@ -218,7 +218,27 @@ kubectl apply -f ph-intercept.yaml
 
 - **TrueNAS 25.10:** **Apps → Discover → ⋮ → Install via YAML**. Paste the [Quick Start](#quick-start) compose with your `BLOCKER_URL`, and replace `${BLOCKER_PASSWORD}` with the password itself, since there is no `.env` file.
 - **Proxmox VE 9.1 or newer:** on a storage's **CT Templates**, use **Pull from OCI Registry** for `ghcr.io/m00grin/ph-intercept:latest`, then create a container from it. Add each setting as a line in `/etc/pve/lxc/<id>.conf`, such as `lxc.environment.runtime: BLOCKER_URL=http://192.168.1.2`, then start it. It gets its own IP, on port 4653. Proxmox calls these containers a tech preview; Docker or Podman in a VM or LXC works too.
-- **Incus 6.3 or newer:** `incus remote add quay https://quay.io --protocol=oci`, then `read -rsp 'Password: ' pw` and `incus launch quay:m00grin/ph-intercept:latest ph-intercept -c environment.BLOCKER_URL=http://192.168.1.2 -c environment.BLOCKER_PASSWORD="$pw" -c limits.memory=128MiB -c limits.cpu=1 -c limits.processes=20; unset pw`. It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`.
+- **Incus 6.3 or newer:** this keeps the compose file's hardening and limits, saves 2-player state on a storage volume, and reads the password from a file, so it stays out of `incus config show`. Set `BLOCKER_URL` as in the Quick Start:
+
+  ```bash
+  incus remote add quay https://quay.io --protocol=oci
+  incus storage volume create default ph-intercept-data initial.uid=1000 initial.gid=1000 initial.mode=0700
+  sudo install -d -o 1000 -g 1000 -m 0500 /srv/ph-intercept
+  read -rsp 'Password: ' pw; printf '%s' "$pw" | sudo install -o 1000 -g 1000 -m 0400 /dev/stdin /srv/ph-intercept/password; unset pw
+  incus create quay:m00grin/ph-intercept:latest ph-intercept \
+    -c environment.BLOCKER_URL=http://CHANGE.ME -c environment.BLOCKER_PASSWORD_FILE=/mnt/password \
+    -c limits.memory=128MiB -c limits.cpu=1 -c limits.processes=20 \
+    -c raw.lxc="$(printf 'lxc.cap.keep = none\nlxc.no_new_privs = 1')"
+  incus config device add ph-intercept data disk pool=default source=ph-intercept-data path=/app/data
+  incus config device add ph-intercept secrets disk source=/srv/ph-intercept path=/mnt readonly=true shift=true
+  incus start ph-intercept
+  # After the first start, which writes a few files, make the root read-only:
+  incus stop ph-intercept
+  incus config set ph-intercept raw.lxc="$(printf 'lxc.rootfs.options = idmap=container,ro\nlxc.cap.keep = none\nlxc.no_new_privs = 1')"
+  incus start ph-intercept
+  ```
+
+  It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`. Blocky has no login: skip the two password lines, `BLOCKER_PASSWORD_FILE`, and the `secrets` device. Restricted Incus projects refuse `raw.lxc`; there, leave it out.
 - **NixOS 26.05:** add this to your configuration. Point the second volume at a password file owned by UID 1000 with mode 0400, such as one from sops-nix or agenix. Don't put the password in `environment`, which ends up in the Nix store. Podman ignores the image's healthcheck, so it is repeated here, and `sdnotify = "healthy"` makes the service count as started once it passes.
 
   ```nix
