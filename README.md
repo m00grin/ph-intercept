@@ -165,9 +165,8 @@ Volume=ph-intercept-data:/app/data
 ReadOnly=true
 DropCapability=all
 NoNewPrivileges=true
-Memory=128m
 PidsLimit=20
-PodmanArgs=--cpus=1
+PodmanArgs=--memory=128m --cpus=1
 HealthCmd=wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status
 HealthInterval=30s
 HealthTimeout=3s
