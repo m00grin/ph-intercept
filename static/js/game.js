@@ -861,7 +861,7 @@
     if (drone.state === 'docked' && activeEnemies >= DRONE_DEPLOY_THRESHOLD && shipPowerState === 'up') {
       drone.side = Math.random() < 0.5 ? -1 : 1;
       drone.angle = 0; drone.targetX = null; drone.targetY = null;
-      drone.deployedAt = t; drone.recallAt = 0;
+      drone.deployedAt = t; drone.recallAt = 0; drone.dockSounded = false;
       drone.state = 'launching'; drone.x = P1.shipX; drone.y = P1.shipY; window.PhSound.drone('deploy', 1, () => drone.x / W);
       // Eject burst - spray outward toward the chosen side
       const lps = [];
@@ -915,7 +915,10 @@
     if (drone.state === 'docking') {
       drone.x += (P1.shipX - drone.x) * Math.min(1, 0.012 * dt);
       drone.y += (P1.shipY - drone.y) * Math.min(1, 0.012 * dt);
-      if (Math.hypot(drone.x - P1.shipX, drone.y - P1.shipY) < 3) { drone.state = 'docked'; window.PhSound.drone('dock', 1, () => drone.x / W); }
+      const _dd = Math.hypot(drone.x - P1.shipX, drone.y - P1.shipY);
+      // The dock sound starts as the sprite starts fading (45 px), so its seat thud (0.2 s in) lands as the drone vanishes.
+      if (!drone.dockSounded && _dd < 45) { drone.dockSounded = true; window.PhSound.drone('dock', 1, () => drone.x / W); }
+      if (_dd < 3) { drone.state = 'docked'; if (!drone.dockSounded) window.PhSound.drone('dock', 1, () => drone.x / W); }
     }
     // Keep drone clear of main ship's weapon fire path (weapons fire ~±20px from shipX)
     if (drone.state === 'launching' || drone.state === 'active') {
@@ -930,7 +933,7 @@
     if (drone2.state === 'docked' && activeEnemies >= DRONE2_DEPLOY_THRESHOLD && shipPowerState === 'up') {
       drone2.side = drone.side !== 0 ? -drone.side : (Math.random() < 0.5 ? -1 : 1);
       drone2.angle = 0; drone2.targetX = null; drone2.targetY = null;
-      drone2.deployedAt = t; drone2.recallAt = 0;
+      drone2.deployedAt = t; drone2.recallAt = 0; drone2.dockSounded = false;
       drone2.state = 'launching'; drone2.x = P1.shipX; drone2.y = P1.shipY; window.PhSound.drone('deploy', 2, () => drone2.x / W);
       const lps2 = [];
       const ejectDir2 = drone2.side < 0 ? Math.PI : 0;
@@ -984,7 +987,10 @@
     if (drone2.state === 'docking') {
       drone2.x += (P1.shipX - drone2.x) * Math.min(1, 0.012 * dt);
       drone2.y += (P1.shipY - drone2.y) * Math.min(1, 0.012 * dt);
-      if (Math.hypot(drone2.x - P1.shipX, drone2.y - P1.shipY) < 3) { drone2.state = 'docked'; window.PhSound.drone('dock', 2, () => drone2.x / W); }
+      const _dd = Math.hypot(drone2.x - P1.shipX, drone2.y - P1.shipY);
+      // The dock sound starts as the sprite starts fading (45 px), so its seat thud (0.2 s in) lands as the drone vanishes.
+      if (!drone2.dockSounded && _dd < 45) { drone2.dockSounded = true; window.PhSound.drone('dock', 2, () => drone2.x / W); }
+      if (_dd < 3) { drone2.state = 'docked'; if (!drone2.dockSounded) window.PhSound.drone('dock', 2, () => drone2.x / W); }
     }
     if (drone2.state === 'launching' || drone2.state === 'active') {
       if (drone2.side < 0) drone2.x = Math.min(drone2.x, P1.shipX - 80);
