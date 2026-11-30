@@ -537,6 +537,32 @@
   const reserved = e => e.reservedBy && performance.now() - e.voicedAt < RESPOND_MS + 1000;
   const droneTarget = (list, id) => list.find(e => e.reservedBy === id && reserved(e)) || list.filter(e => !reserved(e)).sort(byHeard)[0];
 
+  // Output latency (Bluetooth headphones add 150-250 ms): sounds for moments the game can see coming
+  // are started this much early, so they reach the ears with the picture. 0 when sound is off or unknown.
+  const soundAhead = () => (window.PhSound.ahead ? window.PhSound.ahead() : 0);
+  // A ship's arrival is voiced early by the output latency; voicedAt stays the moment it appears on screen.
+  function voiceArrival(e, side, t) {
+    if (e.voiced) return;
+    const L = soundAhead(), toEdge = e.vy > 0 ? (-10 - e.y) / e.vy : 0;
+    if (e.y <= -10 && !(e.vy > 0 && toEdge <= L)) return;
+    e.voiced = true; e.voicedAt = t + Math.max(0, Math.min(L, toEdge));
+    window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W, side, e.client);
+  }
+  // A locked shot's sound goes out early by the output latency (beam and lasers hit at once, so the
+  // explosion too). Seeker volleys keep their sound at launch: it follows bolts that don't exist yet.
+  function shotStyle(ent) {
+    if (!ent.style) ent.style = Math.min(ent.count, 3) >= 3 ? (Math.random() < 0.5 ? 'beam' : 'seeker') : 'laser';
+    return ent.style;
+  }
+  function preSound(P, ent) {
+    ent.preTried = true;
+    if (shotStyle(ent) === 'seeker') return;
+    ent.preSounded = true;
+    const tier = Math.min(ent.count, 3);
+    window.PhSound.boom(ent.domain, ent.x / W, P === P2 ? 2 : 1);
+    window.PhSound.shot(ent.domain, ent.x / W, { kind: tier >= 3 ? 'beam' : tier === 2 ? 'double' : 'single', ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: null });
+  }
+
   function fireAt(P, ent) {
     ent.shotAt = performance.now();
     ent.mutateAt = 0;
@@ -544,7 +570,7 @@
     const tier = Math.min(ent.count, 3);
     let seekerFire = false;
     if (tier >= 3) {
-      if (Math.random() < 0.5) {
+      if (shotStyle(ent) === 'beam') {
         // Beam style - triple spread from left gun, nose, right gun
         ent.state = 'shot';
         const sp = 10;
@@ -594,10 +620,10 @@
         ps.push({ x: ent.x, y: ent.y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
                   r: 1.5 + Math.random() * 2.5, col: palettes[Math.floor(Math.random() * 4)] });
       }
-      window.PhSound.boom(ent.domain, ent.x / W, P === P2 ? 2 : 1);
+      if (!ent.preSounded) window.PhSound.boom(ent.domain, ent.x / W, P === P2 ? 2 : 1);
       explosions.push({ ps, born: performance.now(), dur: 680 });
     }
-    window.PhSound.shot(ent.domain, ent.x / W, {
+    if (!ent.preSounded) window.PhSound.shot(ent.domain, ent.x / W, {
       kind: tier >= 3 ? (seekerFire ? 'seeker' : 'beam') : tier === 2 ? 'double' : 'single',
       ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: seekerFire ? P.lasers.filter(l => l.style === 'seeker' && l.target === ent) : null,
     });
@@ -654,18 +680,19 @@
         const age = t - e.spawnTime;
         e.x += e.vx * dt;
         e.y += e.vy * dt;
-        if (!e.voiced && e.y > -10) { e.voiced = true; e.voicedAt = t; window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W, 2, e.client); }
+        voiceArrival(e, 2, t);
         if (e.type === 'blocked') {
           e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
           if (_p2ShipVisible && P1.warpState === 'none' && P2.blockingEnabled !== false) {
             if (e.state === 'alive' && e === p2Next && t - e.voicedAt > RESPOND_MS - 1200) { e.state = 'targeted'; e.targetedAt = t; }
+            if (e.state === 'targeted' && !e.preTried && t - e.voicedAt >= RESPOND_MS - soundAhead()) preSound(P2, e);
             if (e.state === 'targeted' && t - e.voicedAt >= RESPOND_MS) fireAt(P2, e);
           } else if (e.state === 'targeted') {
-            e.state = 'alive';
+            e.state = 'alive'; e.preTried = e.preSounded;
           }
+          if (e.state === 'seeker-incoming' && !e.boomSent && t >= e.detonateAt - soundAhead()) { e.boomSent = true; window.PhSound.boom(e.domain, e.x / W, 2); }
           if (e.state === 'seeker-incoming' && t >= e.detonateAt) {
             e.state = 'shot';
-            window.PhSound.boom(e.domain, e.x / W, 2);
             e.killedBy = Math.min(e.count, 3);
           }
           if (e.state === 'shot') {
@@ -737,19 +764,20 @@
       const age = t - e.spawnTime;
       e.x += e.vx * dt;
       e.y += e.vy * dt;
-      if (!e.voiced && e.y > -10) { e.voiced = true; e.voicedAt = t; window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W, 1, e.client); }
+      voiceArrival(e, 1, t);
 
       if (e.type === 'blocked') {
         e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
         if (shipPowerState === 'up' && P1.warpState === 'none') {
           if (e.state === 'alive' && e === p1Next && t - e.voicedAt > RESPOND_MS - 1200) { e.state = 'targeted'; e.targetedAt = t; }
+          if (e.state === 'targeted' && !e.preTried && t - e.voicedAt >= RESPOND_MS - soundAhead()) preSound(P1, e);
           if (e.state === 'targeted' && t - e.voicedAt >= RESPOND_MS) fireAt(P1, e);
         } else if (e.state === 'targeted') {
-          e.state = 'alive'; // drop targeting lock when shields are down
+          e.state = 'alive'; e.preTried = e.preSounded; // drop targeting lock when shields are down
         }
+        if (e.state === 'seeker-incoming' && !e.boomSent && t >= e.detonateAt - soundAhead()) { e.boomSent = true; window.PhSound.boom(e.domain, e.x / W, 1); }
         if (e.state === 'seeker-incoming' && t >= e.detonateAt) {
           e.state = 'shot';
-          window.PhSound.boom(e.domain, e.x / W, 1);
           e.killedBy = Math.min(e.count, 3);
         }
         if (e.state === 'shot') {

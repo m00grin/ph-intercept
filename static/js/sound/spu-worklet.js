@@ -68,9 +68,13 @@
       this.sinceStatus = 0;
       this.chipRate = chipRate; this.chipSamples = 0; this.lastStatusAt = 0;
       this.queue = []; this.gen = this.cores.map(() => new Int32Array(24));
+      // A core with every voice off and its reverb tail below -96 dBFS for a second goes to sleep:
+      // its reverb memory is cleared (so it wakes from true silence) and it stops computing until
+      // the page writes to it again. Saves most of the CPU in quiet stretches.
+      this.asleep = new Uint8Array(n); this.quiet = new Float64Array(n); this.cmax = new Float64Array(n);
       this.port.onmessage = e => this.handle(e.data);
       this.peak = 0; this.sumsq = 0; this.nsq = 0;
-      this.port.postMessage({ op: 'hello', version: 4 }); // must match WORKLET_VERSION in sound.js
+      this.port.postMessage({ op: 'hello', version: 5 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -80,6 +84,7 @@
         if (m.op === 'ram') spu.writeRam(m.addr, m.data);
         else if (m.op === 'regs') {
           if (m.gen) for (const [n, g] of m.gen) this.gen[m.core || 0][n] = g;
+          this.wake(m.core || 0);
           if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard });
           else for (const [a, v] of m.list) spu.write16(a, v);
         }
@@ -93,7 +98,11 @@
     chip() {
       let l = 0, r = 0;
       const o = this.o;
-      for (let c = 0; c < this.cores.length; c++) { this.cores[c].tick(o); l += o[0]; r += o[1]; }
+      for (let c = 0; c < this.cores.length; c++) {
+        if (this.asleep[c]) continue;
+        this.cores[c].tick(o); l += o[0]; r += o[1];
+        const a = Math.abs(o[0]) + Math.abs(o[1]); if (a > this.cmax[c]) this.cmax[c] = a;
+      }
       this.sl = this.highpass(l, this.hpL) / 32768; this.sr = this.highpass(r, this.hpR) / 32768;
       this.chipSamples++;
     }
@@ -106,12 +115,32 @@
       return x;
     }
 
+    wake(c) { if (this.asleep[c]) { this.asleep[c] = 0; this.quiet[c] = 0; } }
+
+    // Once per render quantum: count how long each core has been silent with no voice running.
+    sleepCheck(frames) {
+      for (let c = 0; c < this.cores.length; c++) {
+        if (this.asleep[c]) continue;
+        const spu = this.cores[c];
+        let idle = this.cmax[c] < 1;
+        if (idle) for (let n = 0; n < 24; n++) { const v = spu.voices[n]; if (v.phase !== 0 || v.env.level !== 0) { idle = false; break; } }
+        this.cmax[c] = 0;
+        this.quiet[c] = idle ? this.quiet[c] + frames : 0;
+        if (this.quiet[c] >= sampleRate) {
+          this.asleep[c] = 1;
+          if (spu.revBuf) spu.revBuf.fill(0); else spu.ram16.fill(0, 0x40000 - (0xF6C0 >> 1));
+          spu.firInL.fill(0); spu.firInR.fill(0); spu.firOutL.fill(0); spu.firOutR.fill(0); spu.revL = spu.revR = 0;
+        }
+      }
+    }
+
     runQueue() {
       if (!this.queue.length) return;
       const keep = [];
       for (const q of this.queue) {
         if (q.at > this.chipSamples) { keep.push(q); continue; }
         if (q.guard && this.gen[q.core][q.guard.n] !== q.guard.g) continue;
+        this.wake(q.core);
         for (const [a, v] of q.list) this.cores[q.core].write16(a, v);
       }
       this.queue = keep;
@@ -144,6 +173,7 @@
           L[k] = l; R[k] = r;
         }
       }
+      this.sleepCheck(L.length);
       // Output level since the last status (peak and mean square, both channels), for the listening tap.
       for (let k = 0; k < L.length; k++) { const a = L[k], b = R[k]; this.sumsq += a * a + b * b; const m = Math.max(Math.abs(a), Math.abs(b)); if (m > this.peak) this.peak = m; }
       this.nsq += 2 * L.length;

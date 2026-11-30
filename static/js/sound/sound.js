@@ -4,7 +4,7 @@
 // PhSound.shot(domain, xFrac) when it fires at one, and PhSound.boom(domain, xFrac)
 // when one blows up; all are no-ops until sound is on.
 (function () {
-  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {} };
+  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, ahead() { return 0; } };
   if (!/[?&]sound=1(&|$)/.test(location.search)) return;
 
   const BASE = '/static/js/sound/';
@@ -13,7 +13,7 @@
   const ASSET_V = (document.currentScript && document.currentScript.src && new URL(document.currentScript.src).searchParams.get('v')) || '1';
   const url = f => BASE + f + '?v=' + encodeURIComponent(ASSET_V);
   // The worklet reports its version at start; a mismatch means a stale cached file.
-  const WORKLET_VERSION = 4;
+  const WORKLET_VERSION = 5;
   let workletVersion = 0;
   const TAU = Math.PI * 2;
   let RATE = 44100; // the chip clock, set at start: 44100 (PS1) or 48000 (PS2)
@@ -680,7 +680,7 @@
       if (n < 0) continue;
       const sl = slots[n], inst = bank[AMB][w.inst], hz = w.hz || noteHz(w.x, w.steps);
       if (!w.steps && !w.sub) { w.x.since = now; w.x.turn = (w.x.turn || 0) + 1; }
-      Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false, pitchReg: -1, pan: w.sub ? 0 : PANS[n] });
+      Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false, pitchReg: -1, keyed: true, pan: w.sub ? 0 : PANS[n] });
       // Silent retune: volume is already zero, then the voice restarts on the new note and timbre.
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(hz / inst.hz * 0x1000)], [V(n, 6), inst.addr >> 3],
                 n < 16 ? [A.KON0, 1 << n] : [A.KON1, 1 << (n - 16)]);
@@ -761,7 +761,12 @@
         const pitch = Math.max(1, Math.min(0x3FFF, Math.round(sl.hz * Math.pow(2, cents / 1200) / inst.hz * 0x1000)));
         if (pitch !== sl.pitchReg) { sl.pitchReg = pitch; list.push([V(n, 4), pitch]); }
       }
-      if (Math.abs(v - sl.written) < 0.5) return;
+      if (Math.abs(v - sl.written) < 0.5) {
+        // A silent voice is switched off (its volume is already zero, so nothing is heard): it stops
+        // costing CPU, and the next chord pass keys it on again from silence anyway.
+        if (sl.level === 0 && sl.target === 0 && sl.keyed) { sl.keyed = false; sl.key = null; sl.resting = false; list.push(n < 16 ? [A.KOF0, 1 << n] : [A.KOF1, 1 << (n - 16)]); }
+        return;
+      }
       sl.written = v;
       list.push([V(n, 0), Math.round(v * gl) & 0x3FFF], [V(n, 2), Math.round(v * gr) & 0x3FFF]);
     });
@@ -770,7 +775,7 @@
   function startBed() {
     const pad = bank[AMB].pad, list = [];
     slots.forEach((sl, n) => {
-      Object.assign(sl, { key: null, level: 0, target: 0, inst: 'pad', hz: 220, written: 0 });
+      Object.assign(sl, { key: null, level: 0, target: 0, inst: 'pad', hz: 220, written: 0, keyed: true });
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(220 / pad.hz * 0x1000)], [V(n, 6), pad.addr >> 3],
                 [V(n, 8), 0x00FF], [V(n, 0xA), 0x1FC0 | (1 << 5) | 16]);
       env[n] = 0x7FFF; busyUntil[n] = Infinity; offAt[n] = Infinity;
@@ -973,6 +978,7 @@
     requestAnimationFrame(followHud);
   })();
 
+  let reviveHooked = false, revive = () => {};
   async function start() {
     await loadScript(url('spu-tables.js'));
     await loadScript(url('spu-core.js'));
@@ -1025,6 +1031,15 @@
         addr = (addr + inst.data.length + 15) & ~15;
       }
     }
+    // Phones interrupt audio (lock screen, a call, another app playing). When the page is back, pick
+    // up where it left off; if the browser wants a tap first, the next tap anywhere resumes it.
+    revive = () => { if (on && ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); };
+    ctx.onstatechange = () => { if (!document.hidden) revive(); };
+    if (!reviveHooked) {
+      reviveHooked = true;
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) revive(); });
+      document.addEventListener('pointerdown', () => revive(), { passive: true });
+    }
     applyMix();
     startBed();
     if (panel.style.display !== 'none') buildPanel();
@@ -1056,9 +1071,17 @@
   });
 
   // debug(): a snapshot for checking the preview live (worklet version, sounding voices per core).
-  const debug = () => ({ workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null,
+  const debug = () => ({ workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
     sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
-  window.PhSound = { ship, shot, boom, missile, drone, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
+  // How far ahead the game should start sounds it can see coming: the output's latency (Bluetooth
+  // headphones report 150-250 ms here), so the sound reaches the ears with the picture. Where the
+  // browser doesn't report it, 0, and timing is as before.
+  function ahead() {
+    if (!on || !ctx || ctx.state !== 'running') return 0;
+    const ms = ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000;
+    return ms > 0 ? Math.min(400, ms) : 0;
+  }
+  window.PhSound = { ship, shot, boom, missile, drone, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
     tryChord: name => (name in CHORDS ? auditionChord(name) : Object.keys(CHORDS)) };
 })();
