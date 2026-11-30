@@ -522,12 +522,20 @@
   function nextInLine(P) {
     let best = null;
     for (const e of P.entities) {
-      if (e.type !== 'blocked' || !e.voiced || (e.state !== 'alive' && e.state !== 'targeted') || claimed(e)) continue;
+      if (e.type !== 'blocked' || !e.voiced || (e.state !== 'alive' && e.state !== 'targeted') || claimed(e) || reserved(e)) continue;
       if (!best || e.voicedAt < best.voicedAt) best = e;
     }
     return best;
   }
   const byHeard = (a, b) => (a.voicedAt ?? Infinity) - (b.voicedAt ?? Infinity);
+  // Every reply (ship or drone) is due a fixed time after the ship's pop-in sound, so the replies keep
+  // the exact rhythm of the arrivals: two pop-ins 200 ms apart are answered 200 ms apart.
+  const RESPOND_MS = 2800;
+  const due = e => e.voiced && performance.now() - e.voicedAt >= RESPOND_MS;
+  // A drone reserves its target when it picks it (the ship then leaves it alone) and fires when it's due.
+  // A reservation lapses a second after it was due, so the ship still answers if the drone docks first.
+  const reserved = e => e.reservedBy && performance.now() - e.voicedAt < RESPOND_MS + 1000;
+  const droneTarget = (list, id) => list.find(e => e.reservedBy === id && reserved(e)) || list.filter(e => !reserved(e)).sort(byHeard)[0];
 
   function fireAt(P, ent) {
     ent.shotAt = performance.now();
@@ -650,8 +658,8 @@
         if (e.type === 'blocked') {
           e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
           if (_p2ShipVisible && P1.warpState === 'none' && P2.blockingEnabled !== false) {
-            if (e.state === 'alive' && e === p2Next && age > 2200 && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
-            if (e.state === 'targeted' && age > 3400 && t - e.appearAt > 600) fireAt(P2, e);
+            if (e.state === 'alive' && e === p2Next && t - e.voicedAt > RESPOND_MS - 1200) { e.state = 'targeted'; e.targetedAt = t; }
+            if (e.state === 'targeted' && t - e.voicedAt >= RESPOND_MS) fireAt(P2, e);
           } else if (e.state === 'targeted') {
             e.state = 'alive';
           }
@@ -734,8 +742,8 @@
       if (e.type === 'blocked') {
         e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
         if (shipPowerState === 'up' && P1.warpState === 'none') {
-          if (e.state === 'alive' && e === p1Next && age > 2200 && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
-          if (e.state === 'targeted' && age > 3400 && t - e.appearAt > 600) fireAt(P1, e);
+          if (e.state === 'alive' && e === p1Next && t - e.voicedAt > RESPOND_MS - 1200) { e.state = 'targeted'; e.targetedAt = t; }
+          if (e.state === 'targeted' && t - e.voicedAt >= RESPOND_MS) fireAt(P1, e);
         } else if (e.state === 'targeted') {
           e.state = 'alive'; // drop targeting lock when shields are down
         }
@@ -886,8 +894,9 @@
       if (shipPowerState === 'up' && t - drone.lastFire > DRONE_FIRE_INTERVAL) {
         const droneTargets = P1.entities.filter(e => e.type === 'blocked' && e.voiced && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming' && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e) && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
         const shipHasTarget = P1.entities.some(e => e.state === 'targeted');
-        if (droneTargets.length && (droneTargets.length > 1 || shipHasTarget)) {
-          const tgt = droneTargets.sort(byHeard)[0];
+        const tgt = droneTargets.length && (droneTargets.length > 1 || shipHasTarget) ? droneTarget(droneTargets, 1) : null;
+        if (tgt && !reserved(tgt)) tgt.reservedBy = 1;
+        if (tgt && due(tgt)) {
           drone.targetX = tgt.x; drone.targetY = tgt.y;
           // Launch from nose (top of sprite, drone always points up)
           const msx = drone.x;
@@ -955,8 +964,9 @@
           && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e)
           && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
         const ship2HasTarget = P1.entities.some(e => e.state === 'targeted');
-        if (drone2Targets.length && (drone2Targets.length > 1 || ship2HasTarget)) {
-          const tgt = drone2Targets.sort(byHeard)[0];
+        const tgt = drone2Targets.length && (drone2Targets.length > 1 || ship2HasTarget) ? droneTarget(drone2Targets, 2) : null;
+        if (tgt && !reserved(tgt)) tgt.reservedBy = 2;
+        if (tgt && due(tgt)) {
           drone2.targetX = tgt.x; drone2.targetY = tgt.y;
           const msx = drone2.x;
           const msy = drone2.y - bmpH(DRONE2_BMP) * DRONE2_PX / 2;

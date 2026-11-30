@@ -826,10 +826,15 @@
   // while both answer in key.
   function missile(domain, m, W, side, gun) {
     if (!on || !m || !W || !allow('shot', 8)) return;
+    tapEv({ kind: 'missile', domain });
     const v = familyVoice(domain, true, side || 1);
     play({ core: ACT, inst: 'dart', hz: v.hz * (gun === 2 ? 1 : 0.5) * jitterTune(), x: m.x / W, lenMs: Math.min(900, (m.dur || 300) + 30),
            vol: 950 * mix.shots * jitterLevel(), reverb: true, prio: 2, tilt: true, follow: () => m.x / W,
            adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 12 });
+    // The drone answers too: a soft ping on the intruder's own note at launch (quieter than the main
+    // gun's), under the fuzzy dart, so the call and response holds when a drone takes the shot.
+    play({ core: ACT, inst: 'ping_protector', hz: v.hz * jitterTune(), x: m.x / W, lenMs: 750, vol: 1200 * 0.45 * mix.shots * jitterLevel(),
+           reverb: true, prio: 2, tilt: true, noBurst: true, follow: () => m.x / W, ...HOLD });
   }
   // A drone deploying or docking: quiet, in the home key (drone 2 a fifth above drone 1), panned live.
   function drone(event, which, getX) {
