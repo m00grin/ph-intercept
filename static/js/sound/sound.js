@@ -174,7 +174,7 @@
   // of air whose filter slowly opens (brighter as it nears), so it reads as something travelling
   // toward its target: dark and calm, not a whistle.
   function dart() {
-    const n = Math.round(RATE * 1.1), out = new Float64Array(n), r = rng(67);
+    const n = Math.round(RATE * 1.6), out = new Float64Array(n), r = rng(67);
     let ph = 0, low = 0, band = 0;
     for (let k = 0; k < n; k++) {
       const t = k / RATE, open = Math.min(1, t / 0.6);
@@ -533,8 +533,8 @@
   // Each allowed query adds energy to its owner; energy fades with a 35 s time constant, so short lulls barely dent the chord.
   // Once a second the five strongest owners become the chord, so it changes shape as the
   // mix of who's talking changes. Voices swell in over a few seconds and fade out over many;
-  // a voice is only retuned once silent, so nothing jumps. With no traffic the chord rolls
-  // off to near silence over about a minute.
+  // a voice is only retuned once silent, so nothing jumps. In a slow stretch energy drains far
+  // slower, so a query a minute keeps the chord going and a full stop fades out over about 7 minutes.
   // Voices 0-7 hold owners, companions, and the home sub; 8-13 are the away chord's foundation, room
   // for one chord fading out while the next fades in, so a chord change is always heard at once.
   const BED_VOICES = 14, BED_VOL = 600, OWNER_SLOTS = 8;
@@ -689,7 +689,10 @@
     if (list.length) regs(AMB, list, { gen: gens });
   }
   function bedTick(dt) {
-    const decay = Math.exp(-dt / 35000), noteDecay = Math.exp(-dt / 30000);
+    // In a slow stretch (no allowed query for 20 s) energy drains far slower (120 s), so sparse traffic
+    // keeps the chord alive and a full stop fades out over several minutes instead of about two.
+    const slow = performance.now() - lastAllowedAt > 20000;
+    const decay = Math.exp(-dt / (slow ? 120000 : 35000)), noteDecay = Math.exp(-dt / (slow ? 120000 : 30000));
     for (const [k, x] of energy) {
       x.e *= decay;
       for (const [pc, n] of x.notes) { const m = n * noteDecay; if (m < 0.02) x.notes.delete(pc); else x.notes.set(pc, m); }
@@ -828,9 +831,20 @@
     if (!on || !m || !W || !allow('shot', 8)) return;
     tapEv({ kind: 'missile', domain });
     const v = familyVoice(domain, true, side || 1);
-    play({ core: ACT, inst: 'dart', hz: v.hz * (gun === 2 ? 1 : 0.5) * jitterTune(), x: m.x / W, lenMs: Math.min(900, (m.dur || 300) + 30),
+    // A homing missile lands up to 150 ms off its estimated flight time, so the dart lets go on the real
+    // impact (the game marks the missile exploded); the scheduled release is only the backstop.
+    const n = play({ core: ACT, inst: 'dart', hz: v.hz * (gun === 2 ? 1 : 0.5) * jitterTune(), x: m.x / W, lenMs: Math.min(1550, (m.dur || 300) + 150),
            vol: 950 * mix.shots * jitterLevel(), reverb: true, prio: 2, tilt: true, follow: () => m.x / W,
            adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 12 });
+    if (n >= 0) {
+      const g = gen[ACT][n], born = performance.now();
+      const watch = () => {
+        if (gen[ACT][n] !== g || performance.now() - born > 1550) return;
+        if (m.exploded) regs(ACT, [n < 16 ? [A.KOF0, 1 << n] : [A.KOF1, 1 << (n - 16)]], { guard: { n, g } });
+        else setTimeout(watch, 8);
+      };
+      setTimeout(watch, 8);
+    }
     // The drone answers too: a soft ping on the intruder's own note at launch (quieter than the main
     // gun's), under the fuzzy dart, so the call and response holds when a drone takes the shot.
     play({ core: ACT, inst: 'ping_protector', hz: v.hz * jitterTune(), x: m.x / W, lenMs: 750, vol: 1200 * 0.45 * mix.shots * jitterLevel(),
