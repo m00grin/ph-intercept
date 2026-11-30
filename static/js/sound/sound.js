@@ -144,7 +144,7 @@
       const bf = 2 * Math.sin(Math.PI * (500 + 600 * Math.exp(-t * 3)) / RATE);
       low += bf * band; band += bf * (r() - low - 0.8 * band);
       const v = Math.sin(TAU * ph) + 0.1 * Math.sin(TAU * 3 * ph) * Math.exp(-t * 4) + 0.05 * band * Math.exp(-t * 5);
-      out[k] = v * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.03))) * Math.exp(-t * 2.4);
+      out[k] = v * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.03))) * Math.exp(-t * 1.5);
     }
     return normalize(endFade(out, 0.4), 26000);
   }
@@ -530,7 +530,7 @@
   // Fourteen voices on core 0 hold a chord grown from the allowed traffic itself: each of the
   // most active domain owners holds one voice, playing its signature (its root note, in one
   // of two octaves below the soft notes, in its soft timbre, a few cents off by its name).
-  // Each allowed query adds energy to its owner; energy fades with a 12 s time constant.
+  // Each allowed query adds energy to its owner; energy fades with a 35 s time constant, so short lulls barely dent the chord.
   // Once a second the five strongest owners become the chord, so it changes shape as the
   // mix of who's talking changes. Voices swell in over a few seconds and fade out over many;
   // a voice is only retuned once silent, so nothing jumps. With no traffic the chord rolls
@@ -550,8 +550,10 @@
   // 10 s, and goes home after 5 minutes away, so long unchanging stretches stay the norm.
   // G was dropped (Michael: "just sounds like a chord", not spacey).
   // C was dropped too (Michael: too much "this is a chord" next to home).
-  const CHORDS = { home: 0, F: -4, D: 5, Bb: 1, E: 7 };
-  const DEVICE_CHORDS = ['home', 'F', 'D', 'Bb', 'E'];
+  // Bb was dropped as well: its root sits a half-step above every A in the scale, so low and mid
+  // voices rubbed (Michael heard it as weird and dissonant).
+  const CHORDS = { home: 0, F: -4, D: 5, E: 7 };
+  const DEVICE_CHORDS = ['home', 'F', 'D', 'E'];
   // What each one really is: the domain notes (A, C, D, E, G) over that bass.
   const CHORD_NAMES = { home: 'Am7(11)', F: 'Fmaj13', D: 'D9sus4', C: 'C6/9', Bb: 'B\u266Dmaj13\u266F11', E: 'Em7\u266D6(11)' };
   const chordSub = name => { let hz = 55 * Math.pow(2, CHORDS[name] / 12); while (hz >= 80) hz /= 2; while (hz < 40) hz *= 2; return hz; };
@@ -658,7 +660,13 @@
         const x = { e }, root = chordSub(chord);
         want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45, hz: root, sub: true });
         want.set(`chord#bass@${chord}`, { x, inst: 'pad', steps: 0, gain: 0.75, hz: root * 2, sub: true });
-        want.set(`chord#root@${chord}`, { x, inst: 'pad', steps: 0, gain: 0.5, hz: root * 4, sub: true });
+      }
+      // Above the foundation, the busiest owner's own note, voiced into the chord (160-330 Hz). It rests
+      // and rotates with that owner, so the away chord's colour moves with live traffic like home does.
+      if (ranked.length) {
+        const [k, ox] = ranked[0];
+        let hz = noteHz(ox, 0); while (hz > 330) hz /= 2; while (hz < 160) hz *= 2;
+        want.set(`${k}#color@${chord}`, { x: ox, inst: 'pad', steps: 0, gain: 0.5, hz, sub: true });
       }
     }
     const level = w => Math.min(1, Math.sqrt(w.x.e / 4)) * w.gain;
@@ -681,7 +689,7 @@
     if (list.length) regs(AMB, list, { gen: gens });
   }
   function bedTick(dt) {
-    const decay = Math.exp(-dt / 12000), noteDecay = Math.exp(-dt / 30000);
+    const decay = Math.exp(-dt / 35000), noteDecay = Math.exp(-dt / 30000);
     for (const [k, x] of energy) {
       x.e *= decay;
       for (const [pc, n] of x.notes) { const m = n * noteDecay; if (m < 0.02) x.notes.delete(pc); else x.notes.set(pc, m); }
@@ -697,13 +705,13 @@
     // Device activity fades with a 90 s time constant; the chord is re-judged once a second.
     const dd = Math.exp(-dt / 90000);
     for (const [d, e] of devices) { const v = e * dd; if (v < 0.05) devices.delete(d); else devices.set(d, v); }
-    // Run-out guard: in a quiet stretch (no allowed query for 15 s), a chord voice that has been
-    // sounding for over 25 s steps aside, the brightest first, one every 6 s, so the long tones that
+    // Run-out guard: in a real quiet stretch (no allowed query for 40 s), a chord voice that has been
+    // sounding for over 40 s steps aside, the brightest first, one every 12 s, so the long tones that
     // remain are the warm ones and none drones on.
-    if (nowMs - lastAllowedAt > 15000 && (sinceRetire += dt) >= 6000) {
+    if (nowMs - lastAllowedAt > 40000 && (sinceRetire += dt) >= 12000) {
       sinceRetire = 0;
       const bright = sl => sl.hz * (sl.inst === 'glass' ? 1.5 : sl.inst === 'sine' || sl.inst === 'warm' ? 1.2 : 1);
-      const old = slots.filter(sl => sl.target > 0 && !(sl.key || '').startsWith('chord#') && sl.audibleSince && nowMs - sl.audibleSince > 25000).sort((a, b) => bright(b) - bright(a))[0];
+      const old = slots.filter(sl => sl.target > 0 && !(sl.key || '').startsWith('chord#') && sl.audibleSince && nowMs - sl.audibleSince > 40000).sort((a, b) => bright(b) - bright(a))[0];
       if (old) {
         const x = energy.get((old.key || '').split('#')[0]);
         if (x) x.restUntil = nowMs + x.rest;
@@ -724,7 +732,7 @@
     // (a fade-in starts from -54 dB and climbs), so volume steps can't tick.
     const maxStep = Math.pow(10, 0.4 / 20);
     for (const sl of slots) {
-      const moodVoice = /#(sub|bass|root)@/.test(sl.key || '');
+      const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
       const tau = sl.target > sl.level ? (moodVoice ? 7000 : 2500) : moodVoice ? 7000 : sl.resting ? 6000 : 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
@@ -779,7 +787,7 @@
   // Weapons. Every shot varies a little (a few cents, a fraction of a dB), and each ship's shots
   // use its own ping. Instant weapons: single (one ping), double (two guns, a few ms and cents
   // apart), beam (three guns, a quick in-key spread). Moving projectiles (seeker bolts and drone
-  // missiles) launch a bolt on the target's note, an octave down, while its stereo position follows
+  // missiles) launch a bolt on the target's note while its stereo position follows
   // the projectile's actual flight; the explosion lands at impact.
   const shipRec = {};
   const recFor = ship => shipRec[ship] || (shipRec[ship] = shipRecipe(ship));
@@ -787,7 +795,7 @@
   const jitterLevel = () => Math.pow(10, ((Math.random() - 0.5) * 1.4) / 20);
   const stepHz = (v, steps) => { const i = v.idx + steps; return 220 * Math.pow(2, (12 * Math.floor(i / 5) + PENTA[i % 5]) / 12) * v.tune; };
   function launchBolt(v, lenMs, getX, x0, scale) {
-    play({ core: ACT, inst: 'bolt', hz: v.hz * 0.5 * jitterTune(), x: x0, lenMs, vol: 600 * (scale || 1) * mix.shots * jitterLevel(),
+    play({ core: ACT, inst: 'bolt', hz: v.hz * jitterTune(), x: x0, lenMs, vol: 750 * (scale || 1) * mix.shots * jitterLevel(),
            reverb: true, prio: 2, tilt: true, follow: getX, ...HOLD });
   }
   function shot(domain, xFrac, info) {
