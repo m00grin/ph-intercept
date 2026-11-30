@@ -194,7 +194,7 @@
              split: s.split, quotes: s.quotes };
   }
   function fromServer(o) {
-    const bmp = o.rows.map(r => Array.from(r, ch => ch === '1' ? 1 : 0));
+    const bmp = o.rows.map(r => Array.from(r, ch => ch !== '0' ? 1 : 0));
     return { id: o.id || null, name: o.name || '', quotes: (o.quotes || []).slice(), cols: bmp[0].length, rows: bmp.length, bmp,
              gunL: o.gunL ?? null, gunR: o.gunR ?? null, gunRow: o.gunRow ?? null, nose: o.nose ?? null,
              flares: (o.flares || []).map(f => ({ c: f.c, r: f.r, size: f.size ?? 1, len: f.len ?? f.size ?? 1, shape: f.shape || 'arch', fire: !!f.fire })),
@@ -233,7 +233,7 @@
     if (!saved.length) { const li = document.createElement('li'); li.style.cursor = 'default'; li.innerHTML = '<span class="hint" style="font-family:inherit">No ships yet</span>'; ul.appendChild(li); }
     for (const o of saved) {
       const li = document.createElement('li'); if (o.id === S.id) li.className = 'sel';
-      li.appendChild(thumb(o.rows.map(r => Array.from(r, ch => ch === '1' ? 1 : 0))));
+      li.appendChild(thumb(o.rows.map(r => Array.from(r, ch => ch !== '0' ? 1 : 0))));
       const span = document.createElement('span'); span.textContent = o.name; li.appendChild(span);
       li.onclick = () => { if (o.id === S.id || !confirmDiscard()) return; S = fromServer(o); dirty = false; undoStack = []; syncFields(); refresh(); status(''); };
       ul.appendChild(li);
@@ -262,11 +262,11 @@
   };
   $('delete').onclick = async () => {
     if (!S.id) { if (confirmDiscard()) { S = blankShip(15, 25); dirty = false; syncFields(); refresh(); } return; }
-    if (!confirm(`Delete ${S.name || 'this ship'} for good? This can't be undone (unless you kept a text backup).`)) return;
+    if (!confirm(`Move ${S.name || 'this ship'} to the trash? You can bring it back for 30 days.`)) return;
     try {
       await api('/api/ships/delete', { id: S.id });
       S = blankShip(15, 25); dirty = false; undoStack = []; syncFields();
-      await loadList(); refresh(); status('Deleted.', 'ok');
+      await loadList(); refresh(); status('Moved to the trash.', 'ok');
     } catch (err) { status('Not deleted: ' + err.message, 'bad'); }
   };
   window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });

@@ -404,12 +404,16 @@ class _OptionalStaticFiles(StaticFiles):
             await super().check_config()
 
 
+_READ_ONLY_POST_ALLOWED = "/api/ships/save"
+
+
 class ResponseHeaderMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
         if _is_cross_site_write(request):
             response = JSONResponse({"error": "cross-site request refused"}, status_code=403)
-        elif READ_ONLY and request.method == "POST":
-            # Every POST route changes the ad-blocker, the 2-player mode, or custom ships.
+        elif READ_ONLY and request.method == "POST" and request.url.path != _READ_ONLY_POST_ALLOWED:
+            # Every POST route changes the ad-blocker, the 2-player mode, or the hangar. The one
+            # exception adds a new ship to the hangar and never changes one already there.
             response = JSONResponse({"error": "read-only mode"}, status_code=403)
         elif _too_big(request):
             response = JSONResponse({"error": "request body too large"}, status_code=413)
@@ -630,35 +634,69 @@ async def pihole2_scan(request: Request) -> JSONResponse:
 
 
 async def ships_list(_request: Request) -> JSONResponse:
-    return JSONResponse({"ships": custom_ships.load(), "read_only": READ_ONLY})
+    return JSONResponse({**custom_ships.summary(), "read_only": READ_ONLY})
 
 
-async def ships_save(request: Request) -> JSONResponse:
-    body = await _json_body(request)
-    if body is None:
-        return _bad_body()
+async def ships_versions(request: Request) -> JSONResponse:
     try:
-        ship = custom_ships.save(body.get("ship"))
+        found = custom_ships.versions(request.query_params.get("id"))
     except custom_ships.ShipError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
-    except OSError:
-        logger.exception("Custom ships: could not save")
-        return JSONResponse({"error": "could not write the ships file (is /app/data writable?)"}, status_code=500)
-    return JSONResponse({"ship": ship})
+    if found is None:
+        return JSONResponse({"error": "no such ship"}, status_code=404)
+    return JSONResponse({"versions": found})
 
 
-async def ships_delete(request: Request) -> JSONResponse:
-    body = await _json_body(request)
-    if body is None:
-        return _bad_body()
-    try:
-        removed = custom_ships.delete(body.get("id"))
-    except custom_ships.ShipError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
-    except OSError:
-        logger.exception("Custom ships: could not delete")
-        return JSONResponse({"error": "could not write the ships file (is /app/data writable?)"}, status_code=500)
-    return JSONResponse({"deleted": removed}, status_code=200 if removed else 404)
+def _hangar_write(action):
+    """A hangar POST: bad input is a 400 with a message for the user, a full disk or a
+    read-only volume a 500 that says where to look."""
+    async def handler(request: Request) -> JSONResponse:
+        body = await _json_body(request)
+        if body is None:
+            return _bad_body()
+        try:
+            return action(body)
+        except custom_ships.ShipError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        except OSError:
+            logger.exception("Hangar: could not write %s", custom_ships.SHIPS_FILE)
+            return JSONResponse({"error": "could not write the hangar (is /app/data writable?)"}, status_code=500)
+    return handler
+
+
+def _not_found(what: str) -> JSONResponse:
+    return JSONResponse({"error": f"no such {what}"}, status_code=404)
+
+
+@_hangar_write
+def ships_save(body: dict) -> JSONResponse:
+    # Under READ_ONLY a save always lands as a new ship, so nothing already in the hangar
+    # changes; every other hangar write is refused by the middleware.
+    return JSONResponse({"ship": custom_ships.save(body.get("ship"), as_new=READ_ONLY)})
+
+
+@_hangar_write
+def ships_delete(body: dict) -> JSONResponse:
+    if not custom_ships.delete(body.get("id")):
+        return _not_found("ship")
+    return JSONResponse({"trashed": True})
+
+
+@_hangar_write
+def ships_restore(body: dict) -> JSONResponse:
+    ship = custom_ships.restore(body.get("id"))
+    return JSONResponse({"ship": ship}) if ship else _not_found("ship in the trash")
+
+
+@_hangar_write
+def ships_revert(body: dict) -> JSONResponse:
+    ship = custom_ships.revert(body.get("id"), body.get("savedAt"))
+    return JSONResponse({"ship": ship}) if ship else _not_found("version")
+
+
+@_hangar_write
+def ships_order(body: dict) -> JSONResponse:
+    return JSONResponse({"ships": custom_ships.reorder(body.get("ids"))})
 
 
 async def pihole_events(request: Request) -> StreamingResponse:
@@ -682,8 +720,12 @@ app = Starlette(
         Route("/api/pihole2/events", pihole2_events),
         Route("/api/pihole2/scan", pihole2_scan),
         Route("/api/ships", ships_list),
+        Route("/api/ships/versions", ships_versions),
         Route("/api/ships/save", ships_save, methods=["POST"]),
         Route("/api/ships/delete", ships_delete, methods=["POST"]),
+        Route("/api/ships/restore", ships_restore, methods=["POST"]),
+        Route("/api/ships/revert", ships_revert, methods=["POST"]),
+        Route("/api/ships/order", ships_order, methods=["POST"]),
         Mount("/static", StaticFiles(directory=_base / "static"), name="static"),
         Mount("/bg", _OptionalStaticFiles(directory=_base / "static" / "bg", check_dir=False), name="bg"),
     ],

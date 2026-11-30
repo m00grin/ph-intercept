@@ -26,7 +26,7 @@
   const byKey = {};
   for (const s of (Array.isArray(window.CUSTOM_SHIPS) ? window.CUSTOM_SHIPS : [])) {
     try {
-      const bmp = s.rows.map(r => Array.from(r, ch => (ch === '1' ? 1 : 0)));
+      const bmp = s.rows.map(r => Array.from(r, ch => (ch !== '0' ? 1 : 0)));
       const cols = bmp[0].length, rows = bmp.length;
       // Flares are stored by pixel; convert to the offsets game.js expects:
       // x from ship centre, y from flareBase (= bottom edge - 5px), both in canvas px.
