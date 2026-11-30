@@ -97,6 +97,7 @@
       if (_hudHideT < 0.001) _hudHideT = 0;
       else if (_hudHideT > 0.999) _hudHideT = 1;
       HUD.visible = _hudHideT < 0.5;
+      HUD.hideT = _hudHideT;
       const _hudSlideY = _hudHideT * (S.hudSH + S.safeBottom + 8);
       if (_hudHideT > 0) ctx.translate(0, _hudSlideY);
 

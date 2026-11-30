@@ -518,6 +518,7 @@
   // seeker volley (coin flip), 2 = both wing guns, 1 = alternating single.
   function fireAt(P, ent) {
     ent.shotAt = performance.now();
+    window.PhSound.shot(ent.domain, ent.x / W);
     ent.mutateAt = 0;
     const now = performance.now();
     const tier = Math.min(ent.count, 3);
@@ -573,6 +574,7 @@
         ps.push({ x: ent.x, y: ent.y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
                   r: 1.5 + Math.random() * 2.5, col: palettes[Math.floor(Math.random() * 4)] });
       }
+      window.PhSound.boom(ent.domain, ent.x / W);
       explosions.push({ ps, born: performance.now(), dur: 680 });
     }
   }
@@ -627,6 +629,7 @@
         const age = t - e.spawnTime;
         e.x += e.vx * dt;
         e.y += e.vy * dt;
+        if (!e.voiced && e.y > -10) { e.voiced = true; window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W); }
         if (e.type === 'blocked') {
           e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
           if (_p2ShipVisible && P1.warpState === 'none' && P2.blockingEnabled !== false) {
@@ -637,6 +640,7 @@
           }
           if (e.state === 'seeker-incoming' && t >= e.detonateAt) {
             e.state = 'shot';
+            window.PhSound.boom(e.domain, e.x / W);
             e.killedBy = Math.min(e.count, 3);
           }
           if (e.state === 'shot') {
@@ -707,6 +711,7 @@
       const age = t - e.spawnTime;
       e.x += e.vx * dt;
       e.y += e.vy * dt;
+      if (!e.voiced && e.y > -10) { e.voiced = true; window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W); }
 
       if (e.type === 'blocked') {
         e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
@@ -718,6 +723,7 @@
         }
         if (e.state === 'seeker-incoming' && t >= e.detonateAt) {
           e.state = 'shot';
+          window.PhSound.boom(e.domain, e.x / W);
           e.killedBy = Math.min(e.count, 3);
         }
         if (e.state === 'shot') {
@@ -970,7 +976,7 @@
       if (Math.hypot(m.x - _htx, m.y - _hty) < 20 || t - m.born > m.dur + 150) {
         m.exploded = true; m.explodeAt = t;
         if (m.target && m.target.state !== 'shot') {
-          m.target.state = 'shot'; m.target.killedBy = 'drone';
+          m.target.state = 'shot'; m.target.killedBy = 'drone'; window.PhSound.boom(m.target.domain, m.x / W);
         }
         const mps = [];
         for (let j = 0; j < 50; j++) {
@@ -1002,7 +1008,7 @@
       if (Math.hypot(m.x - _htx2, m.y - _hty2) < 20 || t - m.born > m.dur + 150) {
         m.exploded = true; m.explodeAt = t;
         if (m.target && m.target.state !== 'shot') {
-          m.target.state = 'shot'; m.target.killedBy = 'drone';
+          m.target.state = 'shot'; m.target.killedBy = 'drone'; window.PhSound.boom(m.target.domain, m.x / W);
         }
         const mps = [];
         for (let j = 0; j < 50; j++) {
