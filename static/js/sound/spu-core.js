@@ -19,7 +19,7 @@
   const clamp16 = v => (v < -32768 ? -32768 : v > 32767 ? 32767 : v);
   const s16 = v => (v << 16) >> 16;
   // 16 x 16 products can exceed int32 inside the reverb sums, so divide in floating point.
-  const mul15 = (a, b) => Math.floor((a * b) / 32768);
+  const mul15 = (a, b) => Math.floor((a * b) / 32768), mul15i = mul15, mulExact = (a, b) => (a * b) / 32768;
 
   const PHASE_OFF = 0, PHASE_ATTACK = 1, PHASE_DECAY = 2, PHASE_SUSTAIN = 3, PHASE_RELEASE = 4;
 
@@ -134,9 +134,15 @@
   }
 
   class SPU {
-    constructor() {
+    // opts.precise keeps the arithmetic of the voice mix and the reverb unrounded (the same
+    // samples, interpolation, envelopes, reverb formula, and delays). The hardware rounds to
+    // 16 bits at every multiply and in every reverb store; with many voices ringing, those
+    // errors add up to a steady white hiss around -90 dBFS. Without it, the chip is bit-exact.
+    constructor(opts) {
+      this.precise = !!(opts && opts.precise);
       this.ram = new Uint8Array(RAM_SIZE);
       this.ram16 = new Int16Array(this.ram.buffer);
+      this.revBuf = this.precise ? new Float32Array(RAM_SIZE >> 1) : null;
       this.voices = Array.from({ length: NUM_VOICES }, () => new Voice());
       this.mvolL = new VolumeChannel(); this.mvolR = new VolumeChannel();
       this.evolL = 0; this.evolR = 0;
@@ -146,8 +152,9 @@
       this.rev = new Int32Array(32);   // reverb registers 1F801DC0h..DFEh, sign-extended
       this.noiseLevel = 0; this.noiseTimer = 0;
       this.tickCount = 0;
-      this.firInL = new Int32Array(64); this.firInR = new Int32Array(64);
-      this.firOutL = new Int32Array(64); this.firOutR = new Int32Array(64);
+      const Buf = this.precise ? Float64Array : Int32Array;
+      this.firInL = new Buf(64); this.firInR = new Buf(64);
+      this.firOutL = new Buf(64); this.firOutR = new Buf(64);
       this.firPos = 0; this.oddParity = 1;
       this.revL = 0; this.revR = 0;    // latest reverb output (22.05 kHz)
     }
@@ -297,6 +304,7 @@
       if (!p) throw new Error('unknown reverb preset ' + key);
       const start = (RAM_SIZE - p.size) & ~7;
       this.ram.fill(0, start, RAM_SIZE);
+      if (this.revBuf) this.revBuf.fill(0, start >> 1);
       this.write16(0x1F801DA2, start >> 3);
       for (let i = 0; i < 32; i++) this.write16(0x1F801DC0 + i * 2, p.regs[i]);
       return start;
@@ -308,12 +316,12 @@
       a = ((a % size) + size) % size;
       return (start + a) & ~1;
     }
-    rr(off8, adj) { return this.ram16[this.revAddr(off8 * 8 + adj) >> 1]; }
-    rw(off8, v) { this.ram16[this.revAddr(off8 * 8) >> 1] = clamp16(v); }
+    rr(off8, adj) { return (this.revBuf || this.ram16)[this.revAddr(off8 * 8 + adj) >> 1]; }
+    rw(off8, v) { (this.revBuf || this.ram16)[this.revAddr(off8 * 8) >> 1] = clamp16(v); }
 
     // One 22.05 kHz step of the reverb formula; inputs are already resampled.
     stepReverb(inL, inR) {
-      const R = this.rev;
+      const R = this.rev, mul15 = this.precise ? mulExact : mul15i;
       const dAPF1 = R[0] & 0xFFFF, dAPF2 = R[1] & 0xFFFF;
       const vIIR = R[2], vCOMB1 = R[3], vCOMB2 = R[4], vCOMB3 = R[5], vCOMB4 = R[6], vWALL = R[7];
       const vAPF1 = R[8], vAPF2 = R[9];
@@ -362,6 +370,7 @@
 
     // ── One 44.1 kHz output sample; returns [left, right] as int16 ─────
     tick(out) {
+      const precise = this.precise;
       this.tickNoise();
       const noise = s16(this.noiseLevel);
       let dryL = 0, dryR = 0, wetL = 0, wetR = 0;
@@ -373,20 +382,23 @@
         const idx = vo.counter >> 12;
         const i = (vo.counter >> 4) & 0xFF;
         const b = vo.buf;
-        let sample = ((G[0xFF - i] * b[idx]) >> 15) + ((G[0x1FF - i] * b[idx + 1]) >> 15) +
-                     ((G[0x100 + i] * b[idx + 2]) >> 15) + ((G[i] * b[idx + 3]) >> 15);
+        let sample = precise
+          ? (G[0xFF - i] * b[idx] + G[0x1FF - i] * b[idx + 1] + G[0x100 + i] * b[idx + 2] + G[i] * b[idx + 3]) / 32768
+          : ((G[0xFF - i] * b[idx]) >> 15) + ((G[0x1FF - i] * b[idx + 1]) >> 15) +
+            ((G[0x100 + i] * b[idx + 2]) >> 15) + ((G[i] * b[idx + 3]) >> 15);
         if (this.non & (1 << n)) sample = noise;
 
         vo.tickAdsr();
-        const outx = (sample * vo.env.level) >> 15;
+        const outx = precise ? sample * vo.env.level / 32768 : (sample * vo.env.level) >> 15;
         vo.volL.tick(); vo.volR.tick();
-        const l = (outx * vo.volL.level) >> 15, r = (outx * vo.volR.level) >> 15;
+        const l = precise ? outx * vo.volL.level / 32768 : (outx * vo.volL.level) >> 15;
+        const r = precise ? outx * vo.volR.level / 32768 : (outx * vo.volR.level) >> 15;
         dryL += l; dryR += r;
         if (this.eon & (1 << n)) { wetL += l; wetR += r; }
 
         let step = vo.pitch;
         if (n > 0 && (this.pmon & (1 << n))) {
-          const factor = prevOut + 0x8000;
+          const factor = Math.round(prevOut) + 0x8000;
           step = ((s16(step) * factor) >> 15) & 0xFFFF;
         }
         if (step > 0x3FFF) step = 0x4000;
@@ -411,7 +423,7 @@
           const k = FIR_NZ[j], c = FIR[k], q = (p - k) & 63;
           aL += c * this.firInL[q]; aR += c * this.firInR[q];
         }
-        this.stepReverb(clamp16(Math.floor(aL / 32768)), clamp16(Math.floor(aR / 32768)));
+        this.stepReverb(clamp16(precise ? aL / 32768 : Math.floor(aL / 32768)), clamp16(precise ? aR / 32768 : Math.floor(aR / 32768)));
         this.firOutL[p] = this.revL; this.firOutR[p] = this.revR;
       } else {
         this.firOutL[p] = 0; this.firOutR[p] = 0;
@@ -427,12 +439,12 @@
         const q = (p - 19) & 63;
         oL = FIR[19] * this.firOutL[q]; oR = FIR[19] * this.firOutR[q];
       }
-      oL = clamp16(Math.floor(oL / 16384)); oR = clamp16(Math.floor(oR / 16384));
+      oL = clamp16(precise ? oL / 16384 : Math.floor(oL / 16384)); oR = clamp16(precise ? oR / 16384 : Math.floor(oR / 16384));
 
       this.mvolL.tick(); this.mvolR.tick();
       let L = clamp16(clamp16(dryL) + oL), Rr = clamp16(clamp16(dryR) + oR);
-      L = clamp16((L * this.mvolL.level) >> 15);
-      Rr = clamp16((Rr * this.mvolR.level) >> 15);
+      L = clamp16(precise ? L * this.mvolL.level / 32768 : (L * this.mvolL.level) >> 15);
+      Rr = clamp16(precise ? Rr * this.mvolR.level / 32768 : (Rr * this.mvolR.level) >> 15);
       const muted = !(this.attr & 0x8000) || !(this.attr & 0x4000);
       out[0] = muted ? 0 : L; out[1] = muted ? 0 : Rr;
       return out;

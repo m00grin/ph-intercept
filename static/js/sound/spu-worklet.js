@@ -5,8 +5,12 @@
 //   { op: 'ram', core, addr, data }        write bytes to a core's sound RAM
 //   { op: 'regs', core, list: [[a, v]] }   write 16-bit registers, in order
 //   { op: 'reverb', core, key }            load a reverb preset into a core
-// and receives { op: 'status', env, endx } about 20 times a second, where env
-// holds 24 envelope levels per core, core after core.
+//   'regs' may carry delay (ms): the writes then happen that much later, counted
+//   in chip samples (immune to browser timer throttling), skipped if guard {n, g}
+//   no longer matches the generation set by a later message's gen [[n, g]].
+// and receives { op: 'status', env, endx, dt } 50 times a second, where env holds
+// 24 envelope levels per core, core after core, and dt is the audio time (ms)
+// since the last status, a clock that keeps running in background tabs.
 // processorOptions.chipRate clocks the chips: 44100 (the PS1's clock) or 48000
 // (the PS2's output rate). When it equals the device rate nothing is converted.
 (function () {
@@ -36,7 +40,7 @@
     constructor(options) {
       super();
       const n = Math.max(1, Math.min(2, (options.processorOptions && options.processorOptions.cores) || 1));
-      this.cores = Array.from({ length: n }, () => new SPU());
+      this.cores = Array.from({ length: n }, () => new SPU({ precise: true }));
       this.o = [0, 0];
       const chipRate = (options.processorOptions && options.processorOptions.chipRate) || 44100;
       this.ratio = chipRate / sampleRate;   // chip samples per output sample
@@ -46,9 +50,27 @@
         this.hpos = 0; this.frac = 0;
       }
       this.env = new Int16Array(24 * n);
-      this.statusEvery = Math.round(sampleRate / 20);
+      // The floor: a 4th-order Butterworth high-pass at 14 Hz on the summed output (two biquads).
+      // Flat in the audible bass (-0.04 dB at 25 Hz, -0.01 at 31), -36 dB at 5 Hz, so the chip's
+      // slow ADPCM drift and any infrasound never reach the speakers.
+      this.hp = [0.5411961, 1.3065630].map(Q => {
+        const w0 = 2 * Math.PI * 14 / chipRate, cw = Math.cos(w0), al = Math.sin(w0) / (2 * Q), a0 = 1 + al;
+        return { b0: (1 + cw) / 2 / a0, b1: -(1 + cw) / a0, b2: (1 + cw) / 2 / a0, a1: -2 * cw / a0, a2: (1 - al) / a0 };
+      });
+      // And a ceiling: a 2nd-order Butterworth low-pass at 18 kHz (-0.01 dB at 4 kHz, the top of
+      // the actual content) that removes the faint image the half-rate reverb leaves near Nyquist.
+      {
+        const w0 = 2 * Math.PI * Math.min(18000, chipRate * 0.42) / chipRate, cw = Math.cos(w0), al = Math.sin(w0) / (2 * Math.SQRT1_2), a0 = 1 + al;
+        this.hp.push({ b0: (1 - cw) / 2 / a0, b1: (1 - cw) / a0, b2: (1 - cw) / 2 / a0, a1: -2 * cw / a0, a2: (1 - al) / a0 });
+      }
+      this.hpL = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]; this.hpR = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+      this.statusEvery = Math.round(sampleRate / 50);
       this.sinceStatus = 0;
+      this.chipRate = chipRate; this.chipSamples = 0; this.lastStatusAt = 0;
+      this.queue = []; this.gen = this.cores.map(() => new Int32Array(24));
       this.port.onmessage = e => this.handle(e.data);
+      this.peak = 0; this.sumsq = 0; this.nsq = 0;
+      this.port.postMessage({ op: 'hello', version: 4 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -56,7 +78,11 @@
       try {
         if (!spu) throw new Error('no core ' + m.core);
         if (m.op === 'ram') spu.writeRam(m.addr, m.data);
-        else if (m.op === 'regs') for (const [a, v] of m.list) spu.write16(a, v);
+        else if (m.op === 'regs') {
+          if (m.gen) for (const [n, g] of m.gen) this.gen[m.core || 0][n] = g;
+          if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard });
+          else for (const [a, v] of m.list) spu.write16(a, v);
+        }
         else if (m.op === 'reverb') spu.loadReverbPreset(m.key);
       } catch (err) {
         this.port.postMessage({ op: 'error', message: String(err && err.message || err) });
@@ -68,10 +94,31 @@
       let l = 0, r = 0;
       const o = this.o;
       for (let c = 0; c < this.cores.length; c++) { this.cores[c].tick(o); l += o[0]; r += o[1]; }
-      this.sl = l / 32768; this.sr = r / 32768;
+      this.sl = this.highpass(l, this.hpL) / 32768; this.sr = this.highpass(r, this.hpR) / 32768;
+      this.chipSamples++;
+    }
+
+    highpass(x, zs) {
+      for (let i = 0; i < this.hp.length; i++) {
+        const f = this.hp[i], z = zs[i], y = f.b0 * x + f.b1 * z[0] + f.b2 * z[1] - f.a1 * z[2] - f.a2 * z[3];
+        z[1] = z[0]; z[0] = x; z[3] = z[2]; z[2] = y; x = y;
+      }
+      return x;
+    }
+
+    runQueue() {
+      if (!this.queue.length) return;
+      const keep = [];
+      for (const q of this.queue) {
+        if (q.at > this.chipSamples) { keep.push(q); continue; }
+        if (q.guard && this.gen[q.core][q.guard.n] !== q.guard.g) continue;
+        for (const [a, v] of q.list) this.cores[q.core].write16(a, v);
+      }
+      this.queue = keep;
     }
 
     process(inputs, outputs) {
+      this.runQueue();
       const out = outputs[0];
       const L = out[0], R = out[1] || out[0];
       if (this.ratio === 1) {
@@ -97,13 +144,19 @@
           L[k] = l; R[k] = r;
         }
       }
+      // Output level since the last status (peak and mean square, both channels), for the listening tap.
+      for (let k = 0; k < L.length; k++) { const a = L[k], b = R[k]; this.sumsq += a * a + b * b; const m = Math.max(Math.abs(a), Math.abs(b)); if (m > this.peak) this.peak = m; }
+      this.nsq += 2 * L.length;
       this.sinceStatus += L.length;
       if (this.sinceStatus >= this.statusEvery) {
         this.sinceStatus = 0;
         for (let c = 0; c < this.cores.length; c++) for (let n = 0; n < 24; n++) this.env[c * 24 + n] = this.cores[c].voices[n].env.level;
         let endx = 0;
         for (let c = 0; c < this.cores.length; c++) endx += this.cores[c].endx;
-        this.port.postMessage({ op: 'status', env: this.env, endx });
+        const dt = (this.chipSamples - this.lastStatusAt) * 1000 / this.chipRate;
+        this.lastStatusAt = this.chipSamples;
+        this.port.postMessage({ op: 'status', env: this.env, endx, dt, peak: this.peak, ms: this.sumsq / Math.max(1, this.nsq) });
+        this.peak = 0; this.sumsq = 0; this.nsq = 0;
       }
       return true;
     }

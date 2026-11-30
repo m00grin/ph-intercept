@@ -4,10 +4,17 @@
 // PhSound.shot(domain, xFrac) when it fires at one, and PhSound.boom(domain, xFrac)
 // when one blows up; all are no-ops until sound is on.
 (function () {
-  window.PhSound = { ship() {}, shot() {}, boom() {} };
+  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {} };
   if (!/[?&]sound=1(&|$)/.test(location.search)) return;
 
   const BASE = '/static/js/sound/';
+  // Every file this loads carries sound.js's own ?v= tag (from the page template), so a new version
+  // is a new URL that can't come from the browser cache, and all the pieces always match.
+  const ASSET_V = (document.currentScript && document.currentScript.src && new URL(document.currentScript.src).searchParams.get('v')) || '1';
+  const url = f => BASE + f + '?v=' + encodeURIComponent(ASSET_V);
+  // The worklet reports its version at start; a mismatch means a stale cached file.
+  const WORKLET_VERSION = 4;
+  let workletVersion = 0;
   const TAU = Math.PI * 2;
   let RATE = 44100; // the chip clock, set at start: 44100 (PS1) or 48000 (PS2)
   const V = (n, r) => 0x1F801C00 + n * 0x10 + r;
@@ -22,13 +29,14 @@
   const env = new Int16Array(24 * CORES);
   const busyUntil = new Float64Array(24 * CORES), offAt = new Float64Array(24 * CORES), prio = new Int8Array(24 * CORES);
   const non = [0, 0], eon = [0, 0], rr = [0, 0];
-  const bank = {};
+  const bank = [{}, {}]; // per core: instrument name -> { addr, hz }
   const audioPath = { device: 0, context: 0, chip: 0, latencyMs: 0 };
 
   const loadScript = src => new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s);
   });
-  const regs = (core, list) => node && node.port.postMessage({ op: 'regs', core, list });
+  const regs = (core, list, extra) => node && node.port.postMessage({ op: 'regs', core, list, ...extra });
+  const gen = [new Int32Array(24), new Int32Array(24)];
 
   // ── Instruments, generated here and encoded to SPU-ADPCM ───────────────
   function additive(len, harmonics) {
@@ -62,59 +70,149 @@
     return normalize(out, 26000);
   }
   function bell(freq, seconds) {
-    const n = Math.round(RATE * seconds), pcm = new Int16Array(n);
-    const parts = [[1, 1, 1.2], [2.76, 0.5, 2.5], [5.4, 0.25, 4], [8.93, 0.12, 6]];
+    const n = Math.round(RATE * seconds), out = new Float64Array(n);
+    // Once a bell, now a hollow, dark tone (odd harmonics, like a soft clarinet or a glass): a bell up
+    // high read as a toy glockenspiel. The owners that drew this timbre keep it; nobody else changes.
+    const parts = [[1, 1, 1.2], [3, 0.2, 2.2], [5, 0.06, 3.5]];
     for (let k = 0; k < n; k++) {
       const t = k / RATE; let v = 0;
       for (const [r, a, dc] of parts) v += a * Math.exp(-t * dc) * Math.sin(TAU * freq * r * t);
-      pcm[k] = Math.round(v / 1.9 * 26000);
+      out[k] = v * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.025)));
     }
-    return pcm;
+    return normalize(out, 26000);
   }
   function rng(seed) {
     let x = seed >>> 0 || 1;
     return () => ((x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 4294967296) * 2 - 1;
   }
-  function normalize(f, peakTo) {
+  // Every one-shot sample is cleaned of infrasound and DC when it is made: a 2nd-order Butterworth
+  // high-pass run forwards and then backwards, which is zero-phase (real bass keeps its exact
+  // timing and shape) and costs nothing at play time. hpHz is set so that even at the sample's
+  // lowest playback speed the cut stays below 20 Hz.
+  // One-shot samples end in a smooth fade: the chip mutes a voice the moment a non-looping
+  // sample runs out, so whatever is still ringing there would stop dead.
+  function endFade(out, seconds) {
+    const m = Math.min(out.length, Math.round(RATE * seconds));
+    for (let k = 0; k < m; k++) out[out.length - 1 - k] *= 0.5 - 0.5 * Math.cos(Math.PI * k / m);
+    return out;
+  }
+  function normalize(f, peakTo, hpHz) {
+    const fc = hpHz || 20, w0 = 2 * Math.PI * fc / RATE, cw = Math.cos(w0), al = Math.sin(w0) / (2 * Math.SQRT1_2), a0 = 1 + al;
+    const b0 = (1 + cw) / 2 / a0, b1 = -(1 + cw) / a0, b2 = b0, a1 = -2 * cw / a0, a2 = (1 - al) / a0;
+    const pass = () => { let x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (let i = 0; i < f.length; i++) { const x = f[i], y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2; x2 = x1; x1 = x; y2 = y1; y1 = y; f[i] = y; } };
+    pass(); f.reverse(); pass(); f.reverse();
     let peak = 1e-9; for (const v of f) peak = Math.max(peak, Math.abs(v));
     return Int16Array.from(f, v => Math.round(v / peak * peakTo));
   }
-  // A shot: a tuned mallet ping (a short upward blip into the note, two soft overtones).
-  function ping() {
-    const n = Math.round(RATE * 0.6), out = new Float64Array(n);
+  // Each player ship's shot has its own voice, worked out from its registry or hull number. The
+  // digits (NCC-1701, NTE-3120, ...) set how much of each overtone the ping carries; their sum sets
+  // how far it blips up into the note, how fast it rings out, and a few cents of tuning. Names
+  // without enough digits fall back to their letters.
+  const SHIP_REGISTRY = { protector: 'NTE-3120', falcon: 'YT-1300 492727ZED', swordfish: 'Swordfish II MONO RACER',
+    enterprise: 'NCC-1701', serenity: '03-K64', normandy: 'SR-2', pes: 'Planet Express Ship', inbound: 'coming soon' };
+  function shipRecipe(ship) {
+    const reg = SHIP_REGISTRY[ship] || String(ship || 'ship');
+    const d = (reg.match(/\d/g) || []).map(Number);
+    for (const ch of reg) { if (d.length >= 4) break; if (/[A-Za-z]/.test(ch)) d.push(ch.toUpperCase().charCodeAt(0) % 10); }
+    while (d.length < 4) d.push(0);
+    const sum = d.reduce((a, b) => a + b, 0);
+    return { h2: 0.2 + d[0] / 40, h3: 0.06 + d[1] / 80, h4: d[2] / 160, h5: d[3] / 300,
+             blip: 3 + (sum % 3), decay: 5.2 + (sum % 7) / 5, cents: (sum % 9) - 4 };
+  }
+  // A shot: a tuned mallet ping (a short upward blip into the note, soft overtones from the recipe).
+  function ping(r) {
+    const n = Math.round(RATE * 0.65), out = new Float64Array(n);
     let ph = 0;
     for (let k = 0; k < n; k++) {
-      const t = k / RATE, f = 440 * Math.pow(2, (4 * Math.exp(-t * 90)) / 12);
+      const t = k / RATE, f = 440 * Math.pow(2, (r.blip * Math.exp(-t * 90)) / 12);
       ph += f / RATE;
-      let v = Math.sin(TAU * ph) + 0.35 * Math.sin(TAU * 2 * ph) * Math.exp(-t * 14) + 0.12 * Math.sin(TAU * 3 * ph) * Math.exp(-t * 24);
-      out[k] = v * Math.min(1, t / 0.004) * Math.exp(-t * 6);
+      const v = Math.sin(TAU * ph) + r.h2 * Math.sin(TAU * 2 * ph) * Math.exp(-t * 14) + r.h3 * Math.sin(TAU * 3 * ph) * Math.exp(-t * 24)
+              + r.h4 * Math.sin(TAU * 4 * ph) * Math.exp(-t * 32) + r.h5 * Math.sin(TAU * 5 * ph) * Math.exp(-t * 40);
+      out[k] = v * Math.min(1, t / 0.004) * Math.exp(-t * r.decay);
     }
-    return normalize(out, 26000);
+    return normalize(endFade(out, 0.3), 26000);
   }
-  // An explosion: a falling sub thump and noise through a resonant filter tuned to 220 Hz (so it
-  // can be played in key), slowly sagging, with a 12 ms onset so it lands without a click.
-  function thump(seed) {
-    const n = Math.round(RATE * 1.4), out = new Float64Array(n), r = rng(seed);
+  // A projectile in flight: no pitch glide. A hollow, glassy tone (the ambience's own family) with
+  // a soft 30 ms onset, under a faint breath of air whose filter slowly closes as it flies, so a
+  // bolt darkens as it travels and its sound moves across the field with it.
+  function bolt() {
+    const n = Math.round(RATE * 1.05), out = new Float64Array(n), r = rng(41);
     let ph = 0, low = 0, band = 0;
     for (let k = 0; k < n; k++) {
       const t = k / RATE;
-      ph += (40 + 45 * Math.exp(-t * 12)) / RATE;
+      ph += 440 / RATE;
+      const bf = 2 * Math.sin(Math.PI * (500 + 600 * Math.exp(-t * 3)) / RATE);
+      low += bf * band; band += bf * (r() - low - 0.8 * band);
+      const v = Math.sin(TAU * ph) + 0.1 * Math.sin(TAU * 3 * ph) * Math.exp(-t * 4) + 0.05 * band * Math.exp(-t * 5);
+      out[k] = v * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.03))) * Math.exp(-t * 2.4);
+    }
+    return normalize(endFade(out, 0.4), 26000);
+  }
+  // An explosion: a falling sub thump and noise through a resonant filter tuned to 220 Hz (so it
+  // can be played in key) that holds its pitch as it dies, with a 12 ms onset so it lands without a click.
+  function thump(seed) {
+    const n = Math.round(RATE * 1.3), out = new Float64Array(n), r = rng(seed);
+    let ph = 0, low = 0, band = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / RATE;
+      // The sub settles at 62 Hz in the sample, so even at the lowest playback pitch (half speed)
+      // it stays at 31 Hz or above: felt on good headphones, never wasted infrasound.
+      ph += (62 + 60 * Math.exp(-t * 12)) / RATE;
       const sub = Math.sin(TAU * ph) * Math.exp(-t * 6);
-      const fc = 220 * Math.pow(2, (-3 * (1 - Math.exp(-t * 2.5))) / 12);
+      const fc = 220;
       const f = 2 * Math.sin(Math.PI * fc / RATE), q = 0.035;
       const x = r();
       low += f * band; band += f * (x - low - q * band);
       const body = band * 0.22 * Math.min(1, t / 0.01) * Math.exp(-t * 2.6);
       out[k] = (sub * 0.8 + body) * Math.min(1, t / 0.012);
     }
-    return normalize(out, 27000);
+    // The thump plays at half to 0.9x speed, so its cut is at 36 Hz in the sample (18 Hz or more when played).
+    return normalize(endFade(out, 0.4), 27000, 36);
+  }
+
+  // A drone's dart: no pitch glide. A low, steady tone that swells as it closes in, under a breath
+  // of air whose filter slowly opens (brighter as it nears), so it reads as something travelling
+  // toward its target: dark and calm, not a whistle.
+  function dart() {
+    const n = Math.round(RATE * 1.1), out = new Float64Array(n), r = rng(67);
+    let ph = 0, low = 0, band = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / RATE, open = Math.min(1, t / 0.6);
+      ph += 440 / RATE;
+      const f = 2 * Math.sin(Math.PI * (450 + 900 * open * open) / RATE);
+      low += f * band; band += f * (r() - low - 0.9 * band);
+      const v = Math.sin(TAU * ph) + 0.12 * Math.sin(TAU * 2 * ph) + 0.22 * band;
+      const swell = 0.45 + 0.55 * Math.min(1, t / 0.45);
+      out[k] = v * swell * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.04))) * Math.exp(-t * 1.2);
+    }
+    return normalize(endFade(out, 0.4), 26000);
+  }
+
+  // Drones: no pitch glide. Deploying holds a fifth above the note while a faint airy swish opens
+  // up (a servo extending); docking holds the note itself while the air closes down, and settles
+  // into a gentle low thud as it seats. The movement is in the air, never in the pitch.
+  function servo(up) {
+    const n = Math.round(RATE * (up ? 0.8 : 0.9)), out = new Float64Array(n), r = rng(up ? 53 : 59);
+    const hz = 440 * Math.pow(2, (up ? 7 : 0) / 12);
+    let ph = 0, sph = 0, low = 0, band = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / RATE, u = Math.min(1, t / 0.25), ease = u * u * (3 - 2 * u);
+      const bf = 2 * Math.sin(Math.PI * (up ? 900 + 900 * ease : 1800 - 900 * ease) / RATE);
+      ph += hz / RATE;
+      low += bf * band; band += bf * (r() - low - 0.8 * band);
+      let v = Math.sin(TAU * ph) + 0.18 * Math.sin(TAU * 2 * ph) + 0.08 * band * Math.exp(-t * 9);
+      if (!up && t > 0.2) { sph += 55 / RATE; v += 0.9 * Math.sin(TAU * sph) * Math.min(1, (t - 0.2) / 0.02) * Math.exp(-(t - 0.2) * 14); }
+      // S-curve fade-in (no corner, so no low-frequency splatter at the start).
+      out[k] = v * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.035))) * Math.exp(-t * (up ? 4.5 : 3.5));
+    }
+    return normalize(endFade(out, 0.3), 26000);
   }
 
   // Grit: a short grain of band-passed noise (about 1.1 kHz, fairly narrow) with a soft rise and fall, a
   // texture, not a click.
   function grain() {
     const n = Math.round(RATE * 0.09), out = new Float64Array(n), r = rng(29);
-    const f = 2 * Math.sin(Math.PI * 1100 / RATE), q = 0.5;
+    const f = 2 * Math.sin(Math.PI * 750 / RATE), q = 0.5; // centred low, so it reads as texture, not hiss
     let low = 0, band = 0;
     for (let k = 0; k < n; k++) {
       const t = k / n;
@@ -128,18 +226,24 @@
   function instruments(enc) {
     return {
       sine: { data: enc(additive(CYCLE, [[1, 1]]), { loop: true }), hz: RATE / CYCLE },
+      // A sine with a faint body (2nd and 3rd harmonics), so long soft tails don't sound like test tones.
+      warm: { data: enc(additive(CYCLE, [[1, 1], [2, 0.1], [3, 0.035]]), { loop: true }), hz: RATE / CYCLE },
       tri: { data: enc(additive(CYCLE, harm(15, h => h % 2 ? ((h - 1) / 2 % 2 ? -1 : 1) / (h * h) : 0)), { loop: true }), hz: RATE / CYCLE },
       square: { data: enc(additive(CYCLE, harm(7, h => h % 2 ? Math.pow(h, -1.9) : 0)), { loop: true }), hz: RATE / CYCLE },
       saw: { data: enc(additive(CYCLE, harm(7, h => Math.pow(h, -1.8))), { loop: true }), hz: RATE / CYCLE },
       pluck: { data: enc(pluck(220, 1.6)), hz: 220 },
-      bell: { data: enc(bell(440, 1.6)), hz: 440 },
+      bell: { data: enc(additive(CYCLE, [[1, 1], [3, 0.2], [5, 0.06]]), { loop: true }), hz: RATE / CYCLE } /* the hollow tone as one clean looped cycle: a decaying one-shot gave the 4-bit format broadband fuzz */,
       specsq: { data: rawPattern('77779999'), hz: RATE / 8 },
       speccustom: { data: rawPattern('7777CC44'), hz: RATE / 8 },
       // Soft timbres for the ambience: a warm pad and a hollow glass tone.
       grain: { data: enc(grain()), hz: 440 },
       pad: { data: enc(additive(CYCLE, [[1, 1], [2, 0.32], [3, 0.12], [4, 0.05], [5, 0.02]]), { loop: true }), hz: RATE / CYCLE },
       glass: { data: enc(additive(CYCLE, [[1, 1], [3, 0.18], [5, 0.06]]), { loop: true }), hz: RATE / CYCLE },
-      ping: { data: enc(ping()), hz: 440 },
+      ...Object.fromEntries(Object.keys(SHIP_REGISTRY).map(s => [`ping_${s}`, { data: enc(ping(shipRecipe(s))), hz: 440 }])),
+      bolt: { data: enc(bolt()), hz: 440 },
+      dart: { data: enc(dart()), hz: 440 },
+      deploy: { data: enc(servo(true)), hz: 440 },
+      dock: { data: enc(servo(false)), hz: 440 },
       boom0: { data: enc(thump(11)), hz: 220 },
       boom1: { data: enc(thump(23)), hz: 220 },
       boom2: { data: enc(thump(37)), hz: 220 },
@@ -156,7 +260,7 @@
   const MULTI = new Set(['co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk', 'com.au', 'net.au', 'org.au', 'co.jp', 'ne.jp', 'or.jp',
     'co.nz', 'com.br', 'com.cn', 'co.in', 'co.za', 'com.mx', 'com.tr', 'co.kr', 'com.sg', 'com.hk', 'com.ar', 'co.il']);
   const TIMBRES = ['sine', 'tri', 'square', 'saw', 'pluck', 'bell', 'specsq', 'speccustom'];
-  const SOFT = ['sine', 'pad', 'glass'];
+  const SOFT = ['warm', 'pad', 'glass'];
 
   function parseDomain(raw) {
     const d = String(raw || '').trim().toLowerCase().replace(/\.$/, '');
@@ -180,7 +284,16 @@
     }
     return best;
   }
-  function familyVoice(domain, blocked) {
+  // Each ad-blocker has a slight flavor of its own (a few cents of tuning and a touch softer or
+  // snappier attack), so mixed setups sound more varied. Player 2 also plays every signature one
+  // scale step higher, so two of the same blocker harmonize instead of just doubling.
+  const FLAVOR = { pihole: { cents: 0, attack: 0 }, adguard: { cents: 5, attack: -1 }, technitium: { cents: -5, attack: 1 }, blocky: { cents: 2, attack: 0 } };
+  function flavor(side) {
+    const f = FLAVOR[(side === 2 ? window.P2_PROVIDER : window.PROVIDER) || 'pihole'] || FLAVOR.pihole;
+    return { cents: f.cents, attack: f.attack, step: side === 2 ? 1 : 0 };
+  }
+  function familyVoice(domain, blocked, side) {
+    const fl = flavor(side || 1);
     const p = parseDomain(domain);
     const depth = p.sub ? p.sub.split('.').length : 0;
     const grit = p.sub ? randomness(p.sub) : 0;
@@ -193,9 +306,11 @@
       if (digits !== undefined) step = parseInt(digits, 10) % 5;
       else if (p.sub) step = fnv1a(p.sub) % 3;
     }
-    const idx = rootIdx + step;
+    const idx = rootIdx + step + fl.step;
     const semi = 12 * Math.floor(idx / 5) + PENTA[idx % 5];
-    return { inst, semi, rootSemi: PENTA[rootIdx], hz: 220 * Math.pow(2, semi / 12), grit, lenMs: Math.max(60, (blocked ? 120 : 260) - depth * 25) };
+    const tune = Math.pow(2, fl.cents / 1200);
+    return { inst, semi, idx, fl, tune, rootSemi: PENTA[rootIdx], hz: 220 * Math.pow(2, semi / 12) * tune, grit,
+             lenMs: blocked ? Math.max(150, 190 - depth * 10) : Math.max(60, 260 - depth * 25) };
   }
 
   // ── Mix settings (saved in this browser) ───────────────────────────────
@@ -214,7 +329,7 @@
   // BS.1770 loudness) so typical traffic sits around -24 LUFS and busy traffic around -19,
   // in the range of normal device audio (broadcast TV is -23, music streaming about -14),
   // with true peaks at or below -3 dBTP.
-  const CHIP_TRIM = 0.97;
+  const CHIP_TRIM = 1.33;
   // Voices run this much hotter inside the chip than their nominal levels, so the mix uses more
   // of the chip's 16-bit range (worst measured peak about -5 dBFS, nothing clamps); CHIP_TRIM
   // takes the same amount back off in float, so the output level is unchanged.
@@ -233,11 +348,20 @@
   // Stereo placement follows the screen exactly: the left edge is fully left, the centre is
   // dead centre, and positions between use the constant-power (sine/cosine) law, which puts
   // phantom images where they belong. mix.width narrows the whole field if wanted.
+  // Constant-power panning, except the far ear never goes fully silent: it bottoms out 18 dB down,
+  // as a real sound always reaches both ears. Centre stays centre and the edges still read as edges,
+  // but on headphones an edge sound sits outside the head instead of inside one ear.
+  const EAR_FLOOR = 0.126;
   function panPos(p) {
     const x = Math.max(-1, Math.min(1, p * mix.width)), a = (x + 1) * Math.PI / 4;
-    return [Math.cos(a), Math.sin(a)];
+    const l = EAR_FLOOR + (1 - EAR_FLOOR) * Math.cos(a), r = EAR_FLOOR + (1 - EAR_FLOOR) * Math.sin(a), k = 1 / Math.hypot(l, r);
+    return [l * k, r * k];
   }
-  const pan = xFrac => panPos((xFrac ?? 0.5) * 2 - 1);
+  // Ships spawn between 5% and 95% of the screen width (in 1P and 2P), so that span is the full
+  // stereo field: the edge of where a ship can appear is fully left or right, the centre stays
+  // dead centre, and everything between is placed linearly. Beyond it (a ship leaving) stays at the edge.
+  const FIELD_LO = 0.05, FIELD_HI = 0.95;
+  const pan = xFrac => panPos(((xFrac ?? 0.5) - FIELD_LO) / (FIELD_HI - FIELD_LO) * 2 - 1);
   // Voice priority within a core: 0 allowed, 1 blocked, 2 shots and explosions. A free voice is
   // used first; otherwise the quietest voice that is already fading (or, for priority 1 and 2,
   // the quietest allowed voice), so the important sounds are never the ones dropped.
@@ -257,13 +381,17 @@
       if (prio[i] > p || now < offAt[i]) continue;
       if (env[i] < bestLevel) { bestLevel = env[i]; best = n; }
     }
-    if (best >= 0 && (bestLevel < QUIET || p === 2)) return best;
+    // The ambience only takes over a tail below -36 dB (its long tails must never be cut); with no
+    // such voice, a soft note simply isn't added.
+    if (best >= 0 && (bestLevel < (core === AMB ? QUIET >> 2 : QUIET) || p === 2)) return best;
     return -1;
   }
 
   // Loudness correction per timbre, measured as perceived (K-weighted) loudness on the same notes.
   // The pluck's excitation is smoothed, so it no longer needs a cap.
-  const TIMBRE_GAIN = { sine: 1, tri: 1.2, square: 0.89, saw: 0.956, pluck: 1.24, bell: 1.86, specsq: 0.75, speccustom: 1.19, pad: 1.04, glass: 0.86 };
+  const TIMBRE_GAIN = { sine: 1, tri: 1.2, square: 0.89, saw: 0.956, pluck: 1.24, bell: 0.76, specsq: 0.75, speccustom: 1.19, pad: 1.04, glass: 0.86, warm: 0.97,
+    // ship pings, matched by perceived loudness (each ship's overtone recipe differs)
+    ping_protector: 1.074, ping_falcon: 0.967, ping_swordfish: 0.951, ping_enterprise: 0.971, ping_serenity: 1.029, ping_normandy: 0.954, ping_pes: 0.966, ping_inbound: 1.100 };
   // Pitch tilt in dB per octave above 220 Hz, measured so every note of a timbre lands at the same
   // perceived (K-weighted) loudness.
   const tiltGain = hz => Math.pow(10, (mix.tilt * Math.log2(Math.max(hz, 1) / 220)) / 20);
@@ -287,27 +415,47 @@
     return 1 / Math.sqrt(onsets.length);
   }
 
+  // Listening tap, off unless localStorage ph_sound_tap is '1': once a second the real output level
+  // (peak and RMS after the output trim, as heard at master 1.0, so a muted listener still measures), the chord, the lead device, and the voices in
+  // use, plus every sound event, kept in memory (the last 30,000 entries) and read with
+  // PhSound.tap(). Nothing is sent anywhere. For checking by data what the ears report.
+  const TAP = (() => { try { return localStorage.getItem('ph_sound_tap') === '1'; } catch { return false; } })();
+  const tapBuf = []; let tapPeak = 0, tapMs = 0, tapN = 0, tapAcc = 0;
+  const tapEv = o => { if (!TAP) return; tapBuf.push({ t: Math.round(performance.now()), ...o }); if (tapBuf.length > 30000) tapBuf.shift(); };
+  function tapStatus(m, dt) {
+    tapPeak = Math.max(tapPeak, m.peak || 0); tapMs += m.ms || 0; tapN++;
+    if ((tapAcc += dt) < 1000) return;
+    const g = CHIP_TRIM, db = v => v > 0 ? +(20 * Math.log10(v)).toFixed(1) : -120;
+    tapEv({ kind: 'sec', peak: db(tapPeak * g), rms: db(Math.sqrt(tapMs / Math.max(1, tapN)) * g), chord, lead,
+            voices: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0x40).length) });
+    tapPeak = 0; tapMs = 0; tapN = 0; tapAcc = 0;
+  }
   function play(o) {
     const core = o.core, p = o.prio || 0;
     const n = freeVoice(core, p, core === AMB ? BED_VOICES : 0);
     if (n < 0) return -1;
     const i = core * 24 + n;
-    const inst = bank[o.inst];
+    const inst = bank[core][o.inst];
+    if (!inst) return -1;
     const [l, r] = pan(o.x);
     const vol = Math.min(0x3FFF, STAGE * o.vol * (TIMBRE_GAIN[o.inst] || 1) * (o.tilt ? tiltGain(o.hz) : 1) * (o.steady ? 1 : density())
                                 * (core === ACT ? burstGain() : 1));
     const pitch = Math.max(1, Math.min(0x3FFF, Math.round(o.hz / inst.hz * 0x1000)));
     non[core] = o.noise ? non[core] | (1 << n) : non[core] & ~(1 << n);
     eon[core] = o.reverb ? eon[core] | (1 << n) : eon[core] & ~(1 << n);
-    const now = performance.now();
-    busyUntil[i] = now + o.lenMs + 80; offAt[i] = now + o.lenMs; prio[i] = p;
-    regs(core, [[A.NON0, non[core] & 0xFFFF], [A.NON1, non[core] >>> 16], [A.EON0, eon[core] & 0xFFFF], [A.EON1, eon[core] >>> 16],
-          [V(n, 0), Math.round(vol * l) & 0x3FFF], [V(n, 2), Math.round(vol * r) & 0x3FFF],
+    const now = performance.now(), d = o.delayMs || 0;
+    busyUntil[i] = now + d + o.lenMs + 80; offAt[i] = now + d + o.lenMs; prio[i] = p;
+    // The core-wide noise and reverb masks go now; the note itself starts after delayMs on the audio
+    // thread's clock (sample-accurate, so flams like a double shot's two guns are exact every time).
+    regs(core, [[A.NON0, non[core] & 0xFFFF], [A.NON1, non[core] >>> 16], [A.EON0, eon[core] & 0xFFFF], [A.EON1, eon[core] >>> 16]]);
+    regs(core, [[V(n, 0), Math.round(vol * l) & 0x3FFF], [V(n, 2), Math.round(vol * r) & 0x3FFF],
           [V(n, 4), pitch], [V(n, 6), inst.addr >> 3], [V(n, 8), o.adsr1], [V(n, 0xA), o.adsr2],
-          n < 16 ? [A.KON0, 1 << n] : [A.KON1, 1 << (n - 16)]]);
-    const keyOff = () => { if (offAt[i] === now + o.lenMs) regs(core, [n < 16 ? [A.KOF0, 1 << n] : [A.KOF1, 1 << (n - 16)]]); };
-    setTimeout(keyOff, o.lenMs);
+          n < 16 ? [A.KON0, 1 << n] : [A.KON1, 1 << (n - 16)]], { gen: [[n, ++gen[core][n]]], delay: d });
+    // The release is scheduled in the audio thread (sample-accurate, never throttled when the tab
+    // is hidden), and skipped if this voice has been started again by then.
+    regs(core, [n < 16 ? [A.KOF0, 1 << n] : [A.KOF1, 1 << (n - 16)]], { delay: d + o.lenMs, guard: { n, g: gen[core][n] } });
     env[i] = 0x7FFF; // counts as sounding until the next status update
+    tapEv({ kind: 'play', core, inst: o.inst, hz: Math.round(o.hz), vol: Math.round(vol), x: +(o.x ?? 0.5).toFixed(2), prio: p });
     if (o.follow) followers.push({ core, n, i, vol, stamp: offAt[i], until: now + o.lenMs + 4000, getX: o.follow, x: o.x });
     return n;
   }
@@ -332,19 +480,29 @@
       if (!Number.isFinite(x)) continue;
       x = Math.max(0, Math.min(1, x));
       if (Math.abs(x - f.x) < 0.002) continue;
-      f.x = x;
-      const [l, r] = pan(x);
+      // A follower glides at most 6% of the field per update (20 ms): fast bolts still track, but a
+      // jump (the window resizing, fullscreen) becomes a short glide instead of a click.
+      f.x += Math.max(-0.06, Math.min(0.06, x - f.x));
+      const [l, r] = pan(f.x);
       regs(f.core, [[V(f.n, 0), Math.round(f.vol * l) & 0x3FFF], [V(f.n, 2), Math.round(f.vol * r) & 0x3FFF]]);
     }
   }
 
-  function ship(domain, blocked, xFrac, follow) {
+  // The last few blocked sounds, for finding one by ear: PhSound.recent() right after hearing it.
+  const recentBlocked = [];
+  function ship(domain, blocked, xFrac, follow, side, client) {
     if (!on || !domain || !allow('ship', 12)) return;
     shipTimes.push(performance.now());
-    const v = familyVoice(domain, blocked);
+    lastQueryAt = performance.now(); if (!blocked) lastAllowedAt = lastQueryAt;
+    tapEv({ kind: blocked ? 'blocked' : 'allowed', domain, client });
+    feedDevice(client, parseDomain(domain).owner || 'ip');
+    const v = familyVoice(domain, blocked, side);
     if (blocked) {
-      const adsr1 = (1 << 15) | (8 << 10) | (10 << 4) | 6, adsr2 = (1 << 15) | (1 << 14) | (16 << 8) | (1 << 5) | 13;
-      play({ core: ACT, inst: v.inst, hz: v.hz, x: xFrac, lenMs: v.lenMs, vol: 3050 * mix.blocked, reverb: true, adsr1, adsr2, prio: 1, tilt: true });
+      recentBlocked.push({ domain, timbre: v.inst, grit: +v.grit.toFixed(2), hz: Math.round(v.hz), at: new Date().toLocaleTimeString('en-GB') });
+      if (recentBlocked.length > 8) recentBlocked.shift();
+      // A blocked note is at least 150 ms with a ~20 ms attack: a short note, never a pop.
+      const adsr1 = (1 << 15) | ((9 + v.fl.attack) << 10) | (10 << 4) | 6, adsr2 = (1 << 15) | (1 << 14) | (16 << 8) | (1 << 5) | 13;
+      play({ core: ACT, inst: v.inst, hz: v.hz, x: xFrac, lenMs: v.lenMs, vol: 2650 * mix.blocked, reverb: true, adsr1, adsr2, prio: 1, tilt: true });
     } else {
       // An allowed query feeds the ambience chord, then plays as a soft note on top of it: its
       // owner's signature (one of three soft timbres, and its note in the home scale, an octave
@@ -354,18 +512,22 @@
       const pc = ((v.semi % 12) + 12) % 12;
       feedBed(parseDomain(domain).owner || 'ip', timbre, v.semi);
       if (!allow('spark', 5)) return;
-      const semi = 12 + pc;
-      play({ core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12), x: xFrac, lenMs: 420, vol: 800 * mix.ambience,
+      // Some owners simply live lower: the owner's name decides its register, permanently (about one
+      // in five an octave down, a few two octaves down), so a domain always sounds the same and the
+      // low tones come and go with who's active.
+      const reg = fnv1a((parseDomain(domain).owner || 'ip') + '#register') % 100;
+      const semi = 12 + pc + (reg < 4 ? -24 : reg < 22 ? -12 : 0);
+      play({ core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: 900, vol: 800 * mix.ambience * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: Math.random() * 6,
              reverb: true, tilt: true, steady: true, follow,
-             adsr1: (12 << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (20 << 8) | (1 << 5) | 15 });
+             adsr1: ((12 + v.fl.attack) << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | (1 << 5) | 16 });
       return;
     }
     if (v.grit > 0 && mix.grit > 0) play({ core: ACT, inst: 'grain', hz: 440, x: xFrac, lenMs: 90,
-      vol: Math.round((250 + v.grit * 650) * mix.grit), prio: blocked ? 1 : 0, adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 8 });
+      vol: Math.round((180 + v.grit * 420) * mix.grit), prio: blocked ? 1 : 0, adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 8 });
   }
 
   // ── The ambience chord ───────────────────────────────────────────────
-  // Eight voices on core 0 hold a chord grown from the allowed traffic itself: each of the
+  // Fourteen voices on core 0 hold a chord grown from the allowed traffic itself: each of the
   // most active domain owners holds one voice, playing its signature (its root note, in one
   // of two octaves below the soft notes, in its soft timbre, a few cents off by its name).
   // Each allowed query adds energy to its owner; energy fades with a 12 s time constant.
@@ -373,11 +535,56 @@
   // mix of who's talking changes. Voices swell in over a few seconds and fade out over many;
   // a voice is only retuned once silent, so nothing jumps. With no traffic the chord rolls
   // off to near silence over about a minute.
-  const BED_VOICES = 8, BED_VOL = 450;
-  const PANS = [-0.45, 0.45, -0.25, 0.25, -0.6, 0.6, -0.1, 0.1];
+  // Voices 0-7 hold owners, companions, and the home sub; 8-13 are the away chord's foundation, room
+  // for one chord fading out while the next fades in, so a chord change is always heard at once.
+  const BED_VOICES = 14, BED_VOL = 600, OWNER_SLOTS = 8;
+  const PANS = [-0.45, 0.45, -0.25, 0.25, -0.6, 0.6, -0.1, 0.1, 0, 0, 0, 0, 0, 0];
   const slots = PANS.map(pan => ({ key: null, level: 0, target: 0, inst: 'pad', hz: 220, pan, written: -1 }));
   const energy = new Map();
-  let bedTimer = 0, sinceChord = 0, norm = 1;
+  let bedRunning = false, sinceChord = 0, norm = 1;
+  // Chords from devices: every device on the network has a home chord, picked from its name, and the
+  // busiest device over the last few minutes pulls the harmony toward it. No domain's note ever
+  // changes: the bass moves under the same notes, so they're heard as a new chord (A, C, D, E, G over
+  // F is Fmaj13, over D D9sus4, over B-flat Bbmaj13#11). Home is today's chord, untouched. A chord
+  // follows the home-centred cycle below, changes only in a lull (or a minute past its hold), crossfades over about
+  // 10 s, and goes home after 5 minutes away, so long unchanging stretches stay the norm.
+  // G was dropped (Michael: "just sounds like a chord", not spacey).
+  // C was dropped too (Michael: too much "this is a chord" next to home).
+  const CHORDS = { home: 0, F: -4, D: 5, Bb: 1, E: 7 };
+  const DEVICE_CHORDS = ['home', 'F', 'D', 'Bb', 'E'];
+  // What each one really is: the domain notes (A, C, D, E, G) over that bass.
+  const CHORD_NAMES = { home: 'Am7(11)', F: 'Fmaj13', D: 'D9sus4', C: 'C6/9', Bb: 'B\u266Dmaj13\u266F11', E: 'Em7\u266D6(11)' };
+  const chordSub = name => { let hz = 55 * Math.pow(2, CHORDS[name] / 12); while (hz >= 80) hz /= 2; while (hz < 40) hz *= 2; return hz; };
+  const devices = new Map();
+  let chord = 'home', chordSince = 0, chordHold = 300000, lead = '', lastQueryAt = 0, lastAllowedAt = 0, sinceRetire = 0, bedStartedAt = 0;
+  function feedDevice(client, owner) {
+    const key = client || ('owner:' + owner);
+    devices.set(key, (devices.get(key) || 0) + 1);
+  }
+  function auditionChord(name) {
+    chord = name; chordSince = performance.now(); chordHold = 150000; tapEv({ kind: 'chord', chord, audition: true });
+    if (bedRunning) chooseChord(); // start the crossfade now, not at the next once-a-second pass
+    return chord;
+  }
+  // Home is the center: an away chord holds 4-7 minutes and then always comes home; home holds 5-8
+  // minutes, then goes to the chord of the busiest device that has one (the next busiest if the
+  // busiest maps to home). If every active device maps home, after 12 minutes it goes to Fmaj13
+  // anyway, so it never sits on one chord forever. Changes wait for a lull.
+  const deviceChord = d => DEVICE_CHORDS[fnv1a(d + '#chord') % DEVICE_CHORDS.length];
+  function nextChord(nowMs) {
+    const ranked = [...devices].filter(([, e]) => e > 1).sort((a, b) => b[1] - a[1]);
+    lead = ranked.length ? ranked[0][0] : '';
+    const held = nowMs - chordSince;
+    if (held < chordHold) return;
+    let target = null;
+    if (chord !== 'home') target = 'home';
+    else target = ranked.map(([d]) => deviceChord(d)).find(c => c !== 'home') || (held > 720000 ? 'F' : null);
+    if (!target || target === chord) return;
+    if (nowMs - lastQueryAt < 1500 && held < chordHold + 60000) return; // wait for a lull
+    chord = target; chordSince = nowMs;
+    chordHold = (target === 'home' ? 300000 : 240000) + fnv1a(String(Math.floor(nowMs))) % 180000;
+    tapEv({ kind: 'chord', chord, lead });
+  }
   // Each owner remembers which of its notes it has been playing (decaying counts), so when
   // its voice returns it can come back on a different note. A voice holds for 12 to 20 s
   // (by name), then steps aside (a 4 s fade) and rests 12 to 20 s, so constantly busy owners take turns instead of
@@ -410,7 +617,7 @@
         for (const other of slots) if (other.key === sl.key || (other.key || '').startsWith(sl.key + '#')) other.resting = true;
       }
     }
-    const ranked = [...energy].filter(([, x]) => x.e > 0.15 && now >= x.restUntil).sort((a, b) => b[1].e - a[1].e).slice(0, 5);
+    const ranked = [...energy].filter(([, x]) => x.e > 0.15 && now >= x.restUntil).sort((a, b) => b[1].e - a[1].e).slice(0, chord === 'home' ? 5 : 4);
     const want = new Map();
     for (const [k, x] of ranked) want.set(k, { x, inst: x.inst, steps: 0, gain: 1 });
     // An owner back from its rest: a fresh hold and the next companion shape. If its old voice
@@ -434,21 +641,44 @@
         want.set(`${k}#${x.turn || 0}.${c}`, { x, inst: SOFT[(SOFT.indexOf(x.inst) + 1 + c) % SOFT.length], steps: shape[c], gain: 0.5 });
       }
     }
+    // A felt foundation for good headphones and speakers: a soft sine an octave or two below the
+    // busiest owner's note (40 to 100 Hz), at a low level. It rests and returns with its owner.
+    if (ranked.length) {
+      const [k, x] = ranked[0];
+      let hz = noteHz(x, 0);
+      while (hz > 100) hz /= 2;
+      if (chord === 'home') want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35, hz, sub: true });
+    }
+    if (chord !== 'home') {
+      // Away from home, the chord's own foundation: the sub, a bass pad an octave up, and the root again
+      // an octave higher (the note that makes the same domain notes a new chord). It belongs to the
+      // chord, not to an owner, so it doesn't vanish when an owner rests; it follows overall traffic.
+      let e = 0; for (const o of energy.values()) e = Math.max(e, o.e);
+      if (e > 0.15) {
+        const x = { e }, root = chordSub(chord);
+        want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45, hz: root, sub: true });
+        want.set(`chord#bass@${chord}`, { x, inst: 'pad', steps: 0, gain: 0.75, hz: root * 2, sub: true });
+        want.set(`chord#root@${chord}`, { x, inst: 'pad', steps: 0, gain: 0.5, hz: root * 4, sub: true });
+      }
+    }
     const level = w => Math.min(1, Math.sqrt(w.x.e / 4)) * w.gain;
     for (const sl of slots) { const w = sl.key && want.get(sl.key); sl.target = w ? level(w) : 0; }
-    const list = [];
-    for (const [k, w] of want) {
+    const list = [], gens = [];
+    // The chord's foundation (sub and bass) claims a free voice first, so a chord change is heard at once.
+    for (const [k, w] of [...want].sort((p, q) => (q[1].sub ? 1 : 0) - (p[1].sub ? 1 : 0))) {
       if (slots.some(sl => sl.key === k)) continue;
-      const n = slots.findIndex(sl => sl.level < 0.003 && sl.target === 0);
-      if (n < 0) break;
-      const sl = slots[n], inst = bank[w.inst], hz = noteHz(w.x, w.steps);
-      if (!w.steps) { w.x.since = now; w.x.turn = (w.x.turn || 0) + 1; }
-      Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false });
+      const own = k.startsWith('chord#');
+      const n = slots.findIndex((sl, j) => (own ? j >= OWNER_SLOTS : j < OWNER_SLOTS) && sl.level < 0.003 && sl.target === 0);
+      if (n < 0) continue;
+      const sl = slots[n], inst = bank[AMB][w.inst], hz = w.hz || noteHz(w.x, w.steps);
+      if (!w.steps && !w.sub) { w.x.since = now; w.x.turn = (w.x.turn || 0) + 1; }
+      Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false, pitchReg: -1, pan: w.sub ? 0 : PANS[n] });
       // Silent retune: volume is already zero, then the voice restarts on the new note and timbre.
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(hz / inst.hz * 0x1000)], [V(n, 6), inst.addr >> 3],
                 n < 16 ? [A.KON0, 1 << n] : [A.KON1, 1 << (n - 16)]);
+      gens.push([n, ++gen[AMB][n]]);
     }
-    if (list.length) regs(AMB, list);
+    if (list.length) regs(AMB, list, { gen: gens });
   }
   function bedTick(dt) {
     const decay = Math.exp(-dt / 12000), noteDecay = Math.exp(-dt / 30000);
@@ -457,19 +687,51 @@
       for (const [pc, n] of x.notes) { const m = n * noteDecay; if (m < 0.02) x.notes.delete(pc); else x.notes.set(pc, m); }
       if (x.e < 0.01 && performance.now() >= x.restUntil) energy.delete(k);
     }
-    if ((sinceChord += dt) >= 1000) { sinceChord = 0; chooseChord(); }
+    if ((sinceChord += dt) >= 1000) { sinceChord = 0; nextChord(performance.now()); chooseChord(); }
     moveFollowers();
+    // A lone chord voice with nothing else sounding (no other chord voice, no soft note) fades out
+    // after 6 s instead of lingering as a single long tone.
+    const audible = slots.filter(sl => sl.level > 0.02);
+    let notes = false; for (let n = BED_VOICES; n < 24; n++) if (env[AMB * 24 + n] > 0x400) notes = true;
+    const nowMs = performance.now();
+    // Device activity fades with a 90 s time constant; the chord is re-judged once a second.
+    const dd = Math.exp(-dt / 90000);
+    for (const [d, e] of devices) { const v = e * dd; if (v < 0.05) devices.delete(d); else devices.set(d, v); }
+    // Run-out guard: in a quiet stretch (no allowed query for 15 s), a chord voice that has been
+    // sounding for over 25 s steps aside, the brightest first, one every 6 s, so the long tones that
+    // remain are the warm ones and none drones on.
+    if (nowMs - lastAllowedAt > 15000 && (sinceRetire += dt) >= 6000) {
+      sinceRetire = 0;
+      const bright = sl => sl.hz * (sl.inst === 'glass' ? 1.5 : sl.inst === 'sine' || sl.inst === 'warm' ? 1.2 : 1);
+      const old = slots.filter(sl => sl.target > 0 && !(sl.key || '').startsWith('chord#') && sl.audibleSince && nowMs - sl.audibleSince > 25000).sort((a, b) => bright(b) - bright(a))[0];
+      if (old) {
+        const x = energy.get((old.key || '').split('#')[0]);
+        if (x) x.restUntil = nowMs + x.rest;
+        old.target = 0; old.resting = true;
+      }
+    }
+    if (audible.length === 1 && !notes) {
+      const sl = audible[0];
+      if (!sl.loneSince) sl.loneSince = nowMs;
+      else if (nowMs - sl.loneSince > 6000) {
+        const x = energy.get((sl.key || '').split('#')[0]);
+        if (x) x.restUntil = nowMs + x.rest; // the owner rests, so the next chord pass keeps it out
+        sl.target = 0; sl.resting = true;
+      }
+    } else for (const sl of slots) sl.loneSince = 0;
     let total = 0;
     // Levels move smoothly in decibels: no single update changes a voice by more than 0.4 dB
     // (a fade-in starts from -54 dB and climbs), so volume steps can't tick.
     const maxStep = Math.pow(10, 0.4 / 20);
     for (const sl of slots) {
-      const tau = sl.target > sl.level ? 2500 : sl.resting ? 4000 : 8000;
+      const moodVoice = /#(sub|bass|root)@/.test(sl.key || '');
+      const tau = sl.target > sl.level ? (moodVoice ? 7000 : 2500) : moodVoice ? 7000 : sl.resting ? 6000 : 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
       else next = Math.max(sl.level / maxStep, Math.min(sl.level * maxStep, next));
       if (sl.target === 0 && next < 0.001) next = 0;
       sl.level = next;
+      if (next > 0.02) { if (!sl.audibleSince) sl.audibleSince = nowMs; } else sl.audibleSince = 0;
       total += sl.level;
     }
     // More notes share the space: each is turned down so a full chord isn't a loud one.
@@ -480,6 +742,14 @@
       // Slow breathing, about +-1.5 dB over 9 to 14 s, different for each voice.
       const breathe = 1 + 0.18 * Math.sin(2 * Math.PI * t / (9 + n * 0.7) + n * 1.3);
       const v = Math.min(0x3FFF, STAGE * BED_VOL * sl.level * breathe * norm * mix.ambience * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz));
+      // Living tone: each voice drifts up to 2 cents at its own slow pace (25 to 70 s a cycle), so
+      // the voices shimmer against each other like real instruments in a room, always back in tune.
+      const inst = sl.key && sl.level > 0.002 && bank[AMB][sl.inst];
+      if (inst) {
+        const cents = 2 * Math.sin(2 * Math.PI * t / (25 + n * 3.4) + n * 2.1);
+        const pitch = Math.max(1, Math.min(0x3FFF, Math.round(sl.hz * Math.pow(2, cents / 1200) / inst.hz * 0x1000)));
+        if (pitch !== sl.pitchReg) { sl.pitchReg = pitch; list.push([V(n, 4), pitch]); }
+      }
       if (Math.abs(v - sl.written) < 0.5) return;
       sl.written = v;
       list.push([V(n, 0), Math.round(v * gl) & 0x3FFF], [V(n, 2), Math.round(v * gr) & 0x3FFF]);
@@ -487,7 +757,7 @@
     if (list.length) regs(AMB, list);
   }
   function startBed() {
-    const pad = bank.pad, list = [];
+    const pad = bank[AMB].pad, list = [];
     slots.forEach((sl, n) => {
       Object.assign(sl, { key: null, level: 0, target: 0, inst: 'pad', hz: 220, written: 0 });
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(220 / pad.hz * 0x1000)], [V(n, 6), pad.addr >> 3],
@@ -496,9 +766,8 @@
     });
     eon[AMB] |= (1 << BED_VOICES) - 1;
     regs(AMB, list.concat([[A.EON0, eon[AMB] & 0xFFFF], [A.KON0, (1 << BED_VOICES) - 1]]));
-    clearInterval(bedTimer);
-    let last = performance.now();
-    bedTimer = setInterval(() => { const now = performance.now(); bedTick(Math.min(1000, now - last)); last = now; }, 20);
+    bedStartedAt = chordSince = performance.now(); chord = 'home'; chordHold = 300000;
+    bedRunning = true; // from now on bedTick runs on every status message from the audio thread
   }
 
   // Shots and explosions are samples in the same key as the ship voices: the shot pings the
@@ -506,18 +775,66 @@
   // Envelopes: where the sustain level is full (0xF), the decay rate must be the slowest (0xF).
   // A decay of 0 is the chip's fastest: its first step halves the level before the phase ends,
   // a sudden -6 dB drop (a pop) right after the attack.
-  const HOLD = { adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 8 };
-  function shot(domain, xFrac) {
-    if (!on || !allow('shot', 6)) return;
-    const v = familyVoice(domain, true);
-    play({ core: ACT, inst: 'ping', hz: v.hz, x: xFrac, lenMs: 450, vol: 1200 * mix.shots, reverb: true, prio: 2, tilt: true, ...HOLD });
+  const HOLD = { adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 11 };
+  // Weapons. Every shot varies a little (a few cents, a fraction of a dB), and each ship's shots
+  // use its own ping. Instant weapons: single (one ping), double (two guns, a few ms and cents
+  // apart), beam (three guns, a quick in-key spread). Moving projectiles (seeker bolts and drone
+  // missiles) launch a bolt on the target's note, an octave down, while its stereo position follows
+  // the projectile's actual flight; the explosion lands at impact.
+  const shipRec = {};
+  const recFor = ship => shipRec[ship] || (shipRec[ship] = shipRecipe(ship));
+  const jitterTune = () => Math.pow(2, ((Math.random() - 0.5) * 16) / 1200);
+  const jitterLevel = () => Math.pow(10, ((Math.random() - 0.5) * 1.4) / 20);
+  const stepHz = (v, steps) => { const i = v.idx + steps; return 220 * Math.pow(2, (12 * Math.floor(i / 5) + PENTA[i % 5]) / 12) * v.tune; };
+  function launchBolt(v, lenMs, getX, x0, scale) {
+    play({ core: ACT, inst: 'bolt', hz: v.hz * 0.5 * jitterTune(), x: x0, lenMs, vol: 600 * (scale || 1) * mix.shots * jitterLevel(),
+           reverb: true, prio: 2, tilt: true, follow: getX, ...HOLD });
   }
-  function boom(domain, xFrac) {
+  function shot(domain, xFrac, info) {
+    if (!on || !allow('shot', 8)) return;
+    tapEv({ kind: 'shot', domain, shot: (info && info.kind) || 'single' });
+    const o = info || {}, v = familyVoice(domain, true, o.side || 1);
+    const ship = bank[ACT]['ping_' + o.ship] ? o.ship : 'protector', inst = 'ping_' + ship;
+    const shipTune = Math.pow(2, recFor(ship).cents / 1200);
+    const fire = (delay, hz, x, scale) => play({ core: ACT, inst, hz: hz * shipTune * jitterTune(), x, lenMs: 750, delayMs: delay,
+      vol: 1200 * mix.shots * scale * jitterLevel(), reverb: true, prio: 2, tilt: true, ...HOLD });
+    if (o.kind === 'double') { fire(0, v.hz, xFrac, 0.8); fire(14, v.hz, xFrac, 0.8); }
+    else if (o.kind === 'beam') [0, 2, 4].forEach((st, i) => fire(i * 9, stepHz(v, st), xFrac + (i - 1) * 0.01, 0.7));
+    else if (o.kind === 'seeker' && o.bolts && o.W) {
+      // A lone bolt stands with a single shot; a volley's longer tails overlap, so each of its bolts
+      // is a little quieter (five together land about 4 dB over a single shot).
+      const volley = Math.pow(o.bolts.length, -0.17);
+      for (const bl of o.bolts) {
+        const W = o.W, at = (b, u) => ((1 - u) * (1 - u) * b.x0 + 2 * u * (1 - u) * b.cpx + u * u * b.x1) / W;
+        const getX = () => at(bl, Math.max(0, Math.min(1, (performance.now() - bl.born) / bl.dur)));
+        setTimeout(() => launchBolt(v, bl.dur + 40, getX, at(bl, 0), volley), Math.max(0, bl.born - performance.now()));
+      }
+    } else fire(0, v.hz, xFrac, 1);
+  }
+  // Drone missiles: a dart (no glide) that tracks the missile across the stereo field. Drone 1's sits
+  // an octave below the target's note, drone 2's on the note itself, so the two guns are told apart
+  // while both answer in key.
+  function missile(domain, m, W, side, gun) {
+    if (!on || !m || !W || !allow('shot', 8)) return;
+    const v = familyVoice(domain, true, side || 1);
+    play({ core: ACT, inst: 'dart', hz: v.hz * (gun === 2 ? 1 : 0.5) * jitterTune(), x: m.x / W, lenMs: Math.min(900, (m.dur || 300) + 30),
+           vol: 950 * mix.shots * jitterLevel(), reverb: true, prio: 2, tilt: true, follow: () => m.x / W,
+           adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 12 });
+  }
+  // A drone deploying or docking: quiet, in the home key (drone 2 a fifth above drone 1), panned live.
+  function drone(event, which, getX) {
+    if (!on || !getX) return;
+    const x0 = getX(), hz = 220 * (which === 2 ? 1.5 : 1);
+    play({ core: ACT, inst: event === 'dock' ? 'dock' : 'deploy', hz, x: x0, lenMs: event === 'dock' ? 800 : 700,
+           vol: 850 * mix.shots * jitterLevel(), reverb: true, prio: 1, follow: getX, ...HOLD });
+  }
+  function boom(domain, xFrac, side) {
     if (!on || !allow('boom', 6)) return;
-    const v = familyVoice(domain, true);
+    tapEv({ kind: 'boom', domain });
+    const v = familyVoice(domain, true, side || 1);
     const variant = 'boom' + Math.floor(Math.random() * 3);
-    play({ core: ACT, inst: variant, hz: 110 * Math.pow(2, v.rootSemi / 12), x: xFrac, lenMs: 1000, vol: 2250 * mix.explosions,
-           reverb: true, prio: 2, ...HOLD });
+    play({ core: ACT, inst: variant, hz: 110 * Math.pow(2, v.rootSemi / 12) * v.tune * jitterTune(), x: xFrac, lenMs: 1600,
+           vol: 2250 * mix.explosions * jitterLevel(), reverb: true, prio: 2, ...HOLD });
   }
 
   // ── Buttons and the mix panel ──────────────────────────────────────────
@@ -553,7 +870,12 @@
       const inp = document.createElement('input');
       Object.assign(inp, { type: 'range', min, max, step, value: mix[key] });
       const val = document.createElement('span'); val.textContent = (+mix[key]).toFixed(2); css(val, { textAlign: 'right', color: '#59df8b' });
-      inp.addEventListener('input', () => { mix[key] = +inp.value; val.textContent = (+inp.value).toFixed(2); saveMix(); applyMix(key); });
+      // A detent at the default (within 3% of the slider's travel), and a double-click resets the slider,
+      // so the default (1.00 for the levels) is always easy to land on exactly.
+      const set = v => { mix[key] = v; inp.value = v; val.textContent = (+v).toFixed(2); saveMix(); applyMix(key); };
+      inp.addEventListener('input', () => { const v = +inp.value; set(Math.abs(v - DEFAULTS[key]) <= (max - min) * 0.03 ? DEFAULTS[key] : v); });
+      inp.addEventListener('dblclick', () => set(DEFAULTS[key]));
+      inp.title = 'Double-click to reset';
       row(label, inp, val);
     }
     for (const [key, label] of [['ambienceRoom', 'Ambience room'], ['actionRoom', 'Action room']]) {
@@ -586,9 +908,23 @@
       try { await navigator.clipboard.writeText(JSON.stringify(mix)); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; }
       setTimeout(() => { copy.textContent = 'Copy settings'; }, 1500);
     });
+    // Audition: switch to any chord now, with the same crossfade a real change gets. It holds like a
+    // real chord, then the devices take over again.
+    const hdr = document.createElement('div'); hdr.textContent = 'Audition a chord (now: ' + CHORD_NAMES[chord] + ')';
+    css(hdr, { margin: '10px 0 4px', opacity: '0.8' }); panel.append(hdr);
+    for (const name of Object.keys(CHORDS)) {
+      const x = b(CHORD_NAMES[name], () => { auditionChord(name); buildPanel(); });
+      css(x, { marginBottom: '4px' });
+      if (name === chord) css(x, { outline: '1px solid currentColor' });
+    }
   }
   gear.addEventListener('click', () => { const open = panel.style.display === 'none'; if (open) buildPanel(); panel.style.display = open ? 'block' : 'none'; });
-  document.addEventListener('DOMContentLoaded', () => document.body.append(btn, gear, panel));
+  // A faint readout of the current chord (and how long it has held), bottom right just above the HUD.
+  // It stays visible when the HUD auto-hides, dropping to the bottom edge instead.
+  const chordTag = document.createElement('div');
+  css(chordTag, { position: 'fixed', right: '14px', bottom: 'calc(var(--hud-h, 0px) + 10px)', zIndex: 9998, font: '12px ui-monospace, monospace',
+                  color: '#d7e1f8', opacity: '0.35', pointerEvents: 'none', display: 'none', letterSpacing: '0.04em' });
+  document.addEventListener('DOMContentLoaded', () => document.body.append(btn, gear, panel, chordTag));
   // Sit just above the HUD (its height is the --hud-h CSS variable) and follow its auto-hide:
   // fade and slide away with it, and keep it up while the Mix panel is open, like its menus.
   (function followHud() {
@@ -596,12 +932,21 @@
     if (hud && panel.style.display !== 'none') hud.revealAt = performance.now();
     const op = String(1 - h), pe = h > 0.5 ? 'none' : 'auto';
     for (const el of [btn, gear, panel]) { if (el.style.opacity !== op) el.style.opacity = op; if (el.style.pointerEvents !== pe) el.style.pointerEvents = pe; }
+    const show = on && bedRunning ? 'block' : 'none';
+    if (chordTag.style.display !== show) chordTag.style.display = show;
+    if (show === 'block') {
+      const secs = Math.max(0, Math.floor((performance.now() - chordSince) / 1000));
+      const txt = '\u266A ' + CHORD_NAMES[chord] + '  ' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+      if (chordTag.textContent !== txt) chordTag.textContent = txt;
+      const bottom = `calc(var(--hud-h, 0px) * ${(1 - h).toFixed(3)} + 10px)`;
+      if (chordTag.style.bottom !== bottom) chordTag.style.bottom = bottom;
+    }
     requestAnimationFrame(followHud);
   })();
 
   async function start() {
-    await loadScript(BASE + 'spu-tables.js');
-    await loadScript(BASE + 'spu-core.js');
+    await loadScript(url('spu-tables.js'));
+    await loadScript(url('spu-core.js'));
     // Run at the device's own rate, and clock the chip to match it: a 48 kHz family device
     // gets the PS2's 48 kHz clock, a 44.1 kHz family device the PS1's. Then nothing is
     // converted, or only an exact 2x or 4x step (88.2, 96, 176.4, 192 kHz). Any other rate
@@ -616,7 +961,7 @@
     if (!audioPath.device) audioPath.device = ctx.sampleRate;
     RATE = audioPath.chip = ctx.sampleRate % 48000 === 0 ? 48000 : 44100;
     audioPath.latencyMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
-    for (const f of ['spu-tables.js', 'spu-core.js', 'spu-worklet.js']) await ctx.audioWorklet.addModule(BASE + f);
+    for (const f of ['spu-tables.js', 'spu-core.js', 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
     node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { cores: CORES, chipRate: RATE } });
     stage = ctx.createGain(); stage.gain.value = CHIP_TRIM;
     // No compressor: it pumped (audible ducking). Levels are set by the mix itself, and a
@@ -625,14 +970,29 @@
     limit.threshold.value = -1; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.003; limit.release.value = 0.25;
     master = ctx.createGain();
     node.connect(stage); stage.connect(limit); limit.connect(master); master.connect(ctx.destination);
-    node.port.onmessage = e => { if (e.data.op === 'status') env.set(e.data.env); else if (e.data.op === 'error') console.warn('SPU:', e.data.message); };
+    // Status arrives 50 times a second on the audio thread's own clock, which keeps running when the
+    // tab is hidden (browser timers don't), so the chord keeps evolving and fading correctly.
+    node.port.onmessage = e => {
+      const m = e.data;
+      if (m.op === 'hello') {
+        workletVersion = m.version || 0;
+        if (workletVersion !== WORKLET_VERSION) { btn.textContent = '\u266A Sound: reload (stale files)'; console.warn('SPU: worklet version', workletVersion, 'expected', WORKLET_VERSION); }
+      }
+      else if (m.op === 'status') { env.set(m.env); if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
+      else if (m.op === 'error') console.warn('SPU:', m.message);
+    };
     const set = instruments(window.PhSpu.encodeAdpcm);
+    // Each core gets only the samples it plays. Sample RAM must stay below the largest reverb work
+    // area (Space Echo, F6C0h bytes at the top of the 512 KB).
+    const AMB_ONLY = new Set(['pad', 'glass', 'warm']), BOTH = new Set(['sine']);
     for (let core = 0; core < CORES; core++) {
       regs(core, [[A.ATTR, ATTR_ON], [A.MVOLL, 0x3FFF], [A.MVOLR, 0x3FFF]]);
       let addr = 0x1010;
       for (const [key, inst] of Object.entries(set)) {
+        if (!BOTH.has(key) && (core === AMB) !== AMB_ONLY.has(key)) continue;
+        if (addr + inst.data.length > 0x80000 - 0xF6C0) { console.warn('SPU: sample RAM full, skipped', key); continue; }
         node.port.postMessage({ op: 'ram', core, addr, data: inst.data });
-        bank[key] = { addr, hz: inst.hz };
+        bank[core][key] = { addr, hz: inst.hz };
         addr = (addr + inst.data.length + 15) & ~15;
       }
     }
@@ -644,7 +1004,7 @@
   // Rebuild everything at a new rate (from the Mix panel), keeping sound on if it was.
   async function restart() {
     const wasOn = on;
-    clearInterval(bedTimer);
+    bedRunning = false;
     if (ctx) { try { await ctx.close(); } catch {} }
     ctx = null; node = null; on = false;
     env.fill(0); busyUntil.fill(0); offAt.fill(0); prio.fill(0);
@@ -666,5 +1026,10 @@
     }
   });
 
-  window.PhSound = { ship, shot, boom };
+  // debug(): a snapshot for checking the preview live (worklet version, sounding voices per core).
+  const debug = () => ({ workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null,
+    sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
+  window.PhSound = { ship, shot, boom, missile, drone, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
+    // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
+    tryChord: name => (name in CHORDS ? auditionChord(name) : Object.keys(CHORDS)) };
 })();

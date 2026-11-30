@@ -516,9 +516,21 @@
 
   // Fires `P`'s guns at `ent`. Tier picks the weapon: 3 = beam spread or
   // seeker volley (coin flip), 2 = both wing guns, 1 = alternating single.
+  // The blocked ship that has waited longest since it was heard (its pop-in sound), so ships are
+  // answered in the order they arrived and the call and response never swaps.
+  const claimed = e => droneMissiles.some(m => m.target === e) || drone2Missiles.some(m => m.target === e);
+  function nextInLine(P) {
+    let best = null;
+    for (const e of P.entities) {
+      if (e.type !== 'blocked' || !e.voiced || (e.state !== 'alive' && e.state !== 'targeted') || claimed(e)) continue;
+      if (!best || e.voicedAt < best.voicedAt) best = e;
+    }
+    return best;
+  }
+  const byHeard = (a, b) => (a.voicedAt ?? Infinity) - (b.voicedAt ?? Infinity);
+
   function fireAt(P, ent) {
     ent.shotAt = performance.now();
-    window.PhSound.shot(ent.domain, ent.x / W);
     ent.mutateAt = 0;
     const now = performance.now();
     const tier = Math.min(ent.count, 3);
@@ -574,9 +586,13 @@
         ps.push({ x: ent.x, y: ent.y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
                   r: 1.5 + Math.random() * 2.5, col: palettes[Math.floor(Math.random() * 4)] });
       }
-      window.PhSound.boom(ent.domain, ent.x / W);
+      window.PhSound.boom(ent.domain, ent.x / W, P === P2 ? 2 : 1);
       explosions.push({ ps, born: performance.now(), dur: 680 });
     }
+    window.PhSound.shot(ent.domain, ent.x / W, {
+      kind: tier >= 3 ? (seekerFire ? 'seeker' : 'beam') : tier === 2 ? 'double' : 'single',
+      ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: seekerFire ? P.lasers.filter(l => l.style === 'seeker' && l.target === ent) : null,
+    });
   }
 
   // Starts `P`'s warp-out. The P1 path additionally tears down shared chrome
@@ -624,23 +640,24 @@
         P2.lastSpawn = t;
       }
       // P2 entity movement + AI
+      const p2Next = nextInLine(P2);
       for (let i = P2.entities.length - 1; i >= 0; i--) {
         const e = P2.entities[i];
         const age = t - e.spawnTime;
         e.x += e.vx * dt;
         e.y += e.vy * dt;
-        if (!e.voiced && e.y > -10) { e.voiced = true; window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W); }
+        if (!e.voiced && e.y > -10) { e.voiced = true; e.voicedAt = t; window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W, 2, e.client); }
         if (e.type === 'blocked') {
           e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
           if (_p2ShipVisible && P1.warpState === 'none' && P2.blockingEnabled !== false) {
-            if (e.state === 'alive' && age > 2200 && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
+            if (e.state === 'alive' && e === p2Next && age > 2200 && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
             if (e.state === 'targeted' && age > 3400 && t - e.appearAt > 600) fireAt(P2, e);
           } else if (e.state === 'targeted') {
             e.state = 'alive';
           }
           if (e.state === 'seeker-incoming' && t >= e.detonateAt) {
             e.state = 'shot';
-            window.PhSound.boom(e.domain, e.x / W);
+            window.PhSound.boom(e.domain, e.x / W, 2);
             e.killedBy = Math.min(e.count, 3);
           }
           if (e.state === 'shot') {
@@ -706,24 +723,25 @@
       if (_p2FastDepart && P2.shipY <= -250) _p2FastDepart = false;
     }
 
+    const p1Next = nextInLine(P1);
     for (let i = P1.entities.length - 1; i >= 0; i--) {
       const e = P1.entities[i];
       const age = t - e.spawnTime;
       e.x += e.vx * dt;
       e.y += e.vy * dt;
-      if (!e.voiced && e.y > -10) { e.voiced = true; window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W); }
+      if (!e.voiced && e.y > -10) { e.voiced = true; e.voicedAt = t; window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W, 1, e.client); }
 
       if (e.type === 'blocked') {
         e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
         if (shipPowerState === 'up' && P1.warpState === 'none') {
-          if (e.state === 'alive' && age > 2200 && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
+          if (e.state === 'alive' && e === p1Next && age > 2200 && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
           if (e.state === 'targeted' && age > 3400 && t - e.appearAt > 600) fireAt(P1, e);
         } else if (e.state === 'targeted') {
           e.state = 'alive'; // drop targeting lock when shields are down
         }
         if (e.state === 'seeker-incoming' && t >= e.detonateAt) {
           e.state = 'shot';
-          window.PhSound.boom(e.domain, e.x / W);
+          window.PhSound.boom(e.domain, e.x / W, 1);
           e.killedBy = Math.min(e.count, 3);
         }
         if (e.state === 'shot') {
@@ -836,7 +854,7 @@
       drone.side = Math.random() < 0.5 ? -1 : 1;
       drone.angle = 0; drone.targetX = null; drone.targetY = null;
       drone.deployedAt = t; drone.recallAt = 0;
-      drone.state = 'launching'; drone.x = P1.shipX; drone.y = P1.shipY;
+      drone.state = 'launching'; drone.x = P1.shipX; drone.y = P1.shipY; window.PhSound.drone('deploy', 1, () => drone.x / W);
       // Eject burst - spray outward toward the chosen side
       const lps = [];
       const ejectDir = drone.side < 0 ? Math.PI : 0;
@@ -866,10 +884,10 @@
       drone.x += (droneHoverX - drone.x) * Math.min(1, 0.003 * dt);
       drone.y += ((droneHoverY + droneBob) - drone.y) * Math.min(1, 0.003 * dt);
       if (shipPowerState === 'up' && t - drone.lastFire > DRONE_FIRE_INTERVAL) {
-        const droneTargets = P1.entities.filter(e => e.type === 'blocked' && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming' && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e) && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
+        const droneTargets = P1.entities.filter(e => e.type === 'blocked' && e.voiced && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming' && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e) && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
         const shipHasTarget = P1.entities.some(e => e.state === 'targeted');
         if (droneTargets.length && (droneTargets.length > 1 || shipHasTarget)) {
-          const tgt = droneTargets[Math.floor(Math.random() * droneTargets.length)];
+          const tgt = droneTargets.sort(byHeard)[0];
           drone.targetX = tgt.x; drone.targetY = tgt.y;
           // Launch from nose (top of sprite, drone always points up)
           const msx = drone.x;
@@ -880,6 +898,7 @@
           droneMissiles.push({ x: msx, y: msy, vx: mdx/mdist*mspd, vy: mdy/mdist*mspd,
                               tx: tgt.x, ty: tgt.y, born: t, dur: mdist/mspd, spd: mspd,
                               target: tgt, exploded: false, explodeAt: 0 });
+          window.PhSound.missile(tgt.domain, droneMissiles[droneMissiles.length - 1], W, 1, 1);
           drone.lastFire = t;
         }
       }
@@ -887,7 +906,7 @@
     if (drone.state === 'docking') {
       drone.x += (P1.shipX - drone.x) * Math.min(1, 0.012 * dt);
       drone.y += (P1.shipY - drone.y) * Math.min(1, 0.012 * dt);
-      if (Math.hypot(drone.x - P1.shipX, drone.y - P1.shipY) < 3) drone.state = 'docked';
+      if (Math.hypot(drone.x - P1.shipX, drone.y - P1.shipY) < 3) { drone.state = 'docked'; window.PhSound.drone('dock', 1, () => drone.x / W); }
     }
     // Keep drone clear of main ship's weapon fire path (weapons fire ~±20px from shipX)
     if (drone.state === 'launching' || drone.state === 'active') {
@@ -903,7 +922,7 @@
       drone2.side = drone.side !== 0 ? -drone.side : (Math.random() < 0.5 ? -1 : 1);
       drone2.angle = 0; drone2.targetX = null; drone2.targetY = null;
       drone2.deployedAt = t; drone2.recallAt = 0;
-      drone2.state = 'launching'; drone2.x = P1.shipX; drone2.y = P1.shipY;
+      drone2.state = 'launching'; drone2.x = P1.shipX; drone2.y = P1.shipY; window.PhSound.drone('deploy', 2, () => drone2.x / W);
       const lps2 = [];
       const ejectDir2 = drone2.side < 0 ? Math.PI : 0;
       for (let i = 0; i < 10; i++) {
@@ -932,12 +951,12 @@
       drone2.x += (drone2HoverX - drone2.x) * Math.min(1, 0.003 * dt);
       drone2.y += ((drone2HoverY + drone2Bob) - drone2.y) * Math.min(1, 0.003 * dt);
       if (shipPowerState === 'up' && t - drone2.lastFire > DRONE2_FIRE_INTERVAL) {
-        const drone2Targets = P1.entities.filter(e => e.type === 'blocked' && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming'
+        const drone2Targets = P1.entities.filter(e => e.type === 'blocked' && e.voiced && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming'
           && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e)
           && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
         const ship2HasTarget = P1.entities.some(e => e.state === 'targeted');
         if (drone2Targets.length && (drone2Targets.length > 1 || ship2HasTarget)) {
-          const tgt = drone2Targets[Math.floor(Math.random() * drone2Targets.length)];
+          const tgt = drone2Targets.sort(byHeard)[0];
           drone2.targetX = tgt.x; drone2.targetY = tgt.y;
           const msx = drone2.x;
           const msy = drone2.y - bmpH(DRONE2_BMP) * DRONE2_PX / 2;
@@ -947,6 +966,7 @@
           drone2Missiles.push({ x: msx, y: msy, vx: mdx/mdist*mspd, vy: mdy/mdist*mspd,
                                  tx: tgt.x, ty: tgt.y, born: t, dur: mdist/mspd, spd: mspd,
                                  target: tgt, exploded: false, explodeAt: 0 });
+          window.PhSound.missile(tgt.domain, drone2Missiles[drone2Missiles.length - 1], W, 1, 2);
           drone2.lastFire = t;
         }
       }
@@ -954,7 +974,7 @@
     if (drone2.state === 'docking') {
       drone2.x += (P1.shipX - drone2.x) * Math.min(1, 0.012 * dt);
       drone2.y += (P1.shipY - drone2.y) * Math.min(1, 0.012 * dt);
-      if (Math.hypot(drone2.x - P1.shipX, drone2.y - P1.shipY) < 3) drone2.state = 'docked';
+      if (Math.hypot(drone2.x - P1.shipX, drone2.y - P1.shipY) < 3) { drone2.state = 'docked'; window.PhSound.drone('dock', 2, () => drone2.x / W); }
     }
     if (drone2.state === 'launching' || drone2.state === 'active') {
       if (drone2.side < 0) drone2.x = Math.min(drone2.x, P1.shipX - 80);
@@ -976,7 +996,7 @@
       if (Math.hypot(m.x - _htx, m.y - _hty) < 20 || t - m.born > m.dur + 150) {
         m.exploded = true; m.explodeAt = t;
         if (m.target && m.target.state !== 'shot') {
-          m.target.state = 'shot'; m.target.killedBy = 'drone'; window.PhSound.boom(m.target.domain, m.x / W);
+          m.target.state = 'shot'; m.target.killedBy = 'drone'; window.PhSound.boom(m.target.domain, m.x / W, 1);
         }
         const mps = [];
         for (let j = 0; j < 50; j++) {
@@ -1008,7 +1028,7 @@
       if (Math.hypot(m.x - _htx2, m.y - _hty2) < 20 || t - m.born > m.dur + 150) {
         m.exploded = true; m.explodeAt = t;
         if (m.target && m.target.state !== 'shot') {
-          m.target.state = 'shot'; m.target.killedBy = 'drone'; window.PhSound.boom(m.target.domain, m.x / W);
+          m.target.state = 'shot'; m.target.killedBy = 'drone'; window.PhSound.boom(m.target.domain, m.x / W, 1);
         }
         const mps = [];
         for (let j = 0; j < 50; j++) {
