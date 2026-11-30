@@ -30,6 +30,7 @@
       this.level = 0; this.counter = 0;
       this.shift = 0; this.step = 0; this.rateMask = 0x7F;
       this.decreasing = false; this.exponential = false; this.phaseNeg = false;
+      this.prep();
     }
 
     set(shift, step, decreasing, exponential, phaseNeg, rateMask) {
@@ -37,14 +38,23 @@
       this.decreasing = decreasing; this.exponential = exponential; this.phaseNeg = phaseNeg;
       this.rateMask = rateMask;
       this.counter = 0;
+      this.prep();
     }
 
-    tick() {
+    // The parts of a step that depend only on the rate settings, worked out once per set() instead of
+    // on every tick (the same values tick() used to compute each time).
+    prep() {
       const shift = this.shift, stepValue = this.step;
       let step = 7 - stepValue;
       if (this.decreasing !== this.phaseNeg) step = ~step;
-      step = step << Math.max(0, 11 - shift);
-      let inc = 0x8000 >> Math.max(0, shift - 11);
+      this.baseStep = step << Math.max(0, 11 - shift);
+      this.baseInc = 0x8000 >> Math.max(0, shift - 11);
+      this.never = (stepValue | (shift << 2)) === this.rateMask;
+    }
+
+    tick() {
+      const shift = this.shift;
+      let step = this.baseStep, inc = this.baseInc;
       if (this.exponential && !this.decreasing && this.level > 0x6000) {
         if (shift < 10) step >>= 2;
         else if (shift >= 11) inc >>= 2;
@@ -53,7 +63,7 @@
         step = (step * this.level) >> 15;
       }
       // All rate bits set means the envelope never steps.
-      if ((stepValue | (shift << 2)) !== this.rateMask) inc = Math.max(inc, 1);
+      if (!this.never) inc = Math.max(inc, 1);
 
       this.counter += inc;
       if ((this.counter & 0x8000) === 0) return;
@@ -143,6 +153,15 @@
       this.ram = new Uint8Array(RAM_SIZE);
       this.ram16 = new Int16Array(this.ram.buffer);
       this.revBuf = this.precise ? new Float32Array(RAM_SIZE >> 1) : null;
+      // Decoded-block cache (precise mode, where the reverb lives outside sound RAM so samples can't
+      // change underneath): a 16-byte ADPCM block always decodes to the same 28 samples from the same
+      // predictor history, so each block keeps its last decode, keyed by that history. Identical output,
+      // much less work: looping chord voices and repeated shots decode each block once.
+      if (this.precise) {
+        const nb = RAM_SIZE >> 4;
+        this.dcOk = new Uint8Array(nb); this.dcIn = new Int32Array(nb * 2); this.dcOut = new Int32Array(nb * 2);
+        this.dcData = new Int16Array(nb * 28);
+      }
       this.voices = Array.from({ length: NUM_VOICES }, () => new Voice());
       this.mvolL = new VolumeChannel(); this.mvolR = new VolumeChannel();
       this.evolL = 0; this.evolR = 0;
@@ -163,6 +182,7 @@
     writeRam(byteAddr, bytes) {
       if (byteAddr < 0 || byteAddr + bytes.length > RAM_SIZE) throw new RangeError('outside SPU RAM');
       this.ram.set(bytes, byteAddr);
+      if (this.dcOk) this.dcOk.fill(0);
     }
 
     // ── Register map ─────────────────────────────────────────────────────
@@ -261,14 +281,28 @@
       vo.flags = ram[a + 1];
       if (vo.flags & 4) vo.lsa = a >> 3;
       let old = vo.old, older = vo.older;
+      const buf = vo.buf, dc = this.dcOk && (a & 15) === 0 ? a >> 4 : -1;
+      if (dc >= 0 && this.dcOk[dc] && this.dcIn[dc * 2] === old && this.dcIn[dc * 2 + 1] === older) {
+        const d = this.dcData, base = dc * 28;
+        for (let j = 0; j < 28; j++) buf[3 + j] = d[base + j];
+        vo.old = this.dcOut[dc * 2]; vo.older = this.dcOut[dc * 2 + 1];
+        return;
+      }
+      const inOld = old, inOlder = older;
       for (let j = 0; j < 28; j++) {
         const byte = ram[a + 2 + (j >> 1)];
         const t = (((j & 1) ? byte >> 4 : byte) << 28) >> 28;
         const s = clamp16((t << (12 - shift)) + ((old * f0 + older * f1 + 32) >> 6));
-        vo.buf[3 + j] = s;
+        buf[3 + j] = s;
         older = old; old = s;
       }
       vo.old = old; vo.older = older;
+      if (dc >= 0) {
+        const d = this.dcData, base = dc * 28;
+        for (let j = 0; j < 28; j++) d[base + j] = buf[3 + j];
+        this.dcIn[dc * 2] = inOld; this.dcIn[dc * 2 + 1] = inOlder; this.dcOut[dc * 2] = old; this.dcOut[dc * 2 + 1] = older;
+        this.dcOk[dc] = 1;
+      }
     }
 
     // Called when a voice has played all 28 samples of its block.
@@ -304,6 +338,7 @@
       if (!p) throw new Error('unknown reverb preset ' + key);
       const start = (RAM_SIZE - p.size) & ~7;
       this.ram.fill(0, start, RAM_SIZE);
+      if (this.dcOk) this.dcOk.fill(0);
       if (this.revBuf) this.revBuf.fill(0, start >> 1);
       this.write16(0x1F801DA2, start >> 3);
       for (let i = 0; i < 32; i++) this.write16(0x1F801DC0 + i * 2, p.regs[i]);
@@ -319,47 +354,48 @@
     rr(off8, adj) { return (this.revBuf || this.ram16)[this.revAddr(off8 * 8 + adj) >> 1]; }
     rw(off8, v) { (this.revBuf || this.ram16)[this.revAddr(off8 * 8) >> 1] = clamp16(v); }
 
+    // The reverb's IIR and all-pass stages (methods rather than per-step closures: same math, no garbage).
+    iir(mul15, input, dSrc, mDst, vWALL, vIIR) {
+      const prev = this.rr(mDst, -2);
+      let v = mul15(input + mul15(this.rr(dSrc, 0), vWALL) - prev, vIIR) + prev;
+      if (vIIR === -32768) v = -v;
+      this.rw(mDst, v);
+    }
+    apf(mul15, enabled, x, mAddr, d, vol) {
+      const delayed = this.rr(mAddr - d, 0);
+      x = x - mul15(vol, delayed);
+      if (enabled) this.rw(mAddr, x);
+      return mul15(clamp16(x), vol) + delayed;
+    }
+
     // One 22.05 kHz step of the reverb formula; inputs are already resampled.
     stepReverb(inL, inR) {
       const R = this.rev, mul15 = this.precise ? mulExact : mul15i;
       const dAPF1 = R[0] & 0xFFFF, dAPF2 = R[1] & 0xFFFF;
       const vIIR = R[2], vCOMB1 = R[3], vCOMB2 = R[4], vCOMB3 = R[5], vCOMB4 = R[6], vWALL = R[7];
       const vAPF1 = R[8], vAPF2 = R[9];
-      const m = i => R[i] & 0xFFFF;
-      const mLSAME = m(10), mRSAME = m(11), mLCOMB1 = m(12), mRCOMB1 = m(13), mLCOMB2 = m(14), mRCOMB2 = m(15);
-      const dLSAME = m(16), dRSAME = m(17), mLDIFF = m(18), mRDIFF = m(19), mLCOMB3 = m(20), mRCOMB3 = m(21);
-      const mLCOMB4 = m(22), mRCOMB4 = m(23), dLDIFF = m(24), dRDIFF = m(25), mLAPF1 = m(26), mRAPF1 = m(27);
-      const mLAPF2 = m(28), mRAPF2 = m(29), vLIN = R[30], vRIN = R[31];
+      const mLSAME = R[10] & 0xFFFF, mRSAME = R[11] & 0xFFFF, mLCOMB1 = R[12] & 0xFFFF, mRCOMB1 = R[13] & 0xFFFF, mLCOMB2 = R[14] & 0xFFFF, mRCOMB2 = R[15] & 0xFFFF;
+      const dLSAME = R[16] & 0xFFFF, dRSAME = R[17] & 0xFFFF, mLDIFF = R[18] & 0xFFFF, mRDIFF = R[19] & 0xFFFF, mLCOMB3 = R[20] & 0xFFFF, mRCOMB3 = R[21] & 0xFFFF;
+      const mLCOMB4 = R[22] & 0xFFFF, mRCOMB4 = R[23] & 0xFFFF, dLDIFF = R[24] & 0xFFFF, dRDIFF = R[25] & 0xFFFF, mLAPF1 = R[26] & 0xFFFF, mRAPF1 = R[27] & 0xFFFF;
+      const mLAPF2 = R[28] & 0xFFFF, mRAPF2 = R[29] & 0xFFFF, vLIN = R[30], vRIN = R[31];
       const enabled = !!(this.attr & 0x80);
 
       const Lin = mul15(vLIN, inL), Rin = mul15(vRIN, inR);
       if (enabled) {
-        const iir = (input, dSrc, mDst) => {
-          const prev = this.rr(mDst, -2);
-          let v = mul15(input + mul15(this.rr(dSrc, 0), vWALL) - prev, vIIR) + prev;
-          if (vIIR === -32768) v = -v;
-          this.rw(mDst, v);
-        };
-        iir(Lin, dLSAME, mLSAME);
-        iir(Rin, dRSAME, mRSAME);
-        iir(Lin, dRDIFF, mLDIFF);
-        iir(Rin, dLDIFF, mRDIFF);
+        this.iir(mul15, Lin, dLSAME, mLSAME, vWALL, vIIR);
+        this.iir(mul15, Rin, dRSAME, mRSAME, vWALL, vIIR);
+        this.iir(mul15, Lin, dRDIFF, mLDIFF, vWALL, vIIR);
+        this.iir(mul15, Rin, dLDIFF, mRDIFF, vWALL, vIIR);
       }
       let Lout = mul15(vCOMB1, this.rr(mLCOMB1, 0)) + mul15(vCOMB2, this.rr(mLCOMB2, 0)) +
                  mul15(vCOMB3, this.rr(mLCOMB3, 0)) + mul15(vCOMB4, this.rr(mLCOMB4, 0));
       let Rout = mul15(vCOMB1, this.rr(mRCOMB1, 0)) + mul15(vCOMB2, this.rr(mRCOMB2, 0)) +
                  mul15(vCOMB3, this.rr(mRCOMB3, 0)) + mul15(vCOMB4, this.rr(mRCOMB4, 0));
 
-      const apf = (x, mAddr, d, vol) => {
-        const delayed = this.rr(mAddr - d, 0);
-        x = x - mul15(vol, delayed);
-        if (enabled) this.rw(mAddr, x);
-        return mul15(clamp16(x), vol) + delayed;
-      };
-      Lout = apf(Lout, mLAPF1, dAPF1, vAPF1);
-      Rout = apf(Rout, mRAPF1, dAPF1, vAPF1);
-      Lout = apf(Lout, mLAPF2, dAPF2, vAPF2);
-      Rout = apf(Rout, mRAPF2, dAPF2, vAPF2);
+      Lout = this.apf(mul15, enabled, Lout, mLAPF1, dAPF1, vAPF1);
+      Rout = this.apf(mul15, enabled, Rout, mRAPF1, dAPF1, vAPF1);
+      Lout = this.apf(mul15, enabled, Lout, mLAPF2, dAPF2, vAPF2);
+      Rout = this.apf(mul15, enabled, Rout, mRAPF2, dAPF2, vAPF2);
 
       this.revL = mul15(clamp16(Lout), this.evolL);
       this.revR = mul15(clamp16(Rout), this.evolR);
@@ -369,8 +405,92 @@
     }
 
     // ── One 44.1 kHz output sample; returns [left, right] as int16 ─────
+    // The precise path of tick(), written out on its own: the same arithmetic in the same order (so
+    // the same samples, bit for bit), without the per-sample mode checks and with the hot state in
+    // locals. tick() hands off to it whenever the chip is precise.
+    tickPrecise(out) {
+      const precise = true;
+      this.tickNoise();
+      const noise = s16(this.noiseLevel);
+      const non = this.non, eon = this.eon, pmon = this.pmon, voices = this.voices;
+      let dryL = 0, dryR = 0, wetL = 0, wetR = 0;
+      let prevOut = 0;
+      for (let n = 0; n < NUM_VOICES; n++) {
+        const vo = voices[n], env = vo.env;
+        if (vo.phase === PHASE_OFF && env.level === 0) { vo.outx = 0; prevOut = 0; continue; }
+
+        const counter = vo.counter, idx = counter >> 12, i = (counter >> 4) & 0xFF;
+        const b = vo.buf;
+        let sample = (G[0xFF - i] * b[idx] + G[0x1FF - i] * b[idx + 1] + G[0x100 + i] * b[idx + 2] + G[i] * b[idx + 3]) / 32768;
+        if (non & (1 << n)) sample = noise;
+
+        vo.tickAdsr();
+        const outx = sample * env.level / 32768;
+        const vl = vo.volL, vr = vo.volR;
+        if (vl.sweeping) vl.env.tick();
+        if (vr.sweeping) vr.env.tick();
+        const l = outx * vl.env.level / 32768;
+        const r = outx * vr.env.level / 32768;
+        dryL += l; dryR += r;
+        if (eon & (1 << n)) { wetL += l; wetR += r; }
+
+        let step = vo.pitch;
+        if (n > 0 && (pmon & (1 << n))) {
+          const factor = Math.round(prevOut) + 0x8000;
+          step = ((s16(step) * factor) >> 15) & 0xFFFF;
+        }
+        if (step > 0x3FFF) step = 0x4000;
+        vo.counter += step;
+        while ((vo.counter >> 12) >= 28) {
+          vo.counter -= 28 << 12;
+          this.nextBlock(n, vo);
+        }
+        vo.outx = outx;
+        prevOut = outx;
+      }
+
+      // Reverb input is low-passed and decimated to 22.05 kHz; its output is
+      // zero-stuffed back to 44.1 kHz through the same 39-tap FIR.
+      const p = this.firPos = (this.firPos + 1) & 63;
+      this.firInL[p] = clamp16(wetL); this.firInR[p] = clamp16(wetR);
+      const odd = (this.tickCount++ & 1) === 1;
+      if (odd) {
+        this.oddParity = p & 1;
+        let aL = 0, aR = 0;
+        for (let j = 0; j < FIR_NZ.length; j++) {
+          const k = FIR_NZ[j], c = FIR[k], q = (p - k) & 63;
+          aL += c * this.firInL[q]; aR += c * this.firInR[q];
+        }
+        this.stepReverb(clamp16(precise ? aL / 32768 : Math.floor(aL / 32768)), clamp16(precise ? aR / 32768 : Math.floor(aR / 32768)));
+        this.firOutL[p] = this.revL; this.firOutR[p] = this.revR;
+      } else {
+        this.firOutL[p] = 0; this.firOutR[p] = 0;
+      }
+      // Only every other slot holds a reverb sample, so only taps of one parity can be nonzero.
+      let oL = 0, oR = 0;
+      if (((p - this.oddParity) & 1) === 0) {
+        for (let j = 0; j < FIR_EVEN.length; j++) {
+          const k = FIR_EVEN[j], c = FIR[k], q = (p - k) & 63;
+          oL += c * this.firOutL[q]; oR += c * this.firOutR[q];
+        }
+      } else {
+        const q = (p - 19) & 63;
+        oL = FIR[19] * this.firOutL[q]; oR = FIR[19] * this.firOutR[q];
+      }
+      oL = clamp16(precise ? oL / 16384 : Math.floor(oL / 16384)); oR = clamp16(precise ? oR / 16384 : Math.floor(oR / 16384));
+
+      this.mvolL.tick(); this.mvolR.tick();
+      let L = clamp16(clamp16(dryL) + oL), Rr = clamp16(clamp16(dryR) + oR);
+      L = clamp16(precise ? L * this.mvolL.level / 32768 : (L * this.mvolL.level) >> 15);
+      Rr = clamp16(precise ? Rr * this.mvolR.level / 32768 : (Rr * this.mvolR.level) >> 15);
+      const muted = !(this.attr & 0x8000) || !(this.attr & 0x4000);
+      out[0] = muted ? 0 : L; out[1] = muted ? 0 : Rr;
+      return out;
+    }
+
     tick(out) {
-      const precise = this.precise;
+      if (this.precise) return this.tickPrecise(out);
+      const precise = false;
       this.tickNoise();
       const noise = s16(this.noiseLevel);
       let dryL = 0, dryR = 0, wetL = 0, wetR = 0;
