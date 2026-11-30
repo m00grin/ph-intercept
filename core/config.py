@@ -272,6 +272,7 @@ BG_MODE = "image" if BG_IMAGE else _choice("BG_MODE", _env.get("BG_MODE", "starf
 READ_ONLY = _env.get("READ_ONLY", "false").strip().lower() in ("true", "1", "yes")
 HIDE_CLIENT = _env.get("HIDE_CLIENT", "false").strip().lower() in ("true", "1", "yes")
 HIDE_DOMAIN = _env.get("HIDE_DOMAIN", "false").strip().lower() in ("true", "1", "yes")
+SHIP_EDITOR = _env.get("SHIP_EDITOR", "false").strip().lower() in ("true", "1", "yes")
 
 SKY_PRESETS = {
     "summer_triangle": {"ra": 19.27, "dec": 15.86},

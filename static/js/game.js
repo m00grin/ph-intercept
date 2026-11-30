@@ -299,6 +299,7 @@
     pes:        ["Good news everyone!", "I don't want to live on this planet anymore.", "Shut up and take my money!", "I did do the nasty in the pasty."],
     inbound:    ["[coming soon.]"],
   };
+  Object.assign(SHIP_QUOTES, CustomShips.quotes());
   function _secsUntilMidnight() {
     const now = new Date(), midnight = new Date(now);
     midnight.setHours(24, 0, 0, 0);
@@ -1345,6 +1346,7 @@
     inbound:    { bmp: INBOUND_BMP,    color: 'rgba(140,145,155,0.50)', glow: 'rgba(120,125,135,0.28)', dimColor: 'rgba(140,145,155,0.15)',
                   flares: [] },
   };
+  Object.assign(_SHIP_CONFIGS, CustomShips.configs());
 
   // ── Render ────────────────────────────────────────────────────────
   // Hand the strip its immutables once; the rest arrives per frame in draw().
@@ -3842,6 +3844,7 @@
       e.stopPropagation();
       for (const item of P2.shipMenuItems) {
         if (_inBox(mx, my, item.hitbox)) {
+          if (CustomShips.isEditor(item.ship)) { CustomShips.openEditor(); return; }
           if (!item.active && !item.locked) initWarpOut(P2, item.ship);
           if (item.locked && !item.taken && performance.now() >= missingnoGlitchCooldown) { missingnoGlitchAt = performance.now(); missingnoGlitchCooldown = missingnoGlitchAt + 2200; }
           return;
@@ -3868,6 +3871,7 @@
       e.stopPropagation();
       for (const item of P1.shipMenuItems) {
         if (_inBox(mx, my, item.hitbox)) {
+          if (CustomShips.isEditor(item.ship)) { CustomShips.openEditor(); return; }
           if (!item.active && !item.locked) initWarpOut(P1, item.ship);
           if (item.locked && !item.taken && performance.now() >= missingnoGlitchCooldown) { missingnoGlitchAt = performance.now(); missingnoGlitchCooldown = missingnoGlitchAt + 2200; }
           return;

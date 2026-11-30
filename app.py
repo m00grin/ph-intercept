@@ -21,12 +21,13 @@ from starlette.templating import Jinja2Templates
 
 from core.config import (
     BG_MODE, BG_IMAGE, PROVIDER, READ_ONLY, RETURN_URL, SKY_PRESET, SKY_PRESETS,
-    HIDE_CLIENT, HIDE_DOMAIN, SIDE1, SIDE2, RESOLVED, DASHBOARD_OVERRIDE,
+    HIDE_CLIENT, HIDE_DOMAIN, SHIP_EDITOR, SIDE1, SIDE2, RESOLVED, DASHBOARD_OVERRIDE,
     TWO_PLAYER_LOCAL_CONFIGURED, TWO_PLAYER_ENABLED, P2_DASHBOARD, P2_VERIFY_SSL,
 )
 from core import banner as _banner
 from core import config as _config
 from core import settings as _settings
+from core import custom_ships
 from core.detect import identify
 from core.multiplayer import get_status as mp_status, set_mode as mp_set_mode
 from core.providers import Slot, p2_config_error, surface
@@ -408,7 +409,7 @@ class ResponseHeaderMiddleware(BaseHTTPMiddleware):
         if _is_cross_site_write(request):
             response = JSONResponse({"error": "cross-site request refused"}, status_code=403)
         elif READ_ONLY and request.method == "POST":
-            # Every POST route changes the ad-blocker or the 2-player mode.
+            # Every POST route changes the ad-blocker, the 2-player mode, or custom ships.
             response = JSONResponse({"error": "read-only mode"}, status_code=403)
         elif _too_big(request):
             response = JSONResponse({"error": "request body too large"}, status_code=413)
@@ -451,6 +452,8 @@ async def index(request: Request) -> HTMLResponse:
         "read_only": READ_ONLY,
         "hide_client": HIDE_CLIENT,
         "hide_domain": HIDE_DOMAIN,
+        "ship_editor": SHIP_EDITOR,
+        "custom_ships": custom_ships.load() if SHIP_EDITOR else [],
         "bg_config": {
             "bg_mode": BG_MODE,
             "bg_image": BG_IMAGE,
@@ -627,6 +630,38 @@ async def pihole2_scan(request: Request) -> JSONResponse:
     return await _scan_side(request, _P2 if TWO_PLAYER_LOCAL_CONFIGURED else None, _http_client2)
 
 
+async def ships_list(_request: Request) -> JSONResponse:
+    return JSONResponse({"ships": custom_ships.load(), "read_only": READ_ONLY})
+
+
+async def ships_save(request: Request) -> JSONResponse:
+    body = await _json_body(request)
+    if body is None:
+        return _bad_body()
+    try:
+        ship = custom_ships.save(body.get("ship"))
+    except custom_ships.ShipError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError:
+        logger.exception("Custom ships: could not save")
+        return JSONResponse({"error": "could not write the ships file (is /app/data writable?)"}, status_code=500)
+    return JSONResponse({"ship": ship})
+
+
+async def ships_delete(request: Request) -> JSONResponse:
+    body = await _json_body(request)
+    if body is None:
+        return _bad_body()
+    try:
+        removed = custom_ships.delete(body.get("id"))
+    except custom_ships.ShipError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError:
+        logger.exception("Custom ships: could not delete")
+        return JSONResponse({"error": "could not write the ships file (is /app/data writable?)"}, status_code=500)
+    return JSONResponse({"deleted": removed}, status_code=200 if removed else 404)
+
+
 async def pihole_events(request: Request) -> StreamingResponse:
     return _event_stream(1, add_ws_client, remove_ws_client, reset_watermark)
 
@@ -647,6 +682,11 @@ app = Starlette(
         Route("/api/pihole2/gravity-update", pihole2_gravity_update, methods=["POST"]),
         Route("/api/pihole2/events", pihole2_events),
         Route("/api/pihole2/scan", pihole2_scan),
+        *([
+            Route("/api/ships", ships_list),
+            Route("/api/ships/save", ships_save, methods=["POST"]),
+            Route("/api/ships/delete", ships_delete, methods=["POST"]),
+        ] if SHIP_EDITOR else []),
         Mount("/static", StaticFiles(directory=_base / "static"), name="static"),
         Mount("/bg", _OptionalStaticFiles(directory=_base / "static" / "bg", check_dir=False), name="bg"),
     ],
