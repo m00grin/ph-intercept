@@ -78,7 +78,7 @@
       <h2>SHIP</h2>
       <label class="hint" for="name">Name (shown in the picker, max 10)</label>
       <input type="text" id="name" maxlength="10" placeholder="NAME" autocomplete="off">
-      <label class="hint" for="quotes" style="display:block;margin-top:10px">Speech-bubble lines, one per line (click your ship 5 times in the game)</label>
+      <label class="hint" for="quotes" style="display:block;margin-top:10px">Speech-bubble lines, one per line</label>
       <textarea id="quotes" rows="6" placeholder="Up to 8 lines, 140 characters each"></textarea>
       <div class="row" style="margin-top:10px">
         <button id="save" class="primary">Save</button>
@@ -206,7 +206,6 @@
     const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
     const res = await fetch(path, opt);
     let data = {}; try { data = await res.json(); } catch {}
-    if (res.status === 404 && path === '/api/ships') throw new Error('the ship editor is turned off. Set SHIP_EDITOR=true and restart the container.');
     if (!res.ok) throw new Error(data.error || `server said ${res.status}`);
     return data;
   }

@@ -1,4 +1,4 @@
-// Custom ships from the ship editor (SHIP_EDITOR=true). The server injects them as
+// Custom ships from the hangar editor. The server injects them as
 // window.CUSTOM_SHIPS; this turns them into the same shapes as the stock ships and
 // exposes window.CustomShips to hud.js and game.js.
 (function () {
@@ -68,7 +68,7 @@
   }
 
   const map = fn => Object.fromEntries(ships.map(s => [s.key, fn(s)]));
-  const editorOn = () => window.SHIP_EDITOR === true && !window.READ_ONLY;
+  const editorOn = () => !window.READ_ONLY;
 
   window.CustomShips = {
     EDITOR_KEY, EDITOR_URL,

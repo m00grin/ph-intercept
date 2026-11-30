@@ -21,7 +21,7 @@ from starlette.templating import Jinja2Templates
 
 from core.config import (
     BG_MODE, BG_IMAGE, PROVIDER, READ_ONLY, RETURN_URL, SKY_PRESET, SKY_PRESETS,
-    HIDE_CLIENT, HIDE_DOMAIN, SHIP_EDITOR, SIDE1, SIDE2, RESOLVED, DASHBOARD_OVERRIDE,
+    HIDE_CLIENT, HIDE_DOMAIN, SIDE1, SIDE2, RESOLVED, DASHBOARD_OVERRIDE,
     TWO_PLAYER_LOCAL_CONFIGURED, TWO_PLAYER_ENABLED, P2_DASHBOARD, P2_VERIFY_SSL,
 )
 from core import banner as _banner
@@ -452,8 +452,7 @@ async def index(request: Request) -> HTMLResponse:
         "read_only": READ_ONLY,
         "hide_client": HIDE_CLIENT,
         "hide_domain": HIDE_DOMAIN,
-        "ship_editor": SHIP_EDITOR,
-        "custom_ships": custom_ships.load() if SHIP_EDITOR else [],
+        "custom_ships": custom_ships.load(),
         "bg_config": {
             "bg_mode": BG_MODE,
             "bg_image": BG_IMAGE,
@@ -682,11 +681,9 @@ app = Starlette(
         Route("/api/pihole2/gravity-update", pihole2_gravity_update, methods=["POST"]),
         Route("/api/pihole2/events", pihole2_events),
         Route("/api/pihole2/scan", pihole2_scan),
-        *([
-            Route("/api/ships", ships_list),
-            Route("/api/ships/save", ships_save, methods=["POST"]),
-            Route("/api/ships/delete", ships_delete, methods=["POST"]),
-        ] if SHIP_EDITOR else []),
+        Route("/api/ships", ships_list),
+        Route("/api/ships/save", ships_save, methods=["POST"]),
+        Route("/api/ships/delete", ships_delete, methods=["POST"]),
         Mount("/static", StaticFiles(directory=_base / "static"), name="static"),
         Mount("/bg", _OptionalStaticFiles(directory=_base / "static" / "bg", check_dir=False), name="bg"),
     ],

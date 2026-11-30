@@ -1,4 +1,4 @@
-"""Custom ships drawn in the ship editor (/static/ship-editor.html, SHIP_EDITOR=true).
+"""Custom ships drawn in the ship editor (/static/ship-editor.html).
 
 Ships are stored as one JSON file in the data volume, so every screen that loads
 this instance sees the same ships. Everything arriving from the browser is

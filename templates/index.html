@@ -25,7 +25,7 @@
 <!-- BG config injected server-side so JS doesn't need a separate fetch -->
 <script type="application/json" id="bg-config">{{ bg_config | tojson }}</script>
 <script>window.PROVIDER = {{ provider | tojson }}; window.P2_PROVIDER = {{ p2_provider | default(provider) | tojson }}; window.P2_DASHBOARD = {{ p2_dashboard | tojson }}; window.TWO_PLAYER_ENABLED = {{ two_player_enabled | tojson }}; window.READ_ONLY = {{ read_only | tojson }}; window.HIDE_CLIENT = {{ hide_client | tojson }}; window.HIDE_DOMAIN = {{ hide_domain | tojson }};</script>
-<script>window.SHIP_EDITOR = {{ ship_editor | default(false) | tojson }}; window.CUSTOM_SHIPS = {{ custom_ships | default([]) | tojson }};</script>
+<script>window.CUSTOM_SHIPS = {{ custom_ships | default([]) | tojson }};</script>
 
 <div id="bg-image"></div>
 
@@ -107,11 +107,11 @@ if (window.BG_CONFIG.bg_image) {
 <!-- Game -->
 <script src="/static/js/game-bitmaps.js"></script>
 <!-- custom-ships.js adds the ship editor's ships to game-bitmaps.js and must load before hud.js -->
-<script src="/static/js/custom-ships.js"></script>
+<script src="/static/js/custom-ships.js?v=1"></script>
 <!-- hud.js defines window.HUD and must load before game.js, which calls HUD.init() -->
-<script src="/static/js/hud.js"></script>
+<script src="/static/js/hud.js?v=2"></script>
 <script src="/static/js/sound/sound.js?v=40"></script>
-<script src="/static/js/game.js?v=5"></script>
+<script src="/static/js/game.js?v=6"></script>
 <script src="/static/js/2p.js"></script>
 <script src="/static/js/scan.js?v=7"></script>
 
