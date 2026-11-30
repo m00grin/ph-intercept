@@ -439,7 +439,7 @@
     if (!inst) return -1;
     const [l, r] = pan(o.x);
     const vol = Math.min(0x3FFF, STAGE * o.vol * (TIMBRE_GAIN[o.inst] || 1) * (o.tilt ? tiltGain(o.hz) : 1) * (o.steady ? 1 : density())
-                                * (core === ACT ? burstGain() : 1));
+                                * (core === ACT && !o.noBurst ? burstGain() : 1));
     const pitch = Math.max(1, Math.min(0x3FFF, Math.round(o.hz / inst.hz * 0x1000)));
     non[core] = o.noise ? non[core] | (1 << n) : non[core] & ~(1 << n);
     eon[core] = o.reverb ? eon[core] | (1 << n) : eon[core] & ~(1 << n);
@@ -537,7 +537,7 @@
   // off to near silence over about a minute.
   // Voices 0-7 hold owners, companions, and the home sub; 8-13 are the away chord's foundation, room
   // for one chord fading out while the next fades in, so a chord change is always heard at once.
-  const BED_VOICES = 14, BED_VOL = 570, OWNER_SLOTS = 8;
+  const BED_VOICES = 14, BED_VOL = 600, OWNER_SLOTS = 8;
   const PANS = [-0.45, 0.45, -0.25, 0.25, -0.6, 0.6, -0.1, 0.1, 0, 0, 0, 0, 0, 0];
   const slots = PANS.map(pan => ({ key: null, level: 0, target: 0, inst: 'pad', hz: 220, pan, written: -1 }));
   const energy = new Map();
@@ -794,8 +794,8 @@
   const jitterTune = () => Math.pow(2, ((Math.random() - 0.5) * 16) / 1200);
   const jitterLevel = () => Math.pow(10, ((Math.random() - 0.5) * 1.4) / 20);
   const stepHz = (v, steps) => { const i = v.idx + steps; return 220 * Math.pow(2, (12 * Math.floor(i / 5) + PENTA[i % 5]) / 12) * v.tune; };
-  function launchBolt(v, lenMs, getX, x0, scale) {
-    play({ core: ACT, inst: 'bolt', hz: v.hz * jitterTune(), x: x0, lenMs, vol: 750 * (scale || 1) * mix.shots * jitterLevel(),
+  function launchBolt(v, lenMs, getX, x0, scale, oct) {
+    play({ core: ACT, inst: 'bolt', hz: v.hz * (oct || 1) * jitterTune(), x: x0, lenMs, vol: 800 * (scale || 1) * mix.shots * jitterLevel(), noBurst: true,
            reverb: true, prio: 2, tilt: true, follow: getX, ...HOLD });
   }
   function shot(domain, xFrac, info) {
@@ -810,13 +810,15 @@
     else if (o.kind === 'beam') [0, 2, 4].forEach((st, i) => fire(i * 9, stepHz(v, st), xFrac + (i - 1) * 0.01, 0.7));
     else if (o.kind === 'seeker' && o.bolts && o.W) {
       // A lone bolt stands with a single shot; a volley's longer tails overlap, so each of its bolts
-      // is a little quieter (five together land about 4 dB over a single shot).
-      const volley = Math.pow(o.bolts.length, -0.17);
-      for (const bl of o.bolts) {
+      // is quieter (they skip the pile-up rule; five together land about 5 dB over a single shot).
+      const volley = Math.pow(o.bolts.length, -0.25);
+      // Bolts alternate between the target's note and its octave: same-pitch bolts launched 30 ms apart
+      // partly cancel each other, which made some volleys nearly vanish in flight.
+      o.bolts.forEach((bl, bi) => {
         const W = o.W, at = (b, u) => ((1 - u) * (1 - u) * b.x0 + 2 * u * (1 - u) * b.cpx + u * u * b.x1) / W;
         const getX = () => at(bl, Math.max(0, Math.min(1, (performance.now() - bl.born) / bl.dur)));
-        setTimeout(() => launchBolt(v, bl.dur + 40, getX, at(bl, 0), volley), Math.max(0, bl.born - performance.now()));
-      }
+        setTimeout(() => launchBolt(v, bl.dur + 40, getX, at(bl, 0), volley, bi % 2 ? 2 : 1), Math.max(0, bl.born - performance.now()));
+      });
     } else fire(0, v.hz, xFrac, 1);
   }
   // Drone missiles: a dart (no glide) that tracks the missile across the stereo field. Drone 1's sits
