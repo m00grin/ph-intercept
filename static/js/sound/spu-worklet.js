@@ -74,7 +74,11 @@
       this.asleep = new Uint8Array(n); this.quiet = new Float64Array(n); this.cmax = new Float64Array(n);
       this.port.onmessage = e => this.handle(e.data);
       this.peak = 0; this.sumsq = 0; this.nsq = 0;
-      this.port.postMessage({ op: 'hello', version: 5 }); // must match WORKLET_VERSION in sound.js
+      // Time spent in process(), for the page's resource readout. Date.now() is only whole milliseconds,
+      // but a quantum's start lands anywhere within one, so the sum is right on average.
+      this.clock = globalThis.performance && performance.now ? () => performance.now() : () => Date.now();
+      this.busy = 0;
+      this.port.postMessage({ op: 'hello', version: 6 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -147,6 +151,7 @@
     }
 
     process(inputs, outputs) {
+      const began = this.clock();
       this.runQueue();
       const out = outputs[0];
       const L = out[0], R = out[1] || out[0];
@@ -185,9 +190,10 @@
         for (let c = 0; c < this.cores.length; c++) endx += this.cores[c].endx;
         const dt = (this.chipSamples - this.lastStatusAt) * 1000 / this.chipRate;
         this.lastStatusAt = this.chipSamples;
-        this.port.postMessage({ op: 'status', env: this.env, endx, dt, peak: this.peak, ms: this.sumsq / Math.max(1, this.nsq) });
-        this.peak = 0; this.sumsq = 0; this.nsq = 0;
+        this.port.postMessage({ op: 'status', env: this.env, endx, dt, peak: this.peak, ms: this.sumsq / Math.max(1, this.nsq), busy: this.busy, asleep: Array.from(this.asleep) });
+        this.peak = 0; this.sumsq = 0; this.nsq = 0; this.busy = 0;
       }
+      this.busy += this.clock() - began;
       return true;
     }
   }

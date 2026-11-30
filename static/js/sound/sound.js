@@ -13,7 +13,7 @@
   const ASSET_V = (document.currentScript && document.currentScript.src && new URL(document.currentScript.src).searchParams.get('v')) || '1';
   const url = f => BASE + f + '?v=' + encodeURIComponent(ASSET_V);
   // The worklet reports its version at start; a mismatch means a stale cached file.
-  const WORKLET_VERSION = 5;
+  const WORKLET_VERSION = 6;
   let workletVersion = 0;
   const TAU = Math.PI * 2;
   let RATE = 44100; // the chip clock, set at start: 44100 (PS1) or 48000 (PS2)
@@ -955,9 +955,33 @@
   gear.addEventListener('click', () => { const open = panel.style.display === 'none'; if (open) buildPanel(); panel.style.display = open ? 'block' : 'none'; });
   // A faint readout of the current chord (and how long it has held), bottom right just above the HUD.
   // It stays visible when the HUD auto-hides, dropping to the bottom edge instead.
+  // Resource readout, left of the chord: what is using the machine, and which part. Frame costs come
+  // from timing every animation-frame callback (the game's tick, the background's draw, this page's
+  // own UI); the sound's comes from the audio thread timing itself. Updated once a second.
+  const res = { sndBusy: 0, sndDt: 0, asleep: [0, 0], frames: 0, ms: { game: 0, background: 0, 'sound UI': 0, other: 0 }, since: performance.now(), text: '' };
+  {
+    const raf = window.requestAnimationFrame.bind(window);
+    const label = cb => cb.name === 'tick' ? 'game' : cb.name === 'draw' ? 'background' : cb.name === 'followHud' ? 'sound UI' : 'other';
+    window.requestAnimationFrame = cb => raf(ts => { const a = performance.now(); try { cb(ts); } finally { res.ms[label(cb)] += performance.now() - a; if (cb.name === 'followHud') res.frames++; } });
+  }
+  function resText() {
+    const now = performance.now(), secs = (now - res.since) / 1000;
+    if (secs < 1) return res.text;
+    const f = Math.max(1, res.frames), ms = k => (res.ms[k] / f).toFixed(1);
+    const snd = res.sndDt > 0 ? (100 * res.sndBusy / res.sndDt).toFixed(1) + '%' : '-';
+    let v0 = 0, v1 = 0; for (let n = 0; n < 24; n++) { if (env[n] > 0x40) v0++; if (env[24 + n] > 0x40) v1++; }
+    const chip = (v, z) => z ? 'zz' : String(v);
+    const mem = performance.memory ? ' \u00b7 heap ' + Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : '';
+    const fps = Math.round(res.frames / secs), vs = `${chip(v0, res.asleep[0])}+${chip(v1, res.asleep[1])}`;
+    res.text = innerWidth < 760
+      ? `${fps}fps g${ms('game')} bg${ms('background')} snd${snd} v${vs}  `
+      : `${fps} fps \u00b7 game ${ms('game')} \u00b7 bg ${ms('background')} ms/frame \u00b7 sound ${snd} cpu, voices ${vs}${mem}   `;
+    res.frames = 0; res.sndBusy = 0; res.sndDt = 0; for (const k in res.ms) res.ms[k] = 0; res.since = now;
+    return res.text;
+  }
   const chordTag = document.createElement('div');
   css(chordTag, { position: 'fixed', right: '14px', bottom: 'calc(var(--hud-h, 0px) + 10px)', zIndex: 9998, font: '12px ui-monospace, monospace',
-                  color: '#d7e1f8', opacity: '0.35', pointerEvents: 'none', display: 'none', letterSpacing: '0.04em' });
+                  color: '#d7e1f8', opacity: '0.35', pointerEvents: 'none', display: 'none', letterSpacing: '0.04em', whiteSpace: 'pre' });
   document.addEventListener('DOMContentLoaded', () => document.body.append(btn, gear, panel, chordTag));
   // Sit just above the HUD (its height is the --hud-h CSS variable) and follow its auto-hide:
   // fade and slide away with it, and keep it up while the Mix panel is open, like its menus.
@@ -971,7 +995,8 @@
     if (show === 'block') {
       const secs = Math.max(0, Math.floor((performance.now() - chordSince) / 1000));
       const txt = '\u266A ' + CHORD_NAMES[chord] + '  ' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
-      if (chordTag.textContent !== txt) chordTag.textContent = txt;
+      const full = resText() + txt;
+      if (chordTag.textContent !== full) chordTag.textContent = full;
       const bottom = `calc(var(--hud-h, 0px) * ${(1 - h).toFixed(3)} + 10px)`;
       if (chordTag.style.bottom !== bottom) chordTag.style.bottom = bottom;
     }
@@ -1013,7 +1038,7 @@
         workletVersion = m.version || 0;
         if (workletVersion !== WORKLET_VERSION) { btn.textContent = '\u266A Sound: reload (stale files)'; console.warn('SPU: worklet version', workletVersion, 'expected', WORKLET_VERSION); }
       }
-      else if (m.op === 'status') { env.set(m.env); if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
+      else if (m.op === 'status') { env.set(m.env); res.sndBusy += m.busy || 0; res.sndDt += m.dt || 20; res.asleep = m.asleep || res.asleep; if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
       else if (m.op === 'error') console.warn('SPU:', m.message);
     };
     const set = instruments(window.PhSpu.encodeAdpcm);
