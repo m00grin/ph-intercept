@@ -517,9 +517,9 @@
       // low tones come and go with who's active.
       const reg = fnv1a((parseDomain(domain).owner || 'ip') + '#register') % 100;
       const semi = 12 + pc + (reg < 4 ? -24 : reg < 22 ? -12 : 0);
-      play({ core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: 900, vol: 800 * mix.ambience * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: Math.random() * 6,
+      play({ core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: 900, vol: 670 * mix.ambience * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: Math.random() * 6,
              reverb: true, tilt: true, steady: true, follow,
-             adsr1: ((12 + v.fl.attack) << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | (1 << 5) | 16 });
+             adsr1: ((12 + v.fl.attack) << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | (2 << 6) | (1 << 5) | 16 });
       return;
     }
     if (v.grit > 0 && mix.grit > 0) play({ core: ACT, inst: 'grain', hz: 440, x: xFrac, lenMs: 90,
@@ -537,7 +537,7 @@
   // off to near silence over about a minute.
   // Voices 0-7 hold owners, companions, and the home sub; 8-13 are the away chord's foundation, room
   // for one chord fading out while the next fades in, so a chord change is always heard at once.
-  const BED_VOICES = 14, BED_VOL = 600, OWNER_SLOTS = 8;
+  const BED_VOICES = 14, BED_VOL = 570, OWNER_SLOTS = 8;
   const PANS = [-0.45, 0.45, -0.25, 0.25, -0.6, 0.6, -0.1, 0.1, 0, 0, 0, 0, 0, 0];
   const slots = PANS.map(pan => ({ key: null, level: 0, target: 0, inst: 'pad', hz: 220, pan, written: -1 }));
   const energy = new Map();
