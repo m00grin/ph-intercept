@@ -40,12 +40,9 @@
     constructor(options) {
       super();
       const n = Math.max(1, Math.min(2, (options.processorOptions && options.processorOptions.cores) || 1));
-      const chipRate = (options.processorOptions && options.processorOptions.chipRate) || 44100;
-      // Which console's sound hardware runs here: the PlayStation SPU model, or the Nintendo 64 model
-      // (n64-core.js). Both take the same register writes, sample uploads, and room settings.
-      const engine = (options.processorOptions && options.processorOptions.engine) || 'ps1';
-      this.cores = Array.from({ length: n }, () => engine === 'n64' ? new globalThis.PhN64.Synth(chipRate) : new SPU({ precise: true }));
+      this.cores = Array.from({ length: n }, () => new SPU({ precise: true }));
       this.o = [0, 0];
+      const chipRate = (options.processorOptions && options.processorOptions.chipRate) || 44100;
       this.ratio = chipRate / sampleRate;   // chip samples per output sample
       if (this.ratio !== 1) {
         this.table = sincTable(Math.min(1, 1 / this.ratio) * 0.94);
@@ -81,7 +78,7 @@
       // but a quantum's start lands anywhere within one, so the sum is right on average.
       this.clock = globalThis.performance && performance.now ? () => performance.now() : () => Date.now();
       this.busy = 0;
-      this.port.postMessage({ op: 'hello', version: 7 }); // must match WORKLET_VERSION in sound.js
+      this.port.postMessage({ op: 'hello', version: 6 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -135,7 +132,8 @@
         this.quiet[c] = idle ? this.quiet[c] + frames : 0;
         if (this.quiet[c] >= sampleRate) {
           this.asleep[c] = 1;
-          spu.sleepReset();
+          if (spu.revBuf) spu.revBuf.fill(0); else spu.ram16.fill(0, 0x40000 - (0xF6C0 >> 1));
+          spu.firInL.fill(0); spu.firInR.fill(0); spu.firOutL.fill(0); spu.firOutR.fill(0); spu.revL = spu.revR = 0;
         }
       }
     }

@@ -178,12 +178,6 @@
       this.revL = 0; this.revR = 0;    // latest reverb output (22.05 kHz)
     }
 
-    // Called when the host puts this chip to sleep: clear the reverb's memory so it wakes from true silence.
-    sleepReset() {
-      if (this.revBuf) this.revBuf.fill(0); else this.ram16.fill(0, 0x40000 - (0xF6C0 >> 1));
-      this.firInL.fill(0); this.firInR.fill(0); this.firOutL.fill(0); this.firOutR.fill(0); this.revL = this.revR = 0;
-    }
-
     // ── Sound RAM ────────────────────────────────────────────────────────
     writeRam(byteAddr, bytes) {
       if (byteAddr < 0 || byteAddr + bytes.length > RAM_SIZE) throw new RangeError('outside SPU RAM');
@@ -660,5 +654,5 @@
     return Math.max(0, Math.min(0x3FFF, p));
   }
 
-  globalThis.PhSpu = { SPU, Voice, encodeAdpcm, pitchFor, RAM_SIZE, NUM_VOICES, REG_BASE, PHASE_OFF };
+  globalThis.PhSpu = { SPU, encodeAdpcm, pitchFor, RAM_SIZE, NUM_VOICES, REG_BASE, PHASE_OFF };
 })();

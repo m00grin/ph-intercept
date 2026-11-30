@@ -13,7 +13,7 @@
   const ASSET_V = (document.currentScript && document.currentScript.src && new URL(document.currentScript.src).searchParams.get('v')) || '1';
   const url = f => BASE + f + '?v=' + encodeURIComponent(ASSET_V);
   // The worklet reports its version at start; a mismatch means a stale cached file.
-  const WORKLET_VERSION = 7;
+  const WORKLET_VERSION = 6;
   let workletVersion = 0;
   const TAU = Math.PI * 2;
   let RATE = 44100; // the chip clock, set at start: 44100 (PS1) or 48000 (PS2)
@@ -25,30 +25,6 @@
   // Two chip cores, like the PlayStation 2's sound chip: core 0 plays the ambience (allowed
   // ships), core 1 the action (blocked ships, shots, explosions), each with its own reverb.
   const CORES = 2, AMB = 0, ACT = 1;
-  // The consoles whose sound hardware can play the game. Each is a model of that hardware that takes
-  // the same voice controls (volume, pitch, sample, envelope, key on/off, reverb send), so the music
-  // and effects logic never changes: adding a console is an entry here plus its engine file.
-  //   chip(device): the rate the hardware runs at; sampleRate: the rate its instruments are made at;
-  //   encode(): its sample format; ramTop: where its sample memory ends.
-  const CONSOLES = {
-    ps1: { name: 'PlayStation', short: 'PS1', engine: 'ps1', scripts: ['spu-tables.js', 'spu-core.js'],
-           chip: dev => dev % 48000 === 0 ? 48000 : 44100, sampleRate: chip => chip,
-           encode: () => window.PhSpu.encodeAdpcm, ramTop: 0x80000 - 0xF6C0 },
-    n64: { name: 'Nintendo 64', short: 'N64', engine: 'n64', scripts: ['spu-tables.js', 'spu-core.js', 'n64-core.js'],
-           chip: () => window.PhN64.aiRate(window.PhN64.GAMES[n64Game].rate), sampleRate: () => 22050,
-           encode: () => (src, o) => window.PhN64.encodeVadpcm(src, { ...o, rate: RATE }), ramTop: 0x80000 },
-  };
-  // N64 games had no shared reverb: each game's sound driver brought its own. The N64 choices are
-  // games (see GAMES in n64-core.js), each with its real reverb settings and output rate; the Room
-  // menus list that game's own settings. Defaults are each game's most-used setting.
-  const N64_GAMES = ['sm64', 'mk64', 'oot', 'mm', 'sf64'];
-  const N64_DEFAULT_ROOM = { sm64: 0, mk64: 0, oot: 0, mm: 11, sf64: 1 };
-  let n64Game = 'sm64', n64Rooms = {};
-  try { const g = localStorage.getItem('ph_sound_n64_game'); if (g && N64_GAMES.includes(g)) n64Game = g; } catch {}
-  try { n64Rooms = JSON.parse(localStorage.getItem('ph_sound_n64_rooms') || '{}') || {}; } catch {}
-  const n64Room = core => { const r = (n64Rooms[n64Game] || {})[core]; return r === undefined ? N64_DEFAULT_ROOM[n64Game] : r; };
-  let CONSOLE = 'ps1';
-  try { const c = localStorage.getItem('ph_sound_console'); if (c && CONSOLES[c]) CONSOLE = c; } catch {}
   let ctx = null, node = null, on = false, stage = null, master = null;
   const env = new Int16Array(24 * CORES);
   const busyUntil = new Float64Array(24 * CORES), offAt = new Float64Array(24 * CORES), prio = new Int8Array(24 * CORES);
@@ -246,15 +222,8 @@
     return normalize(out, 24000);
   }
 
-  // Single-cycle waves: 224 samples on the PlayStation (about 200 Hz at its clock). At the N64's 22.05 kHz
-  // sample rate, 112 keeps the base pitch in the same range, so every note stays within the pitch registers.
-  let CYCLE = 224;
+  const CYCLE = 224;
   function instruments(enc) {
-    CYCLE = CONSOLE === 'ps1' ? 224 : 112;
-    // The two raw chip waves: on the PlayStation, hand-built ADPCM blocks; elsewhere the same 4-bit
-    // levels as a looped 16-bit wave in the console's own format (four cycles, a whole number of frames).
-    const raw = p => CONSOLE === 'ps1' ? rawPattern(p)
-      : enc(Float64Array.from({ length: 32 }, (_, i) => ((parseInt(p[i % p.length], 16) << 28) >> 28) * 4096), { loop: true });
     return {
       sine: { data: enc(additive(CYCLE, [[1, 1]]), { loop: true }), hz: RATE / CYCLE },
       // A sine with a faint body (2nd and 3rd harmonics), so long soft tails don't sound like test tones.
@@ -264,8 +233,8 @@
       saw: { data: enc(additive(CYCLE, harm(7, h => Math.pow(h, -1.8))), { loop: true }), hz: RATE / CYCLE },
       pluck: { data: enc(pluck(220, 1.6)), hz: 220 },
       bell: { data: enc(additive(CYCLE, [[1, 1], [3, 0.2], [5, 0.06]]), { loop: true }), hz: RATE / CYCLE } /* the hollow tone as one clean looped cycle: a decaying one-shot gave the 4-bit format broadband fuzz */,
-      specsq: { data: raw('77779999'), hz: RATE / 8 },
-      speccustom: { data: raw('7777CC44'), hz: RATE / 8 },
+      specsq: { data: rawPattern('77779999'), hz: RATE / 8 },
+      speccustom: { data: rawPattern('7777CC44'), hz: RATE / 8 },
       // Soft timbres for the ambience: a warm pad and a hollow glass tone.
       grain: { data: enc(grain()), hz: 440 },
       pad: { data: enc(additive(CYCLE, [[1, 1], [2, 0.32], [3, 0.12], [4, 0.05], [5, 0.02]]), { loop: true }), hz: RATE / CYCLE },
@@ -368,10 +337,8 @@
   function applyMix(what) {
     if (!node) return;
     if (!what || what === 'master') master.gain.value = mix.master;
-    // On the N64 the room is one of the selected game's own reverb settings.
-    const room = (k, core) => CONSOLE === 'n64' ? `${n64Game}|${n64Room(core)}` : k;
-    if (!what || what === 'ambienceRoom') node.port.postMessage({ op: 'reverb', core: AMB, key: room(mix.ambienceRoom, 'amb') });
-    if (!what || what === 'actionRoom') node.port.postMessage({ op: 'reverb', core: ACT, key: room(mix.actionRoom, 'act') });
+    if (!what || what === 'ambienceRoom') node.port.postMessage({ op: 'reverb', core: AMB, key: mix.ambienceRoom });
+    if (!what || what === 'actionRoom') node.port.postMessage({ op: 'reverb', core: ACT, key: mix.actionRoom });
     const ew = v => Math.round(Math.max(0, Math.min(1, v)) * 0x7FFF);
     regs(AMB, [[A.EVOLL, ew(mix.ambienceWash)], [A.EVOLR, ew(mix.ambienceWash)]]);
     regs(ACT, [[A.EVOLL, ew(mix.actionWash)], [A.EVOLR, ew(mix.actionWash)]]);
@@ -945,47 +912,13 @@
       inp.title = 'Double-click to reset';
       row(label, inp, val);
     }
-    for (const [key, label, core] of [['ambienceRoom', 'Ambience room', 'amb'], ['actionRoom', 'Action room', 'act']]) {
+    for (const [key, label] of [['ambienceRoom', 'Ambience room'], ['actionRoom', 'Action room']]) {
       const sel = document.createElement('select');
       css(sel, { ...chrome, padding: '2px' });
-      if (CONSOLE === 'n64' && window.PhN64) {
-        // The game's own settings, described by what they are (length, how long they ring, extras).
-        const g = window.PhN64.GAMES[n64Game], cur = n64Room(core);
-        sel.add(new Option('Off', 'off', false, cur === 'off'));
-        g.settings.forEach(([delay, decay, rtl, ltr, lpL, lpR, name], i) => {
-          const desc = `${Math.round(delay / g.rate * 1000)} ms, decay ${Math.round(decay / 327.68)}%${rtl || ltr ? ', cross-fed' : ''}${lpL || lpR ? ', low-passed' : ''}`;
-          sel.add(new Option(name ? `${name} (${desc})` : desc, String(i), false, String(cur) === String(i)));
-        });
-        sel.addEventListener('change', () => {
-          (n64Rooms[n64Game] ||= {})[core] = sel.value === 'off' ? 'off' : +sel.value;
-          try { localStorage.setItem('ph_sound_n64_rooms', JSON.stringify(n64Rooms)); } catch {}
-          applyMix(key);
-        });
-      } else {
-        for (const k of ROOMS) sel.add(new Option(window.PH_SPU_TABLES ? window.PH_SPU_TABLES.REVERB_PRESETS[k].name : k, k, false, mix[key] === k));
-        sel.addEventListener('change', () => { mix[key] = sel.value; saveMix(); applyMix(key); });
-      }
+      for (const k of ROOMS) sel.add(new Option(window.PH_SPU_TABLES ? window.PH_SPU_TABLES.REVERB_PRESETS[k].name : k, k, false, mix[key] === k));
+      sel.addEventListener('change', () => { mix[key] = sel.value; saveMix(); applyMix(key); });
       row(label, sel);
     }
-    // One choice for the whole sound: the hardware, and on the N64 the driver that shapes its reverb.
-    // Room and wash below still apply to whichever is picked.
-    const csel = document.createElement('select');
-    css(csel, { ...chrome, padding: '2px' });
-    const N64_NAMES = { sm64: 'Super Mario 64', mk64: 'Mario Kart 64', oot: 'Ocarina of Time', mm: "Majora's Mask", sf64: 'Star Fox 64' };
-    for (const [k, c] of Object.entries(CONSOLES)) {
-      if (k === 'n64') for (const g of N64_GAMES) csel.add(new Option(`${c.name} \u00b7 ${N64_NAMES[g]}`, 'n64:' + g, false, CONSOLE === 'n64' && n64Game === g));
-      else csel.add(new Option(c.name, k, false, k === CONSOLE));
-    }
-    csel.addEventListener('change', () => {
-      const [con, game] = csel.value.split(':');
-      try { localStorage.setItem('ph_sound_console', con); if (game) localStorage.setItem('ph_sound_n64_game', game); } catch {}
-      const oldRate = CONSOLE === 'n64' && window.PhN64 ? window.PhN64.GAMES[n64Game].rate : 0;
-      if (game) n64Game = game;
-      // Each game runs at its own output rate, so a rate change rebuilds the engine.
-      if (con !== CONSOLE || (game && window.PhN64 && window.PhN64.GAMES[game].rate !== oldRate)) { CONSOLE = con; restart(); }
-      else { if (node) applyMix(); buildPanel(); }
-    });
-    row('Sound', csel);
     const rsel = document.createElement('select');
     css(rsel, { ...chrome, padding: '2px' });
     rsel.add(new Option(`Auto (your device${audioPath.device ? ', ' + audioPath.device / 1000 + ' kHz' : ''})`, 'auto', false, mix.rate === 'auto'));
@@ -994,16 +927,14 @@
     row('Sample rate', rsel);
     const info = document.createElement('div');
     css(info, { color: '#7f8ca8', fontSize: '12px', margin: '8px 0 6px', lineHeight: '1.4' });
-    const c = audioPath.context, chip = audioPath.chip, era = CONSOLE === 'n64' ? 'N64 audio interface' : chip === 48000 ? 'PS2 clock' : 'PS1 clock';
+    const c = audioPath.context, chip = audioPath.chip, era = chip === 48000 ? 'PS2 clock' : 'PS1 clock';
     const how = !c ? '' : c === chip ? 'native, nothing converted'
       : c % chip === 0 ? `an exact ${c / chip}x step up to ${c / 1000} kHz`
       : `one windowed-sinc conversion to ${c / 1000} kHz (measured over 110 dB clean)`;
     const sim = c && audioPath.device && c !== audioPath.device
       ? ` Simulating ${/^(8|11|18)/.test(String(c / 1000)) ? 'an' : 'a'} ${c / 1000} kHz setup: your browser converts the result to your real ${audioPath.device / 1000} kHz at the very end.` : '';
     info.textContent = !c ? 'Turn sound on to see the audio path.'
-      : CONSOLE === 'n64'
-        ? `Running at ${c / 1000} kHz. Nintendo 64: the RSP mixes VADPCM instruments (made at ${RATE / 1000} kHz) at the audio interface's ${(chip / 1000).toFixed(3)} kHz (the NTSC video clock / ${Math.round(48681812 / chip)}), with ${window.PhN64 ? window.PhN64.GAMES[n64Game].name : ''}'s own reverb (its audio runs at ${window.PhN64 ? window.PhN64.GAMES[n64Game].rate / 1000 : ''} kHz); one windowed-sinc conversion to ${c / 1000} kHz.${sim} Output latency about ${audioPath.latencyMs} ms.`
-        : `Running at ${c / 1000} kHz. Chip on the ${era} (${chip / 1000} kHz): ${how}.${sim} Output latency about ${audioPath.latencyMs} ms.`;
+      : `Running at ${c / 1000} kHz. Chip on the ${era} (${chip / 1000} kHz): ${how}.${sim} Output latency about ${audioPath.latencyMs} ms.`;
     panel.append(info);
     const b = (label, fn) => { const x = document.createElement('button'); x.textContent = label; css(x, { ...chrome, padding: '3px 8px', marginRight: '6px', cursor: 'pointer' }); x.addEventListener('click', fn); panel.append(x); return x; };
     b('Reset', () => { mix = { ...DEFAULTS }; saveMix(); applyMix(); buildPanel(); });
@@ -1042,10 +973,9 @@
     const chip = (v, z) => z ? 'zz' : String(v);
     const mem = performance.memory ? ' \u00b7 heap ' + Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : '';
     const fps = Math.round(res.frames / secs), vs = `${chip(v0, res.asleep[0])}+${chip(v1, res.asleep[1])}`;
-    const tag = CONSOLES[CONSOLE].short;
     res.text = innerWidth < 760
-      ? `${tag} ${fps}fps g${ms('game')} bg${ms('background')} snd${snd} v${vs}  `
-      : `${tag} \u00b7 ${fps} fps \u00b7 game ${ms('game')} \u00b7 bg ${ms('background')} ms/frame \u00b7 sound ${snd} cpu, voices ${vs}${mem}   `;
+      ? `${fps}fps g${ms('game')} bg${ms('background')} snd${snd} v${vs}  `
+      : `${fps} fps \u00b7 game ${ms('game')} \u00b7 bg ${ms('background')} ms/frame \u00b7 sound ${snd} cpu, voices ${vs}${mem}   `;
     res.frames = 0; res.sndBusy = 0; res.sndDt = 0; for (const k in res.ms) res.ms[k] = 0; res.since = now;
     return res.text;
   }
@@ -1075,8 +1005,8 @@
 
   let reviveHooked = false, revive = () => {};
   async function start() {
-    const hw = CONSOLES[CONSOLE];
-    for (const f of hw.scripts) await loadScript(url(f));
+    await loadScript(url('spu-tables.js'));
+    await loadScript(url('spu-core.js'));
     // Run at the device's own rate, and clock the chip to match it: a 48 kHz family device
     // gets the PS2's 48 kHz clock, a 44.1 kHz family device the PS1's. Then nothing is
     // converted, or only an exact 2x or 4x step (88.2, 96, 176.4, 192 kHz). Any other rate
@@ -1089,11 +1019,10 @@
     try { ctx = new AudioContext({ sampleRate: want, latencyHint: 'balanced' }); } catch { ctx = new AudioContext(); }
     audioPath.context = ctx.sampleRate;
     if (!audioPath.device) audioPath.device = ctx.sampleRate;
-    audioPath.chip = hw.chip(ctx.sampleRate);
-    RATE = hw.sampleRate(audioPath.chip); // instruments are synthesized at the console's own sample rate
+    RATE = audioPath.chip = ctx.sampleRate % 48000 === 0 ? 48000 : 44100;
     audioPath.latencyMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
-    for (const f of [...hw.scripts, 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
-    node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { cores: CORES, chipRate: audioPath.chip, engine: hw.engine } });
+    for (const f of ['spu-tables.js', 'spu-core.js', 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
+    node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { cores: CORES, chipRate: RATE } });
     stage = ctx.createGain(); stage.gain.value = CHIP_TRIM;
     // No compressor: it pumped (audible ducking). Levels are set by the mix itself, and a
     // limiter sits at -1 dBFS purely as a safety ceiling; measured peaks stay far below it.
@@ -1112,7 +1041,7 @@
       else if (m.op === 'status') { env.set(m.env); res.sndBusy += m.busy || 0; res.sndDt += m.dt || 20; res.asleep = m.asleep || res.asleep; if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
       else if (m.op === 'error') console.warn('SPU:', m.message);
     };
-    const set = instruments(hw.encode());
+    const set = instruments(window.PhSpu.encodeAdpcm);
     // Each core gets only the samples it plays. Sample RAM must stay below the largest reverb work
     // area (Space Echo, F6C0h bytes at the top of the 512 KB).
     const AMB_ONLY = new Set(['pad', 'glass', 'warm']), BOTH = new Set(['sine']);
@@ -1121,7 +1050,7 @@
       let addr = 0x1010;
       for (const [key, inst] of Object.entries(set)) {
         if (!BOTH.has(key) && (core === AMB) !== AMB_ONLY.has(key)) continue;
-        if (addr + inst.data.length > hw.ramTop) { console.warn('SPU: sample RAM full, skipped', key); continue; }
+        if (addr + inst.data.length > 0x80000 - 0xF6C0) { console.warn('SPU: sample RAM full, skipped', key); continue; }
         node.port.postMessage({ op: 'ram', core, addr, data: inst.data });
         bank[core][key] = { addr, hz: inst.hz };
         addr = (addr + inst.data.length + 15) & ~15;
@@ -1167,7 +1096,7 @@
   });
 
   // debug(): a snapshot for checking the preview live (worklet version, sounding voices per core).
-  const debug = () => ({ console: CONSOLE, game: CONSOLE === 'n64' ? n64Game : undefined, rooms: CONSOLE === 'n64' ? [n64Room('amb'), n64Room('act')] : undefined, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
+  const debug = () => ({ workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
     sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
   // How far ahead the game should start sounds it can see coming: the output's latency (Bluetooth
   // headphones report 150-250 ms here), so the sound reaches the ears with the picture. Where the
