@@ -348,80 +348,19 @@
   const PENTA = [0, 3, 5, 7, 10];
   let clamped = 0, noteCount = 0;
   // PS2 samples start after the hardware's 20 KB and end where core 0's reverb block begins: a core's work area
-  // can span up to 128 KB (EEA is set in 128 KB steps), which the A/B lab's bigger rooms use.
+  // can span up to 128 KB (EEA is set in 128 KB steps): room for any of the rooms.
   const PS2_SAMPLES = 0x5000, PS2_SAMPLE_END = 0x1C0000;
-  // ── Deep space A/B lab ─────────────────────────────────────────────────
-  // Switches in the Sound lab, for Deep space (the PS2) only. Every one off is Deep space exactly as it was.
-  // Kept per browser, so a setting survives a reload; the lab shows what's on.
-  const LAB_KEY = 'ph_sound_lab';
-  const lab = { xfeed: false, room: '', depth: '' };
-  try { Object.assign(lab, JSON.parse(localStorage.getItem(LAB_KEY) || '{}')); } catch {}
-  const saveLab = () => { try { localStorage.setItem(LAB_KEY, JSON.stringify(lab)); } catch {} };
-  const labOn = k => engineNow === 'ps2' && !!lab[k];
-  // The ambience room: Sony's Space (SPACE, psx-spx's Space Echo), Deep space's own; no switch (2026-12-01, Michael:
-  // "space is the room for sure", after A/B against Sony's Hall, the other Sony rooms, Sony's echo settings, and
-  // games' settings). Kept as a list so a room can come back: ['key', label, 'sony'] or ['game:x', label, 'game',
-  // preset, depth].
-  const LAB_ROOMS = [['', 'Space', 'sony']];
-  if (!LAB_ROOMS.some(x => x[0] === (lab.room || ''))) lab.room = ''; // a room from before is gone: back to Space
-  const labGame = () => labOn('room') ? LAB_ROOMS.find(x => x[0] === lab.room && x[2] === 'game') : null;
-  // Depth: how much of the room is heard (the reverb's output level, as games set it): x1 or x1.6.
-  const LAB_DEPTHS = [['', 'Normal', 1], ['heavy', 'Heavy', 1.6]];
-  // Settings saved from earlier labs that no longer exist go back to their default (stereo pairs, Haas pairs,
-  // and recycled tails were tried and dropped, 2026-12-01).
-  if (!LAB_DEPTHS.some(d => d[0] === (lab.depth || ''))) lab.depth = '';
-  if (lab.xfeed && lab.xfeed !== 'cross') lab.xfeed = false;
-  delete lab.pairs; delete lab.haas; delete lab.recycle; delete lab.variants; // (pad variants dropped too)
-  const labDepth = () => lab.depthX != null ? lab.depthX : (LAB_DEPTHS.find(d => d[0] === (lab.depth || '')) || LAB_DEPTHS[0])[2]; // depthX: any value (the loudness checks)
-  // Where each ambience voice sits (-1 left .. +1 right), for the cross-fed reverb sends.
-  const voicePan = new Float32Array(24);
-  // Split reverb sends (the SPU2 gates each voice's reverb send per side; the PS1 can't). 'cross': a voice
-  // left of centre feeds only the right side of the room, and the other way round, so its reverb blooms on
-  // the far side. 'same': a side voice feeds only its own side, so the two sides of the room are fed by
-  // different voices. Centre voices feed both, as before. Exactly what the gates do: no level tweak of ours
-  // (the A/B level match keeps the loudness).
-  const XF_EDGE = 0.2;
+  // The reverb sends. The PS1 has one mask (EON); the SPU2 gates each side (VMIXEL, VMIXER), and here both sides
+  // carry the same voices, as Sony's library sets them. (A/B tried 2026-12-01: cross-fed sides, other rooms, depths,
+  // pad variants, stereo and Haas pairs, recycled tails; Michael kept Space, normal depth, normal sends.)
   function sendList(core) {
     if (engineNow !== 'ps2') return [[A.EON0, eon[core] & 0xFFFF], [A.EON1, eon[core] >>> 16]];
-    let l = eon[core], r = eon[core];
-    if (core === AMB && lab.xfeed) for (let n = 0; n < 24; n++) {
-      if (!(eon[core] & (1 << n))) continue;
-      const left = voicePan[n] < -XF_EDGE, right = voicePan[n] > XF_EDGE, same = lab.xfeed === 'same';
-      if (left) { if (same) r &= ~(1 << n); else l &= ~(1 << n); } else if (right) { if (same) l &= ~(1 << n); else r &= ~(1 << n); }
-    }
-    const M = 0x1F900000 + core * 0x400; // VMIXEL and VMIXER: the wet gates, left and right
-    return [[M + 0x18C, l & 0xFFFF], [M + 0x18E, l >>> 16], [M + 0x194, r & 0xFFFF], [M + 0x196, r >>> 16]];
+    const M = 0x1F900000 + core * 0x400, e = eon[core];
+    return [[M + 0x18C, e & 0xFFFF], [M + 0x18E, e >>> 16], [M + 0x194, e & 0xFFFF], [M + 0x196, e >>> 16]];
   }
-  const ambRoom = () => labOn('room') ? (labGame() ? labGame()[3] : lab.room) : mix.ambienceRoom;
-  const ambWash = () => labGame() ? labGame()[4] / 0x7FFF : mix.ambienceWash * (engineNow === 'ps2' ? labDepth() : 1);
+  try { localStorage.removeItem('ph_sound_lab'); } catch {} // the A/B lab's saved settings, no longer used
   // Voice roles, for the Sound lab's voice map (what each of a core's 24 voices is doing).
   const voiceRole = new Uint8Array(48); // 0 idle, 1 chord, 2 bass, 3 note, 5 enemy, 6 shot or effect (4 was a stereo-pair partner)
-  // Level match: every combination of switches keeps Deep space's loudness. The switches only change the
-  // ambience, so only the ambience level is trimmed (shots and enemies, which set the peaks, are untouched).
-  // The switches interact (the boosts compound), so each combination (sends|room) has its own trim
-  // in dB, solved from its untrimmed loudness on the recorded traffic (BS.1770, the game's pacing), for both
-  // sides on and for the friendlies alone (with the enemies off the ambience is the whole mix).
-  // Ordered sends (LAB_SENDS) x room (LAB_ROOMS) x mode (both sides,
-  // friendlies only) x depth (LAB_DEPTHS), in 0.2 dB steps; and which ones are measured exactly
-  // (each solved from rendered stems with BS.1770 gating), the rest estimated from a model of the stems.
-  const LAB_TRIM_B64 = 'AfQA8xEJDQU=';
-  const LAB_EXACT_B64 = 'Aw==';
-  const b64 = t => Uint8Array.from(atob(t), ch => ch.charCodeAt(0));
-  const LAB_TRIM = new Int8Array(b64(LAB_TRIM_B64).buffer), LAB_EXACT = b64(LAB_EXACT_B64), LAB_SENDS = [false, 'cross'];
-  function labIndex() {
-    const s = LAB_SENDS.indexOf(lab.xfeed || false), r = LAB_ROOMS.findIndex(x => x[0] === (lab.room || ''));
-    return s < 0 || r < 0 ? -1 : s * LAB_ROOMS.length + r;
-  }
-  // With the enemies off the ambience is the whole mix, so it has its own trims. (Enemies only: the switches change
-  // nothing audible.) notrim: measuring the untrimmed level (the checks).
-  function labTrimDb() {
-    if (engineNow !== 'ps2' || lab.notrim) return 0;
-    const c = labIndex(), d = Math.max(0, LAB_DEPTHS.findIndex(x => x[0] === (lab.depth || ''))), D = LAB_DEPTHS.length;
-    return c < 0 ? 0 : LAB_TRIM[c * 2 * D + (mix.enemies ? 0 : D) + d] * 0.2;
-  }
-  const labExact = () => { const c = labIndex(); return c >= 0 && !!(LAB_EXACT[c >> 3] & (1 << (c & 7))); };
-
-  const ambLevel = () => mix.ambience * Math.pow(10, labTrimDb() / 20);
 
 
   const ramUsed = [0, 0]; // sample RAM in use per chip (live info) // notes asked to go past the pitch register's ceiling (would play flat); checked to be 0
@@ -559,7 +498,7 @@
   // sides on, which stays at -24 LUFS full range. Plain LUFS counts bass almost fully, so Deep space, with 39% of its
   // energy below 120 Hz, sounded quieter at the same LUFS. Measured on the 3 min recorded traffic played the way the
   // game paces it (one ship every 130 ms, shot and exploding 3.4 s after it appears); true peaks -3 dBTP or lower.
-  const MODE_TRIM_DB = { nebula: { both: 0.11, enemies: 0.56, friendlies: 1.94 }, deep: { both: 3.75, enemies: 6.02, friendlies: 4.61 }, crystal: { both: 0.89, enemies: -0.15, friendlies: 3.82 } };
+  const MODE_TRIM_DB = { nebula: { both: 0.11, enemies: 0.56, friendlies: 1.94 }, deep: { both: 3.89, enemies: 6.02, friendlies: 4.61 }, crystal: { both: 0.89, enemies: -0.15, friendlies: 3.82 } };
   const playMode = () => mix.enemies && mix.friendlies ? 'both' : mix.enemies ? 'enemies' : mix.friendlies ? 'friendlies' : 'both';
   const modeTrimDb = () => (MODE_TRIM_DB[mix.scape] || {})[playMode()] || 0;
   function applyMix(what) {
@@ -585,7 +524,7 @@
       chainOn = chained;
     }
     const roomKey = (k, core) => engineNow === 'n64' ? `${n64Game()}|${n64Room(core)}` : k;
-    if (!what || what === 'ambienceRoom' || what === 'ambienceWash') setRoom(AMB, roomKey(ambRoom(), 'amb'), ambWash());
+    if (!what || what === 'ambienceRoom' || what === 'ambienceWash') setRoom(AMB, roomKey(mix.ambienceRoom, 'amb'), mix.ambienceWash);
     if (!what || what === 'actionRoom' || what === 'actionWash') setRoom(ACT, roomKey(mix.actionRoom, 'act'), mix.actionWash);
   }
   // Reverb changes without pops: a new wash level glides there over 160 ms; a new room fades the reverb
@@ -737,7 +676,6 @@
     busyUntil[i] = now + d + o.lenMs + 80; offAt[i] = now + d + o.lenMs; prio[i] = p;
     // The core-wide noise and reverb masks go now; the note itself starts after delayMs on the audio
     // thread's clock (sample-accurate, so flams like a double shot's two guns are exact every time).
-    if (core === AMB) voicePan[n] = Math.max(-1, Math.min(1, ((o.x ?? 0.5) - FIELD_LO) / (FIELD_HI - FIELD_LO) * 2 - 1));
     regs(core, [[A.NON0, non[core] & 0xFFFF], [A.NON1, non[core] >>> 16], ...sendList(core)]);
     regs(core, [[V(n, 0), Math.round(vol * l) & 0x3FFF], [V(n, 2), Math.round(vol * r) & 0x3FFF],
           [V(n, 4), pitch], ...SSA(n, inst.addr), [V(n, 8), o.adsr1], [V(n, 0xA), o.adsr2],
@@ -825,7 +763,7 @@
       for (let k = 0; k < arp; k++) {
         const step = k0 + k, semi = base + 12 * Math.floor(step / 5) + PENTA[step % 5];
         const note = { core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: arp > 1 ? 500 : (sc.holdMs || 900),
-               vol: 670 * ambLevel() * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
+               vol: 670 * mix.ambience * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
                reverb: true, tilt: true, steady: true, follow,
                adsr1: ((sc.attack + v.fl.attack) << 10) | ((sc.attackStep || 0) << 8) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | ((sc.sustainStep ?? 2) << 6) | (1 << 5) | rel };
         play(note);
@@ -1048,38 +986,13 @@
       }
       if (!w.steps && !w.sub) { w.x.since = now; w.x.turn = (w.x.turn || 0) + 1; }
       Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false, quick: false, pitchReg: -1, keyed: true, driftOf: lockTo >= 0 ? (slots[lockTo].driftOf ?? lockTo) : n, pan: w.sub ? 0 : PANS[n] });
-      voicePan[n] = /#(sub|bass)/.test(k) ? 0 : sl.pan * (scape().bedWidth || 1);
       voiceRole[n] = /#(sub|bass)/.test(k) ? 2 : 1;
       // Silent retune: volume is already zero, then the voice restarts on the new note and timbre.
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(hz / inst.hz * 0x1000)], ...SSA(n, inst.addr),
                 n < 16 ? [A.KON0, 1 << n] : [A.KON1, 1 << (n - 16)]);
       gens.push([n, ++gen[AMB][n]]);
     }
-    if (list.length) regs(AMB, labOn('xfeed') ? list.concat(sendList(AMB)) : list, { gen: gens });
-  }
-  // The two settings the A/B strip switches between, and applying one: depth first, so the cross-fed sends' reverb
-  // dip comes back up to the new depth's level; only what changes is touched.
-  const LAB_AB = [{ label: 'A: normal \u00b7 normal', set: { xfeed: false, depth: '' } },
-                  { label: 'B: cross \u00b7 heavy', set: { xfeed: 'cross', depth: 'heavy' } }];
-  function labPreset(p) { for (const k of ['depth', 'xfeed']) if ((lab[k] || false) !== (p.set[k] || false)) labSet(k, p.set[k]); }
-  // A/B lab switches, live. The cross-fed sends change under a quick dip of the ambience reverb (120 ms
-  // down, swap, 400 ms back), so the change is heard as a breath, never a click.
-  function labSet(k, v) {
-    // Only the lab's current choices (a setting from an older lab, or a typo from the console, is refused).
-    const ok = { room: LAB_ROOMS.map(x => x[0]), depth: LAB_DEPTHS.map(x => x[0]), xfeed: [false, 'cross'] }[k];
-    if (!ok || !ok.includes(v)) return;
-    lab[k] = v; saveLab();
-    if (!node || engineNow !== 'ps2') return;
-    if (k === 'xfeed') {
-      node.port.postMessage({ op: 'dropq', core: AMB, addrs: toSpu2(AMB, [[A.EVOLL, 0], [A.EVOLR, 0]]).map(([a]) => a) });
-      const cur = washNow(AMB), w = ambWash(); washGlide[AMB] = [];
-      glideWash(AMB, cur, 0, 120, 0);
-      regs(AMB, sendList(AMB), { delay: 130 });
-      glideWash(AMB, 0, w, 400, 140);
-      wash[AMB] = w;
-    }
-    else if (k === 'room') applyMix('ambienceRoom');
-    else if (k === 'depth') applyMix('ambienceWash');
+    if (list.length) regs(AMB, list, { gen: gens });
   }
   function bedTick(dt) {
     // In a slow stretch (no allowed query for 20 s) energy drains far slower (120 s), so sparse traffic
@@ -1145,7 +1058,7 @@
     const list = [], t = performance.now() / 1000;
     const gk = 1 - Math.exp(-dt / 300);
     bedGlide.tilt = bedGlide.tilt === null ? mix.tilt : bedGlide.tilt + (mix.tilt - bedGlide.tilt) * gk;
-    bedGlide.amb = bedGlide.amb === null ? ambLevel() : bedGlide.amb + (ambLevel() - bedGlide.amb) * gk;
+    bedGlide.amb = bedGlide.amb === null ? mix.ambience : bedGlide.amb + (mix.ambience - bedGlide.amb) * gk;
     // The scape's chord width and drift glide too (snapped on a switch, they jumped every voice's pan: a click).
     bedGlide.w = bedGlide.w == null ? (scape().bedWidth || 1) : bedGlide.w + ((scape().bedWidth || 1) - bedGlide.w) * gk;
     bedGlide.d = bedGlide.d == null ? (scape().bedDrift || 0) : bedGlide.d + ((scape().bedDrift || 0) - bedGlide.d) * gk;
@@ -1210,7 +1123,7 @@
       env[n] = 0x7FFF; busyUntil[n] = Infinity; offAt[n] = Infinity;
     });
     eon[AMB] |= (1 << BED_VOICES) - 1;
-    for (let n = 0; n < BED_VOICES; n++) { voicePan[n] = PANS[n] * (scape().bedWidth || 1); voiceRole[n] = 1; }
+    for (let n = 0; n < BED_VOICES; n++) voiceRole[n] = 1;
     regs(AMB, list.concat([...sendList(AMB), [A.KON0, (1 << BED_VOICES) - 1]]));
     bedStartedAt = chordSince = performance.now(); chord = 'home'; chordHold = 300000;
     if (energy.size) { bedQuickUntil = performance.now() + 4000; sinceChord = 1000; } // a restart: re-place the chord on the first tick
@@ -1389,25 +1302,6 @@
     bar.append(hwBadge);
     infoBox = mk('div', { color: '#9fb0c8', fontSize: '14px', lineHeight: '1.4' }); view = null;
     panel.append(bar);
-    // Deep space's A/B lab: live switches, each one's first choice being Deep space exactly as it was.
-    if (SCAPES[mix.scape].hw === 'ps2') {
-      const strip = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px', padding: '3px 0', borderBottom: `1px solid ${RULE}` });
-      strip.append(mk('span', { font: "600 11px 'IBM Plex Mono', ui-monospace, monospace", letterSpacing: '0.14em', color: 'rgba(240,180,76,0.95)' }, 'A/B'));
-      const seg = (label, opts, cur, pick, tip) => {
-        const g = mk('span', { display: 'inline-flex', alignItems: 'center', gap: '6px', color: KEY, fontSize: '11px' }); g.title = tip;
-        const box = mk('span', { display: 'inline-flex', border: '1px solid rgba(240,180,76,0.35)', borderRadius: '4px', overflow: 'hidden' });
-        const btns = opts.map(([v, txt]) => { const b = mk('button', { font: "11px 'IBM Plex Mono', ui-monospace, monospace", border: 'none', padding: '1px 6px', cursor: 'pointer' }, txt); box.append(b); return [v, b]; });
-        const paint = v => btns.forEach(([bv, b]) => { const sel = bv === v; b.style.background = sel ? 'rgba(240,180,76,0.24)' : 'rgba(8,11,16,0.92)'; b.style.color = sel ? 'rgba(255,214,140,1)' : TXT; });
-        btns.forEach(([v, b]) => b.addEventListener('click', () => { pick(v); paint(v); }));
-        paint(cur); g.append(document.createTextNode(label), box); strip.append(g);
-      };
-      // One click between Michael's two candidates (2026-12-01): A = sends Normal, depth Normal; B = sends Cross,
-      // depth Heavy. Both level-matched by ear.
-      const now = LAB_AB.findIndex(p => Object.entries(p.set).every(([k, v]) => (lab[k] || false) === (v || false)));
-      seg('', LAB_AB.map((p, i) => [i, p.label]), now, i => labPreset(LAB_AB[i]),
-        'A: sends Normal, depth Normal. B: sends Cross (a side voice\'s echo blooms on the far side) and depth Heavy (x1.6 reverb). Level-matched by ear. The reverb dips for half a second as it switches.');
-      panel.append(strip);
-    }
     panel.append(infoBox);
     updateInfo();
   }
@@ -1856,8 +1750,8 @@
       if (lad.state !== 'live') { lightLadder(lad, 0); const t = lad.state === 'asleep' ? 'sleep' : lad.state; if (lad.label.textContent !== t) lad.label.textContent = t; }
       if (n64) set('ram' + c, `${Math.round(Math.max(0, ramUsed[c] - 0x1010) / 1024)} KB`);
       set('room' + c, n64 ? (() => { const g = window.PhN64.GAMES[n64Game()]; const i = n64Room(c === AMB ? 'amb' : 'act'); return ((g.settings[i] || [])[6] || `setting ${i}`).split(',')[0]; })() // (the game's own name for the setting, to its first comma)
-                          : c === AMB && labOn('room') ? (LAB_ROOMS.find(x => x[0] === lab.room) || [, lab.room])[1] : window.PH_SPU_TABLES.REVERB_PRESETS[c === AMB ? mix.ambienceRoom : mix.actionRoom].name);
-      if (!n64) set('wet' + c, String(+(c === AMB ? ambWash() : mix.actionWash).toFixed(3)));
+                          : window.PH_SPU_TABLES.REVERB_PRESETS[c === AMB ? mix.ambienceRoom : mix.actionRoom].name);
+      if (!n64) set('wet' + c, String(c === AMB ? mix.ambienceWash : mix.actionWash));
     }
     if (view.map) fillMaps();
     if (hwBadge) hwBadge.title = n64 ? `The N64's RSP running ${window.PhN64.GAMES[n64Game()].name}'s sound driver: its output rate and reverb settings` : engineNow === 'ps2'
@@ -1903,10 +1797,9 @@
     if (view.prog) view.prog.style.width = (bedRunning ? 100 * clamp01(held / chordHold) : 0).toFixed(1) + '%';
     // The configured trim (what the master gain is set to), not its value mid-glide during a switch.
     { const tr = 20 * Math.log10(mix.master) + (ps2 && !n64 ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb();
-      // The A/B lab's level match: the ambience trimmed by this combination's measured amount.
-      const lt = labTrimDb(), est = engineNow === 'ps2' && !labExact(), db = x => `${x >= 0 ? '+' : '\u2212'}${Math.abs(x).toFixed(1)} dB`;
-      // One item per line (the card holds three): the rate, the output trim, the A/B ambience trim (~ while estimated).
-      set('out', [`${dev / 1000} kHz float`, Math.abs(tr) > 0.05 ? `trim ${db(tr)}` : '', Math.abs(lt) > 0.05 || est ? `amb ${est ? '~' : ''}${db(lt)}` : ''].filter(Boolean).join('\n')); }
+      const db = x => `${x >= 0 ? '+' : '\u2212'}${Math.abs(x).toFixed(1)} dB`;
+      // One item per line (the card holds three): the rate and the output trim.
+      set('out', [`${dev / 1000} kHz float`, Math.abs(tr) > 0.05 ? `trim ${db(tr)}` : ''].filter(Boolean).join('\n')); }
   }
 
   let liveLast = 0;
@@ -2173,7 +2066,5 @@
   window.PhSound = { ship, shot, boom, missile, drone, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
     setScape,
-    // The Deep space A/B lab from the console: PhSound.lab() shows it, PhSound.lab('A') or PhSound.lab('B') picks one, PhSound.lab('depth', 'heavy') sets one switch.
-    lab: (k, v) => k === undefined ? { ...lab } : k === 'A' || k === 'B' ? labPreset(LAB_AB[k === 'A' ? 0 : 1]) : labSet(k, v),
     tryChord: name => (name in CHORDS ? auditionChord(name) : Object.keys(CHORDS)) };
 })();
