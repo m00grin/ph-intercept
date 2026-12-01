@@ -227,7 +227,7 @@
   let CYCLE = 224;
   function instruments(enc) {
     const n64 = engineNow === 'n64';
-    CYCLE = n64 ? 112 : 224;
+    CYCLE = n64 ? 128 : 224;
     // The two raw chip waves: on the PlayStation, hand-built ADPCM blocks; on the N64 the same 4-bit levels
     // as a looped 16-bit wave in its own format (four cycles, a whole number of frames).
     const raw = p => !n64 ? rawPattern(p)
@@ -259,6 +259,14 @@
       // sample's own pitch, so high notes switch to these, as PlayStation games split instruments
       // across several samples. Same harmonics, so the timbre doesn't change.
       ...octaveUps(),
+      // Deep space's PS2-memory instruments: two-second loops in which every partial has two quieter twins
+      // one cycle per loop above and below it, so the tone slowly breathes like an ensemble (the motion is
+      // in the sample; the pitch never moves). About 55 KB each in sound RAM.
+      ...(n64 ? {} : Object.fromEntries(['pad', 'warm'].map(name => {
+        const L = 28 * Math.round(2 * RATE / 28), N = Math.round(214 * L / RATE);
+        const h = SOFT_RECIPES[name].flatMap(([k, g]) => [[k * N - 1, g * 0.45], [k * N, g], [k * N + 1, g * 0.45]]);
+        return ['deep_' + name, { data: enc(additive(L, h), { loop: true }), hz: RATE * N / L }];
+      }))),
       ...Object.fromEntries(Object.keys(SHIP_REGISTRY).map(s => [`ping_${s}`, { data: enc(ping(shipRecipe(s))), hz: 440 }])),
       bolt: { data: enc(bolt()), hz: 440 },
       dart: { data: enc(dart()), hz: 440 },
@@ -277,7 +285,8 @@
     return h >>> 0;
   }
   const PENTA = [0, 3, 5, 7, 10];
-  let clamped = 0, noteCount = 0; // notes asked to go past the pitch register's ceiling (would play flat); checked to be 0
+  let clamped = 0, noteCount = 0;
+  const ramUsed = [0, 0]; // sample RAM in use per chip (live info) // notes asked to go past the pitch register's ceiling (would play flat); checked to be 0
   const MULTI = new Set(['co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk', 'com.au', 'net.au', 'org.au', 'co.jp', 'ne.jp', 'or.jp',
     'co.nz', 'com.br', 'com.cn', 'co.in', 'co.za', 'com.mx', 'com.tr', 'co.kr', 'com.sg', 'com.hk', 'com.ar', 'co.il']);
   const TIMBRES = ['sine', 'tri', 'square', 'saw', 'pluck', 'bell', 'specsq', 'speccustom'];
@@ -341,41 +350,44 @@
   // swell and fade (PlayStation ADSR rates: higher is slower), and the high-note tilt. The sliders
   // still adjust whichever is picked; Reset returns to its settings.
   const SCAPES = {
-    // The original: a hall around everything, every allowed query a soft note over the chord.
-    nebula: { name: 'Nebula', soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 16,
+    // Each scape is a way of voicing the data AND the hardware that plays it.
+    // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
+    nebula: { name: 'Nebula', hw: 'ps1', soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 16,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
-    // Vast and slow: Space Echo on both chips, half as many friendly notes swelling in over a second,
-    // and enemies an octave down and far away.
-    deep: { name: 'Deep space', soft: ['warm', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 16, release: 20,
-            arp: 1, noteEvery: 2, blockedShift: -12,
+    // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
+    // long two-second ensemble instruments that only its larger sound memory makes room for, under Space
+    // Echo on both cores; half as many friendly notes swelling in slowly, enemies an octave down. Its away
+    // chords lean a little darker (D9sus4 gives way to Em7b6(11)).
+    deep: { name: 'Deep space', hw: 'ps2', soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: 0, bedShift: 0, attack: 16, release: 20,
+            arp: 1, noteEvery: 2, blockedShift: -12, chordSwap: { D: 'E' }, fallback: 'E',
             mix: { ambienceRoom: 'space_echo', ambienceWash: 0.5, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
-    // Close and sparkling: smaller rooms, and every allowed query a quick rising three-note figure, glass
-    // and pad in the normal register (an octave up with a bright tilt was abrasive).
-    crystal: { name: 'Crystal', soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
-               arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7,
+    // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
+    // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
+    // brighter (Em7b6(11) gives way to D9sus4).
+    crystal: { name: 'Crystal', hw: 'n64', game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+               arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F',
                mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.12, tilt: -0.5 } },
   };
   const MIX_BASE = { master: 1, ambience: 1, blocked: 1, shots: 1, explosions: 1, grit: 1, width: 1, rate: 'auto', v: 2,
-                 scape: 'nebula', enemies: true, friendlies: true, chain: true, crystalProc: 'sm64', n64Rooms: {} };
+                 scape: 'nebula', enemies: true, friendlies: true };
   const defaultsFor = sc => ({ ...MIX_BASE, ...(SCAPES[sc] || SCAPES.nebula).mix, scape: SCAPES[sc] ? sc : 'nebula' });
   let DEFAULTS = defaultsFor('nebula');
-  const RATES = [22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000];
   // Saved settings sit on top of their scape's defaults (a saved scape brings its own rooms and washes).
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('ph_sound_mix') || '{}') || {}; } catch {}
   DEFAULTS = defaultsFor(saved.scape);
-  let mix = { ...DEFAULTS, ...saved, scape: DEFAULTS.scape };
+  // Only the choices persist (scape, what plays); levels and rooms come from the scape.
+  let mix = { ...DEFAULTS, scape: DEFAULTS.scape, enemies: saved.enemies !== false, friendlies: saved.friendlies !== false };
   const scape = () => SCAPES[mix.scape] || SCAPES.nebula;
-  // Crystal can run through a Nintendo 64 game's sound driver instead of the PlayStation chip (Mix >
-  // Processing). N64: VADPCM instruments made at 22.05 kHz, the RSP resampler and envelope mixer, and the
-  // game's own reverb at its own output rate (n64-core.js, from the games' decompiled source).
+  // A scape on the N64 runs through a game's sound driver: VADPCM instruments, the RSP resampler and
+  // envelope mixer, and the game's own reverb at its own output rate (n64-core.js, decompiled source).
   const N64_NAMES = { sm64: 'Super Mario 64', mk64: 'Mario Kart 64', oot: 'Ocarina of Time', mm: "Majora's Mask", sf64: 'Star Fox 64' };
   const N64_DEFAULT_ROOM = { sm64: 0, mk64: 0, oot: 0, mm: 11, sf64: 1 };
-  const engineFor = (sc, proc) => sc === 'crystal' && N64_NAMES[proc] ? 'n64' : 'ps1';
-  const ENGINE = () => engineFor(mix.scape, mix.crystalProc);
+  const ENGINE = () => scape().hw === 'n64' ? 'n64' : 'ps1';
   let engineNow = 'ps1';
-  const n64Room = core => { const r = ((mix.n64Rooms || {})[mix.crystalProc] || {})[core]; return r === undefined ? N64_DEFAULT_ROOM[mix.crystalProc] : r; };
+  const n64Game = () => scape().game || 'sf64';
+  const n64Room = core => (scape().n64Rooms || {})[core] ?? N64_DEFAULT_ROOM[n64Game()];
   // Settings saved before the tilt was re-measured (v2) take the new default tilt.
   if ((mix.v || 1) < 2) { mix.tilt = DEFAULTS.tilt; mix.v = 2; }
   const saveMix = () => { try { localStorage.setItem('ph_sound_mix', JSON.stringify(mix)); } catch {} };
@@ -396,13 +408,14 @@
     // resampled), with the PS2's core chaining: the ambience chip's whole output also feeds the action
     // chip's reverb, a second room behind the first. Trimmed by its measured extra loudness per scape, so
     // switching it compares character, not level.
-    const CHAIN_TRIM_DB = { nebula: -1.0, deep: -1.7, crystal: -0.3 };
+    const CHAIN_TRIM_DB = { deep: -1.7 };
     // Every change glides (no steps, so no pops): the master level over about 50 ms, the chain amount in
     // the audio thread, and the reverb as below.
-    if (!what || what === 'master' || what === 'chain') master.gain.setTargetAtTime(mix.master * (mix.chain && engineNow !== 'n64' ? Math.pow(10, (CHAIN_TRIM_DB[mix.scape] || 0) / 20) : 1), ctx.currentTime, 0.05);
+    const chained = scape().hw === 'ps2' && engineNow !== 'n64';
+    if (!what || what === 'master' || what === 'chain') master.gain.setTargetAtTime(mix.master * (chained ? Math.pow(10, (CHAIN_TRIM_DB[mix.scape] || 0) / 20) : 1), ctx.currentTime, 0.05);
     // (Chaining is a PS2 feature; the N64 path has its own reverb per game.)
-    if (!what || what === 'chain') node.port.postMessage({ op: 'chain', amount: mix.chain && engineNow !== 'n64' ? 1 : 0 });
-    const roomKey = (k, core) => engineNow === 'n64' ? `${mix.crystalProc}|${n64Room(core)}` : k;
+    if (!what || what === 'chain') node.port.postMessage({ op: 'chain', amount: chained ? 1 : 0 });
+    const roomKey = (k, core) => engineNow === 'n64' ? `${n64Game()}|${n64Room(core)}` : k;
     if (!what || what === 'ambienceRoom' || what === 'ambienceWash') setRoom(AMB, roomKey(mix.ambienceRoom, 'amb'), mix.ambienceWash);
     if (!what || what === 'actionRoom' || what === 'actionWash') setRoom(ACT, roomKey(mix.actionRoom, 'act'), mix.actionWash);
   }
@@ -690,7 +703,8 @@
     if (held < chordHold) return;
     let target = null;
     if (chord !== 'home') target = 'home';
-    else target = ranked.map(([d]) => deviceChord(d)).find(c => c !== 'home') || (held > 720000 ? 'F' : null);
+    // The scape tints the away chords a little (Deep space darker, Crystal brighter): one swap each.
+    else { const sw = c => (scape().chordSwap || {})[c] || c; target = ranked.map(([d]) => sw(deviceChord(d))).find(c => c !== 'home') || (held > 720000 ? (scape().fallback || 'F') : null); }
     if (!target || target === chord) return;
     if (nowMs - lastQueryAt < 1500 && held < chordHold + 60000) return; // wait for a lull
     chord = target; chordSince = nowMs;
@@ -1008,25 +1022,21 @@
   btn.textContent = '♪ Sound: off';
   css(btn, { ...chrome, position: 'fixed', left: '12px', bottom: 'calc(var(--hud-h, 0px) + 10px)', zIndex: 9999, padding: '6px 12px', cursor: 'pointer' });
   const gear = document.createElement('button');
-  gear.textContent = 'Mix';
+  gear.textContent = 'Sound lab';
   css(gear, { ...chrome, position: 'fixed', left: '140px', bottom: 'calc(var(--hud-h, 0px) + 10px)', zIndex: 9999, padding: '6px 10px', cursor: 'pointer' });
   const panel = document.createElement('div');
   css(panel, { ...chrome, position: 'fixed', left: '12px', bottom: 'calc(var(--hud-h, 0px) + 50px)', zIndex: 9999, padding: '10px 12px', width: '300px', display: 'none' });
   for (const el of [btn, gear, panel]) for (const ev of ['click', 'mousedown', 'pointerdown', 'touchstart', 'mousemove']) el.addEventListener(ev, e => e.stopPropagation());
 
-  const SLIDERS = [
-    ['master', 'Master', 0, 1.5, 0.01], ['ambience', 'Ambience (allowed)', 0, 2, 0.01], ['ambienceWash', 'Ambience wash', 0, 1, 0.01],
-    ['blocked', 'Blocked', 0, 2, 0.01], ['shots', 'Shots', 0, 2, 0.01], ['explosions', 'Explosions', 0, 2, 0.01],
-    ['actionWash', 'Action wash', 0, 1, 0.01], ['grit', 'Grit (machine-made names)', 0, 2, 0.01], ['tilt', 'High-note tilt (dB/oct)', -6, 3, 0.5],
-    ['width', 'Stereo width', 0, 1, 0.01],
-  ];
+  // The Sound lab: what plays, the scape, extra traffic, and a live look at the whole signal path.
+  // Levels and rooms belong to the scape; there are no level sliders.
+  let infoBox = null;
   function buildPanel() {
     panel.innerHTML = '';
-    const row = (label, input, val) => {
+    const row = (label, input) => {
       const r = document.createElement('label');
-      css(r, { display: 'grid', gridTemplateColumns: '1fr 110px 44px', gap: '6px', alignItems: 'center', margin: '3px 0' });
+      css(r, { display: 'grid', gridTemplateColumns: '1fr 150px', gap: '6px', alignItems: 'center', margin: '3px 0' });
       const t = document.createElement('span'); t.textContent = label; r.append(t, input);
-      if (val) r.append(val);
       panel.append(r);
     };
     // What plays: everything, the enemies (blocked ships, shots, explosions, drones), the friendlies
@@ -1038,101 +1048,55 @@
     tog('Sound', () => on, v => { if (v !== on) btn.click(); });
     tog('Enemies', () => mix.enemies, v => { mix.enemies = v; saveMix(); });
     tog('Friendlies', () => mix.friendlies, v => { mix.friendlies = v; saveMix(); });
-    const ssel = document.createElement('select');
-    css(ssel, { ...chrome, padding: '2px' });
-    for (const [k, sc] of Object.entries(SCAPES)) ssel.add(new Option(sc.name, k, false, k === mix.scape));
-    ssel.addEventListener('change', () => { setScape(ssel.value); buildPanel(); });
-    row('Scape', ssel);
-    if (mix.scape === 'crystal') {
-      // Crystal's processing: the PlayStation chip, or an N64 game's sound driver (its reverb, output rate).
-      const psel = document.createElement('select');
-      css(psel, { ...chrome, padding: '2px' });
-      psel.add(new Option('PlayStation', 'ps', false, !N64_NAMES[mix.crystalProc]));
-      for (const [k, name] of Object.entries(N64_NAMES)) psel.add(new Option(`N64 \u00b7 ${name}`, k, false, mix.crystalProc === k));
-      psel.addEventListener('change', () => {
-        const before = engineNow === 'n64' && window.PhN64 ? window.PhN64.GAMES[mix.crystalProc].rate : 0;
-        mix.crystalProc = psel.value; saveMix();
-        const after = N64_NAMES[psel.value] && window.PhN64 ? window.PhN64.GAMES[psel.value].rate : 0;
-        if (ctx && (ENGINE() !== engineNow || (engineNow === 'n64' && after !== before))) restartSmooth().then(buildPanel);
-        else { applyMix(); buildPanel(); }
-      });
-      row('Processing', psel);
-    }
-    tog('PS2 core chain', () => mix.chain, v => { mix.chain = v; saveMix(); applyMix('chain'); });
+    const sel = (opts, cur, onChange) => {
+      const x = document.createElement('select'); css(x, { ...chrome, padding: '2px' });
+      for (const [v, label] of opts) x.add(new Option(label, v, false, v === cur));
+      x.addEventListener('change', () => onChange(x.value)); return x;
+    };
+    const HW = { ps1: 'PS1', ps2: 'PS2', n64: 'N64' };
+    row('Scape', sel(Object.entries(SCAPES).map(([k, sc]) => [k, `${sc.name} (${HW[sc.hw]})`]), mix.scape, v => { setScape(v); buildPanel(); }));
     // Dev: extra layers of this network's own traffic on top of the real thing (see game.js).
-    const tsel = document.createElement('select');
-    css(tsel, { ...chrome, padding: '2px' });
-    ['Real only', 'Busier (about 2x)', 'Way busier (about 5x)'].forEach((label, i) => tsel.add(new Option(label, String(i), false, (window.PhTraffic ? window.PhTraffic.level : 0) === i)));
-    tsel.addEventListener('change', () => { if (window.PhTraffic) window.PhTraffic.level = +tsel.value; });
-    row('Traffic', tsel);
-    for (const [key, label, min, max, step] of SLIDERS) {
-      const inp = document.createElement('input');
-      Object.assign(inp, { type: 'range', min, max, step, value: mix[key] });
-      const val = document.createElement('span'); val.textContent = (+mix[key]).toFixed(2); css(val, { textAlign: 'right', color: '#59df8b' });
-      // A detent at the default (within 3% of the slider's travel), and a double-click resets the slider,
-      // so the default (1.00 for the levels) is always easy to land on exactly.
-      const set = v => { mix[key] = v; inp.value = v; val.textContent = (+v).toFixed(2); saveMix(); applyMix(key); };
-      inp.addEventListener('input', () => { const v = +inp.value; set(Math.abs(v - DEFAULTS[key]) <= (max - min) * 0.03 ? DEFAULTS[key] : v); });
-      inp.addEventListener('dblclick', () => set(DEFAULTS[key]));
-      inp.title = 'Double-click to reset';
-      row(label, inp, val);
-    }
-    for (const [key, label, core] of [['ambienceRoom', 'Ambience room', 'amb'], ['actionRoom', 'Action room', 'act']]) {
-      const sel = document.createElement('select');
-      css(sel, { ...chrome, padding: '2px' });
-      if (engineNow === 'n64' && window.PhN64) {
-        // The game's own reverb settings, described by what they are (Star Fox 64's by stage).
-        const g = window.PhN64.GAMES[mix.crystalProc], cur = n64Room(core);
-        sel.add(new Option('Off', 'off', false, cur === 'off'));
-        g.settings.forEach(([delay, decay, rtl, ltr, lpL, lpR, name], i) => {
-          const desc = `${Math.round(delay / g.rate * 1000)} ms, decay ${Math.round(decay / 327.68)}%${rtl || ltr ? ', cross-fed' : ''}${lpL || lpR ? ', low-passed' : ''}`;
-          sel.add(new Option(name ? `${name} (${desc})` : desc, String(i), false, String(cur) === String(i)));
-        });
-        sel.addEventListener('change', () => {
-          mix.n64Rooms = mix.n64Rooms || {}; (mix.n64Rooms[mix.crystalProc] ||= {})[core] = sel.value === 'off' ? 'off' : +sel.value;
-          saveMix(); applyMix(key);
-        });
-      } else {
-        for (const k of ROOMS) sel.add(new Option(window.PH_SPU_TABLES ? window.PH_SPU_TABLES.REVERB_PRESETS[k].name : k, k, false, mix[key] === k));
-        sel.addEventListener('change', () => { mix[key] = sel.value; saveMix(); applyMix(key); });
-      }
-      row(label, sel);
-    }
-    const rsel = document.createElement('select');
-    css(rsel, { ...chrome, padding: '2px' });
-    rsel.add(new Option(`Auto (your device${audioPath.device ? ', ' + audioPath.device / 1000 + ' kHz' : ''})`, 'auto', false, mix.rate === 'auto'));
-    for (const r of RATES) rsel.add(new Option(`${r / 1000} kHz`, String(r), false, String(mix.rate) === String(r)));
-    rsel.addEventListener('change', () => { mix.rate = rsel.value; saveMix(); restart(); });
-    row('Sample rate', rsel);
-    const info = document.createElement('div');
-    css(info, { color: '#7f8ca8', fontSize: '12px', margin: '8px 0 6px', lineHeight: '1.4' });
-    const c = audioPath.context, chip = audioPath.chip, era = engineNow === 'n64' ? 'N64 audio interface' : chip === 48000 ? 'PS2 clock' : 'PS1 clock';
-    const how = !c ? '' : c === chip ? 'native, nothing converted'
-      : c % chip === 0 ? `an exact ${c / chip}x step up to ${c / 1000} kHz`
-      : `one windowed-sinc conversion to ${c / 1000} kHz (measured over 110 dB clean)`;
-    const sim = c && audioPath.device && c !== audioPath.device
-      ? ` Simulating ${/^(8|11|18)/.test(String(c / 1000)) ? 'an' : 'a'} ${c / 1000} kHz setup: your browser converts the result to your real ${audioPath.device / 1000} kHz at the very end.` : '';
-    info.textContent = !c ? 'Turn sound on to see the audio path.'
-      : engineNow === 'n64'
-        ? `Running at ${c / 1000} kHz. Nintendo 64 (${N64_NAMES[mix.crystalProc]}'s sound driver): VADPCM instruments made at 22.05 kHz, mixed at the audio interface's ${(chip / 1000).toFixed(3)} kHz (the NTSC video clock / ${Math.round(48681812 / chip)}) with the game's own reverb; one windowed-sinc conversion to ${c / 1000} kHz.${sim} Output latency about ${audioPath.latencyMs} ms.`
-        : `Running at ${c / 1000} kHz. Chip on the ${era} (${chip / 1000} kHz): ${how}.${sim} Output latency about ${audioPath.latencyMs} ms.`;
-    panel.append(info);
-    const b = (label, fn) => { const x = document.createElement('button'); x.textContent = label; css(x, { ...chrome, padding: '3px 8px', marginRight: '6px', cursor: 'pointer' }); x.addEventListener('click', fn); panel.append(x); return x; };
-    b('Reset', () => { mix = { ...DEFAULTS, chain: mix.chain, enemies: mix.enemies, friendlies: mix.friendlies }; saveMix(); applyMix(); buildPanel(); });
-    const copy = b('Copy settings', async () => {
-      try { await navigator.clipboard.writeText(JSON.stringify(mix)); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; }
-      setTimeout(() => { copy.textContent = 'Copy settings'; }, 1500);
-    });
-    // Audition: switch to any chord now, with the same crossfade a real change gets. It holds like a
-    // real chord, then the devices take over again.
+    row('Traffic', sel([['0', 'Real only'], ['1', 'Busier (about 2x)'], ['2', 'Way busier (about 5x)']], String(window.PhTraffic ? window.PhTraffic.level : 0),
+      v => { if (window.PhTraffic) window.PhTraffic.level = +v; }));
+    infoBox = document.createElement('div');
+    css(infoBox, { color: '#9fb0c8', fontSize: '12px', margin: '8px 0 6px', lineHeight: '1.45', whiteSpace: 'pre-wrap' });
+    panel.append(infoBox);
+    updateInfo();
+    // Audition: switch to any chord now, with the same crossfade a real change gets.
     const hdr = document.createElement('div'); hdr.textContent = 'Audition a chord (now: ' + CHORD_NAMES[chord] + ')';
-    css(hdr, { margin: '10px 0 4px', opacity: '0.8' }); panel.append(hdr);
+    css(hdr, { margin: '6px 0 4px', opacity: '0.8' }); panel.append(hdr);
     for (const name of Object.keys(CHORDS)) {
-      const x = b(CHORD_NAMES[name], () => { auditionChord(name); buildPanel(); });
-      css(x, { marginBottom: '4px' });
-      if (name === chord) css(x, { outline: '1px solid currentColor' });
+      const x = document.createElement('button'); x.textContent = CHORD_NAMES[name];
+      css(x, { ...chrome, padding: '3px 8px', marginRight: '6px', marginBottom: '4px', cursor: 'pointer', outline: name === chord ? '1px solid currentColor' : 'none' });
+      x.addEventListener('click', () => { auditionChord(name); buildPanel(); }); panel.append(x);
     }
   }
+  // The live signal path, refreshed every second while the lab is open.
+  function updateInfo() {
+    if (!infoBox) return;
+    if (!ctx) { infoBox.textContent = 'Turn sound on to see the signal path.'; return; }
+    const sc = scape(), L = res.last || {}, dev = ctx.sampleRate, chip = audioPath.chip;
+    const conv = Math.abs(dev - chip) < 1 ? 'none: the chip runs at the device rate (no resampling)'
+      : dev % chip === 0 ? `an exact ${dev / chip}x step to ${dev / 1000} kHz`
+      : `one 32-tap windowed-sinc conversion to ${dev / 1000} kHz`;
+    const rooms = engineNow === 'n64'
+      ? (() => { const g = window.PhN64.GAMES[n64Game()]; const nm = i => (g.settings[i] || [])[6] || `setting ${i}`; return `${nm(n64Room('amb'))} (ambience), ${nm(n64Room('act'))} (action)`; })()
+      : `${window.PH_SPU_TABLES.REVERB_PRESETS[mix.ambienceRoom].name} at ${mix.ambienceWash} (ambience), ${window.PH_SPU_TABLES.REVERB_PRESETS[mix.actionRoom].name} at ${mix.actionWash} (action)`;
+    const hw = engineNow === 'n64' ? `Nintendo 64 RSP, ${window.PhN64.GAMES[n64Game()].name}'s sound driver`
+      : sc.hw === 'ps2' ? 'PlayStation 2 SPU2: two cores, core 0 chained into core 1\'s reverb' : 'PlayStation SPU: two chips, each with its own reverb';
+    const lines = [
+      `Hardware   ${hw}`,
+      `Clock      chip ${(chip / 1000).toFixed(chip % 1000 ? 3 : 1)} kHz, device ${dev / 1000} kHz; conversion ${conv}`,
+      `Samples    ${engineNow === 'n64' ? '4-bit VADPCM (16 samples per 9-byte frame), made at 25.6 kHz; RSP 4-tap resampler' : '4-bit ADPCM (28 samples per 16-byte block); 4-point Gaussian interpolation'}${sc.hw === 'ps2' ? '; 2 s ensemble loops' : ''}`,
+      `Sound RAM  ambience ${Math.round(ramUsed[0] / 1024)} KB, action ${Math.round(ramUsed[1] / 1024)} KB${engineNow === 'n64' ? '' : ' (of 455 KB each)'}`,
+      `Mixing     ${engineNow === 'n64' ? '64-bit float after 16-bit decode' : 'precise: 64-bit float, no 16-bit rounding (the real chip would hiss at about -87 dB)'}; out to the browser as 32-bit float`,
+      `Reverb     ${rooms}${sc.hw === 'ps2' ? '; chain on (trim -1.7 dB)' : ''}`,
+      `Voices     ambience ${L.v0 ?? '-'} / 24, action ${L.v1 ?? '-'} / 24${L.asleep && L.asleep[1] ? ' (action asleep)' : ''}`,
+      `Output     ${L.rms ?? '-'} dB rms, ${L.pk ?? '-'} dB peak; sound CPU ${L.snd ?? '-'} of one core; latency ${audioPath.latencyMs} ms${ctx.playoutStats ? `; dropouts ${ctx.playoutStats.fallbackFramesEvents}` : ''}`,
+    ];
+    infoBox.textContent = lines.join('\n');
+  }
+  setInterval(() => { if (panel.style.display !== 'none') updateInfo(); }, 1000);
   gear.addEventListener('click', () => { const open = panel.style.display === 'none'; if (open) buildPanel(); panel.style.display = open ? 'block' : 'none'; });
   // A faint readout of the current chord (and how long it has held), bottom right just above the HUD.
   // It stays visible when the HUD auto-hides, dropping to the bottom edge instead.
@@ -1164,9 +1128,10 @@
     const rms = res.n2 ? db(Math.sqrt(res.ms2 / res.n2)) : -120, pk = db(res.peak);
     const drops = ctx && ctx.playoutStats ? ` \u00b7 dropouts ${ctx.playoutStats.fallbackFramesEvents}` : '';
     const lead = Math.round(ahead());
+    res.last = { snd, v0: res.asleep[0] ? 'asleep' : v0, v1: res.asleep[1] ? 0 : v1, asleep: res.asleep, rms, pk };
     res.text = innerWidth < 760
       ? `${fps}fps g${ms('game')} bg${ms('background')} snd${snd} v${vs} ${res.qa.length}+${res.qb.length}/m ${rms}dB  `
-      : `${scape().name}${engineNow === 'n64' ? ` \u00b7 N64 ${N64_NAMES[mix.crystalProc]}` : mix.chain ? ' \u00b7 chained' : ''} \u00b7 ${ctx ? ctx.sampleRate / 1000 : '-'} kHz \u00b7 ${res.qa.length} allowed + ${res.qb.length} blocked /min${window.PhTraffic && window.PhTraffic.level ? (window.PhTraffic.level === 1 ? ' (busier)' : ' (way busier)') : ''} \u00b7 chord ${owners} owners \u00b7 out ${rms} dB (peak ${pk})${lead ? ` \u00b7 lead ${lead} ms` : ''}${drops}\n` +
+      : `${scape().name} \u00b7 ${engineNow === 'n64' ? `N64 ${N64_NAMES[n64Game()]}` : scape().hw === 'ps2' ? 'PS2 chained' : 'PS1'} \u00b7 ${ctx ? ctx.sampleRate / 1000 : '-'} kHz \u00b7 ${res.qa.length} allowed + ${res.qb.length} blocked /min${window.PhTraffic && window.PhTraffic.level ? (window.PhTraffic.level === 1 ? ' (busier)' : ' (way busier)') : ''} \u00b7 chord ${owners} owners \u00b7 out ${rms} dB (peak ${pk})${lead ? ` \u00b7 lead ${lead} ms` : ''}${drops}\n` +
         `${fps} fps \u00b7 game ${ms('game')} \u00b7 bg ${ms('background')} ms/frame \u00b7 sound ${snd} cpu, voices ${vs}${mem}   `;
     res.frames = 0; res.sndBusy = 0; res.sndDt = 0; for (const k in res.ms) res.ms[k] = 0; res.since = now; res.peak = 0; res.ms2 = 0; res.n2 = 0;
     return res.text;
@@ -1213,7 +1178,9 @@
     try { ctx = new AudioContext({ sampleRate: want, latencyHint: 'balanced' }); } catch { ctx = new AudioContext(); }
     audioPath.context = ctx.sampleRate;
     if (!audioPath.device) audioPath.device = ctx.sampleRate;
-    if (engineNow === 'n64') { audioPath.chip = window.PhN64.aiRate(window.PhN64.GAMES[mix.crystalProc].rate); RATE = 22050; }
+    // N64 instruments are made at 25.6 kHz (a touch brighter than the 22.05 kHz typical of cartridge banks,
+    // so enemy pops read N64 without being too on the nose), with 128-sample cycles (about 200 Hz).
+    if (engineNow === 'n64') { audioPath.chip = window.PhN64.aiRate(window.PhN64.GAMES[n64Game()].rate); RATE = 25600; }
     else RATE = audioPath.chip = ctx.sampleRate % 48000 === 0 ? 48000 : 44100;
     audioPath.latencyMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
     for (const f of ['spu-tables.js', 'spu-core.js', ...(engineNow === 'n64' ? ['n64-core.js'] : []), 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
@@ -1239,7 +1206,7 @@
     const set = instruments(engineNow === 'n64' ? (src, o) => window.PhN64.encodeVadpcm(src, { ...o, rate: RATE }) : window.PhSpu.encodeAdpcm);
     // Each core gets only the samples it plays. Sample RAM must stay below the largest reverb work
     // area (Space Echo, F6C0h bytes at the top of the 512 KB).
-    const AMB_ONLY = new Set(['pad', 'glass', 'warm', 'pad_hi', 'glass_hi', 'warm_hi', 'pad_hi2', 'glass_hi2', 'warm_hi2']), BOTH = new Set(['sine']);
+    const AMB_ONLY = new Set(['pad', 'glass', 'warm', 'pad_hi', 'glass_hi', 'warm_hi', 'pad_hi2', 'glass_hi2', 'warm_hi2', 'deep_pad', 'deep_warm']), BOTH = new Set(['sine']);
     for (let core = 0; core < CORES; core++) {
       regs(core, [[A.ATTR, ATTR_ON], [A.MVOLL, 0x3FFF], [A.MVOLR, 0x3FFF]]);
       let addr = 0x1010;
@@ -1250,7 +1217,11 @@
         bank[core][key] = { addr, hz: inst.hz };
         addr = (addr + inst.data.length + 15) & ~15;
       }
+      ramUsed[core] = addr;
     }
+    // Deep space's ensembles play their high notes on the regular octave-up samples (same timbre family).
+    for (const name of ['pad', 'warm']) for (const up of ['_hi', '_hi2'])
+      if (bank[AMB]['deep_' + name] && bank[AMB][name + up]) bank[AMB]['deep_' + name + up] = bank[AMB][name + up];
     // Phones interrupt audio (lock screen, a call, another app playing). When the page is back, pick
     // up where it left off; if the browser wants a tap first, the next tap anywhere resumes it.
     revive = () => { if (on && ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); };
