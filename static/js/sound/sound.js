@@ -698,15 +698,20 @@
   // busiest maps to home). If every active device maps home, after 12 minutes it goes to Fmaj13
   // anyway, so it never sits on one chord forever. Changes wait for a lull.
   const deviceChord = d => DEVICE_CHORDS[fnv1a(d + '#chord') % DEVICE_CHORDS.length];
+  // Where the chord goes next, and which device pulls it there (shared with the Sound lab readout).
+  // The scape tints the away chords a little (Deep space darker, Crystal brighter): one swap each.
+  function chordTarget(held) {
+    if (chord !== 'home') return { target: 'home', by: '' };
+    const sw = c => (scape().chordSwap || {})[c] || c;
+    for (const [d] of [...devices].filter(([, e]) => e > 1).sort((a, b) => b[1] - a[1])) { const c = sw(deviceChord(d)); if (c !== 'home') return { target: c, by: d }; }
+    return { target: held > 720000 ? (scape().fallback || 'F') : null, by: '' };
+  }
   function nextChord(nowMs) {
     const ranked = [...devices].filter(([, e]) => e > 1).sort((a, b) => b[1] - a[1]);
     lead = ranked.length ? ranked[0][0] : '';
     const held = nowMs - chordSince;
     if (held < chordHold) return;
-    let target = null;
-    if (chord !== 'home') target = 'home';
-    // The scape tints the away chords a little (Deep space darker, Crystal brighter): one swap each.
-    else { const sw = c => (scape().chordSwap || {})[c] || c; target = ranked.map(([d]) => sw(deviceChord(d))).find(c => c !== 'home') || (held > 720000 ? (scape().fallback || 'F') : null); }
+    const { target } = chordTarget(held);
     if (!target || target === chord) return;
     if (nowMs - lastQueryAt < 1500 && held < chordHold + 60000) return; // wait for a lull
     chord = target; chordSince = nowMs;
@@ -1027,7 +1032,11 @@
   gear.textContent = 'Sound lab';
   css(gear, { ...chrome, position: 'fixed', left: '140px', bottom: 'calc(var(--hud-h, 0px) + 10px)', zIndex: 9999, padding: '6px 10px', cursor: 'pointer' });
   const panel = document.createElement('div');
-  css(panel, { ...chrome, position: 'fixed', left: '12px', bottom: 'calc(var(--hud-h, 0px) + 50px)', zIndex: 9999, padding: '10px 12px', width: '300px', display: 'none' });
+  css(panel, { ...chrome, position: 'fixed', left: '12px', bottom: 'calc(var(--hud-h, 0px) + 50px)', zIndex: 9999, padding: '10px 12px', width: 'min(344px, calc(100vw - 24px))',
+               boxSizing: 'border-box', maxHeight: 'calc(100vh - var(--hud-h, 0px) - 70px)', overflowY: 'auto', display: 'none' });
+  // Dev traffic layers: the switch's value, its label, and the short tag the readouts use.
+  const TRAFFIC = [['0', 'Real only', ''], ['1', 'Busier (about 2x)', 'busier'], ['2', 'Way busier (about 5x)', 'way busier']];
+  const trafficTag = () => (TRAFFIC[window.PhTraffic ? window.PhTraffic.level : 0] || TRAFFIC[0])[2];
   for (const el of [btn, gear, panel]) for (const ev of ['click', 'mousedown', 'pointerdown', 'touchstart', 'mousemove']) el.addEventListener(ev, e => e.stopPropagation());
 
   // The Sound lab: what plays, the scape, extra traffic, and a live look at the whole signal path.
@@ -1058,10 +1067,10 @@
     const HW = { ps1: 'PS1', ps2: 'PS2', n64: 'N64' };
     row('Scape', sel(Object.entries(SCAPES).map(([k, sc]) => [k, `${sc.name} (${HW[sc.hw]})`]), mix.scape, v => { setScape(v); buildPanel(); }));
     // Dev: extra layers of this network's own traffic on top of the real thing (see game.js).
-    row('Traffic', sel([['0', 'Real only'], ['1', 'Busier (about 2x)'], ['2', 'Way busier (about 5x)']], String(window.PhTraffic ? window.PhTraffic.level : 0),
+    row('Traffic', sel(TRAFFIC.map(([v, label]) => [v, label]), String(window.PhTraffic ? window.PhTraffic.level : 0),
       v => { if (window.PhTraffic) window.PhTraffic.level = +v; }));
     infoBox = document.createElement('div');
-    css(infoBox, { color: '#9fb0c8', fontSize: '12px', margin: '8px 0 6px', lineHeight: '1.45', whiteSpace: 'pre-wrap' });
+    css(infoBox, { color: '#9fb0c8', fontSize: '12px', margin: '4px 0 6px', lineHeight: '1.4' });
     panel.append(infoBox);
     updateInfo();
     // Audition: switch to any chord now, with the same crossfade a real change gets.
@@ -1073,30 +1082,98 @@
       x.addEventListener('click', () => { auditionChord(name); buildPanel(); }); panel.append(x);
     }
   }
-  // The live signal path, refreshed every second while the lab is open.
+  // The live readout, refreshed every second while the lab is open: what the sound is doing now,
+  // the two chips side by side, and the signal path in order from sample to speaker. Built from DOM
+  // nodes, not HTML, since device names come from the network.
+  const mk = (tag, st, text) => { const e = document.createElement(tag); if (st) css(e, st); if (text != null) e.textContent = text; return e; };
+  const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  const devName = d => String(d || '').replace(/^owner:/, '');
+  function meter(frac, color) {
+    const bar = mk('span', { display: 'inline-block', width: '54px', height: '5px', borderRadius: '3px', background: 'rgba(215,225,248,0.12)',
+                             verticalAlign: 'middle', marginRight: '6px', overflow: 'hidden' });
+    bar.append(mk('span', { display: 'block', height: '100%', width: Math.round(100 * Math.max(0, Math.min(1, frac))) + '%', background: color || '#59df8b' }));
+    return bar;
+  }
   function updateInfo() {
     if (!infoBox) return;
-    if (!ctx) { infoBox.textContent = 'Turn sound on to see the signal path.'; return; }
-    const sc = scape(), L = res.last || {}, dev = ctx.sampleRate, chip = audioPath.chip;
-    const conv = Math.abs(dev - chip) < 1 ? 'none: the chip runs at the device rate (no resampling)'
-      : dev % chip === 0 ? `an exact ${dev / chip}x step to ${dev / 1000} kHz`
-      : `one 32-tap windowed-sinc conversion to ${dev / 1000} kHz`;
-    const rooms = engineNow === 'n64'
-      ? (() => { const g = window.PhN64.GAMES[n64Game()]; const nm = i => (g.settings[i] || [])[6] || `setting ${i}`; return `${nm(n64Room('amb'))} (ambience), ${nm(n64Room('act'))} (action)`; })()
-      : `${window.PH_SPU_TABLES.REVERB_PRESETS[mix.ambienceRoom].name} at ${mix.ambienceWash} (ambience), ${window.PH_SPU_TABLES.REVERB_PRESETS[mix.actionRoom].name} at ${mix.actionWash} (action)`;
-    const hw = engineNow === 'n64' ? `Nintendo 64 RSP, ${window.PhN64.GAMES[n64Game()].name}'s sound driver`
-      : sc.hw === 'ps2' ? 'PlayStation 2 SPU2: two cores, core 0 chained into core 1\'s reverb' : 'PlayStation SPU: two chips, each with its own reverb';
-    const lines = [
-      `Hardware   ${hw}`,
-      `Clock      chip ${(chip / 1000).toFixed(chip % 1000 ? 3 : 1)} kHz, device ${dev / 1000} kHz; conversion ${conv}`,
-      `Samples    ${engineNow === 'n64' ? '4-bit VADPCM (16 samples per 9-byte frame), made at 25.6 kHz; RSP 4-tap resampler' : '4-bit ADPCM (28 samples per 16-byte block); 4-point Gaussian interpolation'}${sc.hw === 'ps2' ? '; 2 s ensemble loops' : ''}`,
-      `Sound RAM  ambience ${Math.round(ramUsed[0] / 1024)} KB, action ${Math.round(ramUsed[1] / 1024)} KB${engineNow === 'n64' ? '' : ' (of 455 KB each)'}`,
-      `Mixing     ${engineNow === 'n64' ? '64-bit float after 16-bit decode' : 'precise: 64-bit float, no 16-bit rounding (the real chip would hiss at about -87 dB)'}; out to the browser as 32-bit float`,
-      `Reverb     ${rooms}${sc.hw === 'ps2' ? '; chain on (trim -1.7 dB)' : ''}`,
-      `Voices     ambience ${L.v0 ?? '-'} / 24, action ${L.v1 ?? '-'} / 24${L.asleep && L.asleep[1] ? ' (action asleep)' : ''}`,
-      `Output     ${L.rms ?? '-'} dB rms, ${L.pk ?? '-'} dB peak; sound CPU ${L.snd ?? '-'} of one core; latency ${audioPath.latencyMs} ms${ctx.playoutStats ? `; dropouts ${ctx.playoutStats.fallbackFramesEvents}` : ''}`,
+    infoBox.textContent = '';
+    if (!ctx) { infoBox.append(mk('div', { margin: '6px 0' }, 'Turn sound on to see what it is doing and the signal path.')); return; }
+    const sc = scape(), L = res.last || {}, dev = ctx.sampleRate, chip = audioPath.chip, n64 = engineNow === 'n64', ps2 = sc.hw === 'ps2';
+    const head = label => infoBox.append(mk('div', { margin: '10px 0 3px', fontSize: '10px', letterSpacing: '0.14em', color: '#59df8b', opacity: '0.85' }, label));
+    const grid = cols => mk('div', { display: 'grid', gridTemplateColumns: cols, columnGap: '8px', rowGap: '2px', alignItems: 'baseline' });
+    const cell = (g, v, st) => { const c = mk('div', { minWidth: '0', ...st }); if (v instanceof Node) c.append(v); else if (Array.isArray(v)) c.append(...v); else c.textContent = v; g.append(c); };
+    const rows = (list, cols = '76px 1fr') => {
+      const g = grid(cols);
+      for (const [k, ...vals] of list) { cell(g, k, { color: '#d7e1f8', opacity: '0.7' }); for (const v of vals) cell(g, v, { color: '#d7e1f8' }); }
+      infoBox.append(g);
+    };
+
+    // Now: the scape, the chord and where it goes next, and the traffic driving it.
+    const now = performance.now(), held = now - chordSince, nx = chordTarget(held);
+    const owners = slots.filter(sl => sl.key && !sl.key.includes('#') && sl.level > 0.02).length;
+    const due = chordHold - held;
+    const next = !bedRunning ? 'starts with the first allowed query'
+      : !nx.target || nx.target === chord ? (chord === 'home' ? 'stays home until a device pulls it away' : 'holding')
+      : `${CHORD_NAMES[nx.target]}${nx.by ? ` (${devName(nx.by)})` : ''}, ${due > 0 ? `in ${mmss(due)}` : 'due'} at the next lull`;
+    const hwShort = n64 ? `N64, ${N64_NAMES[n64Game()]}` : ps2 ? 'PS2, cores chained' : 'PS1';
+    const tag = trafficTag();
+    head('NOW');
+    rows([
+      ['Scape', `${sc.name} · ${hwShort}`],
+      ['Chord', `${CHORD_NAMES[chord]} · held ${mmss(held)}`],
+      ['Next', next],
+      ['Voicing', `${owners} owner${owners === 1 ? '' : 's'} holding it${lead ? `; busiest device ${devName(lead)}` : ''}`],
+      ['Traffic', `${res.qa.length} allowed + ${res.qb.length} blocked a minute${tag ? ` (${tag})` : ''}`],
+    ]);
+
+    // The chips side by side.
+    const PS_RAM = 455 * 1024;
+    const room = core => n64
+      ? (() => { const g = window.PhN64.GAMES[n64Game()]; const i = n64Room(core === AMB ? 'amb' : 'act'); return (g.settings[i] || [])[6] || `setting ${i}`; })()
+      : window.PH_SPU_TABLES.REVERB_PRESETS[core === AMB ? mix.ambienceRoom : mix.actionRoom].name;
+    const voices = core => {
+      const asleep = L.asleep && L.asleep[core], n = core === AMB ? L.n0 : L.n1;
+      if (core === AMB ? !mix.friendlies : !mix.enemies) return 'off (muted)';
+      if (asleep) return 'asleep';
+      return n == null ? '-' : [meter(n / 24, n >= 22 ? '#f0b44c' : null), `${n} / 24`];
+    };
+    const ram = core => { const b = ramUsed[core]; return n64 ? `${Math.round(b / 1024)} KB` : [meter(b / PS_RAM, b / PS_RAM > 0.9 ? '#f0b44c' : null), `${Math.round(b / 1024)} KB`]; };
+    head(n64 ? 'VOICES (TWO SOFTWARE MIXERS)' : ps2 ? 'CORES' : 'CHIPS');
+    const chipRows = [
+      ['', 'Ambience', 'Action'],
+      ['Plays', 'friendlies, chord', 'enemies, shots, drones'],
+      ['Voices', voices(AMB), voices(ACT)],
+      [n64 ? 'Samples' : 'Sound RAM', ram(AMB), ram(ACT)],
+      ['Reverb', room(AMB), room(ACT)],
     ];
-    infoBox.textContent = lines.join('\n');
+    if (!n64) chipRows.push(['Wet level', String(mix.ambienceWash), String(mix.actionWash)]);
+    if (ps2) chipRows.push(['Chain', 'into action reverb', 'takes ambience in']);
+    const g = grid('76px 1fr 1fr');
+    chipRows.forEach(([k, a, b], i) => {
+      const st = i === 0 ? { color: '#59df8b', opacity: '0.85', fontSize: '11px' } : { color: '#d7e1f8' };
+      cell(g, k, { color: '#d7e1f8', opacity: '0.7' }); cell(g, a, st); cell(g, b, st);
+    });
+    infoBox.append(g);
+
+    // The signal path, in order.
+    const conv = Math.abs(dev - chip) < 1 ? 'none, the chip runs at the device rate'
+      : dev % chip === 0 ? `exact ${dev / chip}x step` : '32-tap windowed sinc';
+    const lvl = v => v == null ? '-' : `${v} dB`;
+    head('SIGNAL PATH');
+    rows([
+      ['Hardware', n64 ? `Nintendo 64 RSP, ${window.PhN64.GAMES[n64Game()].name}'s sound driver`
+                       : ps2 ? 'PlayStation 2 SPU2, two cores' : 'PlayStation SPU, two chips'],
+      ['Samples', n64 ? '4-bit VADPCM, 16 samples per 9-byte frame, made at 25.6 kHz' : `4-bit ADPCM, 28 samples per 16-byte block${ps2 ? '; 2 s ensemble loops' : ''}`],
+      ['Pitch', n64 ? 'RSP 4-tap resampler (64-phase table)' : '4-point Gaussian interpolation'],
+      ['Envelope', n64 ? 'envelope mixer, 8-sample ramps, equal-power pan' : 'hardware ADSR per voice'],
+      ['Reverb', n64 ? 'EAD reverb: stereo delay ring with decay, leak, and an 8-tap lowpass' : `PS reverb unit per ${ps2 ? 'core' : 'chip'}${ps2 ? ', ambience chained into action (trim -1.7 dB)' : ''}`],
+      ['Mixing', n64 ? '64-bit float after 16-bit decode' : '64-bit float, no 16-bit rounding (real chip hiss at about -87 dB)'],
+      ['Clock', `chip ${(chip / 1000).toFixed(chip % 1000 ? 3 : 1)} kHz → device ${dev / 1000} kHz; ${conv}`],
+      ['Safety', 'limiter at -1 dBFS, only a ceiling'],
+      ['Output', [meter((Number(L.rms) + 60) / 60), `${lvl(L.rms)} rms, ${lvl(L.pk)} peak`]],
+      ['Cost', `sound CPU ${L.snd ?? '-'} of one core${L.fps ? `; ${L.fps} fps` : ''}`],
+      ['Latency', `${audioPath.latencyMs} ms${ctx.playoutStats ? `; dropouts ${ctx.playoutStats.fallbackFramesEvents}` : ''}`],
+    ]);
   }
   setInterval(() => { if (panel.style.display !== 'none') updateInfo(); }, 1000);
   gear.addEventListener('click', () => { const open = panel.style.display === 'none'; if (open) buildPanel(); panel.style.display = open ? 'block' : 'none'; });
@@ -1130,10 +1207,10 @@
     const rms = res.n2 ? db(Math.sqrt(res.ms2 / res.n2)) : -120, pk = db(res.peak);
     const drops = ctx && ctx.playoutStats ? ` \u00b7 dropouts ${ctx.playoutStats.fallbackFramesEvents}` : '';
     const lead = Math.round(ahead());
-    res.last = { snd, v0: res.asleep[0] ? 'asleep' : v0, v1: res.asleep[1] ? 0 : v1, asleep: res.asleep, rms, pk };
+    res.last = { snd, v0: res.asleep[0] ? 'asleep' : v0, v1: res.asleep[1] ? 0 : v1, n0: v0, n1: v1, fps, asleep: res.asleep.slice(), rms, pk };
     res.text = innerWidth < 760
       ? `${fps}fps g${ms('game')} bg${ms('background')} snd${snd} v${vs} ${res.qa.length}+${res.qb.length}/m ${rms}dB  `
-      : `${scape().name} \u00b7 ${engineNow === 'n64' ? `N64 ${N64_NAMES[n64Game()]}` : scape().hw === 'ps2' ? 'PS2 chained' : 'PS1'} \u00b7 ${ctx ? ctx.sampleRate / 1000 : '-'} kHz \u00b7 ${res.qa.length} allowed + ${res.qb.length} blocked /min${window.PhTraffic && window.PhTraffic.level ? (window.PhTraffic.level === 1 ? ' (busier)' : ' (way busier)') : ''} \u00b7 chord ${owners} owners \u00b7 out ${rms} dB (peak ${pk})${lead ? ` \u00b7 lead ${lead} ms` : ''}${drops}\n` +
+      : `${scape().name} \u00b7 ${engineNow === 'n64' ? `N64 ${N64_NAMES[n64Game()]}` : scape().hw === 'ps2' ? 'PS2 chained' : 'PS1'} \u00b7 ${ctx ? ctx.sampleRate / 1000 : '-'} kHz \u00b7 ${res.qa.length} allowed + ${res.qb.length} blocked /min${trafficTag() ? ` (${trafficTag()})` : ''} \u00b7 chord ${owners} owners \u00b7 out ${rms} dB (peak ${pk})${lead ? ` \u00b7 lead ${lead} ms` : ''}${drops}\n` +
         `${fps} fps \u00b7 game ${ms('game')} \u00b7 bg ${ms('background')} ms/frame \u00b7 sound ${snd} cpu, voices ${vs}${mem}   `;
     res.frames = 0; res.sndBusy = 0; res.sndDt = 0; for (const k in res.ms) res.ms[k] = 0; res.since = now; res.peak = 0; res.ms2 = 0; res.n2 = 0;
     return res.text;
