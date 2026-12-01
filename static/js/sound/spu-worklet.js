@@ -81,7 +81,7 @@
       this.statusEvery = Math.round(sampleRate / 50);
       this.sinceStatus = 0;
       this.chipRate = chipRate; this.chipSamples = 0; this.lastStatusAt = 0;
-      this.queue = []; this.xq = []; this.gen = this.cores.map(() => new Int32Array(24));
+      this.queue = []; this.gen = this.cores.map(() => new Int32Array(24));
       // A core with every voice off and its reverb tail below -96 dBFS for a second goes to sleep:
       // its reverb memory is cleared (so it wakes from true silence) and it stops computing until
       // the page writes to it again. Saves most of the CPU in quiet stretches.
@@ -93,7 +93,7 @@
       this.clock = globalThis.performance && performance.now ? () => performance.now() : () => Date.now();
       this.busy = 0;
       this.chain = -0; this.chainTarget = -0; // -0: doubles from the start (see extWetL in spu-core.js) this.chainK = 1 - Math.exp(-1 / (0.05 * chipRate));
-      this.port.postMessage({ op: 'hello', version: 18 }); // must match WORKLET_VERSION in sound.js
+      this.port.postMessage({ op: 'hello', version: 19 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -104,10 +104,7 @@
         else if (m.op === 'regs') {
           if (m.gen) for (const [n, g] of m.gen) this.gen[m.core || 0][n] = g;
           this.wake(m.core || 0);
-          // exact: applied on the exact chip sample (checked every sample), for the Haas pairs' sub-millisecond
-          // offsets; everything else is applied at the start of the next 128-sample render block, as always.
-          if (m.delay > 0 && m.exact) { this.xq.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard }); this.xq.sort((a, b) => a.at - b.at); }
-          else if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard });
+          if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard });
           else for (const [a, v] of m.list) spu.write16(a, v);
         }
         // A newer switch drops what an earlier one still has queued: its reverb fades and room swap on this core
@@ -135,7 +132,6 @@
 
     // One chip sample into this.sl / this.sr, all cores summed (float, so the sum never clips here).
     chip() {
-      if (this.xq.length && this.xq[0].at <= this.chipSamples) this.runExact();
       let l = 0, r = 0;
       const o = this.o;
       for (let c = 0; c < this.cores.length; c++) {
@@ -198,16 +194,6 @@
         for (const [a, v] of q.list) this.cores[q.core].write16(a, v);
       }
       this.queue = keep;
-    }
-
-    runExact() {
-      const xq = this.xq;
-      while (xq.length && xq[0].at <= this.chipSamples) {
-        const q = xq.shift();
-        if (q.guard && this.gen[q.core][q.guard.n] !== q.guard.g) continue;
-        this.wake(q.core);
-        for (const [a, v] of q.list) this.cores[q.core].write16(a, v);
-      }
     }
 
     setChain(amount, ms) {
