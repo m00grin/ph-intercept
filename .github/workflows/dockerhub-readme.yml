@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   sync:
+    name: Update the Docker Hub README
     runs-on: self-hosted
 
     steps:

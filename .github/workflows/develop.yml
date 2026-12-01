@@ -29,8 +29,13 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build-and-push:
+    name: Build and push the develop image
     runs-on: self-hosted
 
     permissions:

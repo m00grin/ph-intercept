@@ -5,3 +5,8 @@ rules:
   dangerous-triggers:
     ignore:
       - mirror.yml
+
+# The project keeps comments out of workflow files, so permissions aren't annotated; each job
+# already asks for the fewest permissions it needs.
+  undocumented-permissions:
+    disable: true

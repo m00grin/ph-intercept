@@ -42,4 +42,5 @@ jobs:
         with:
           version: "1.33.1"
           advanced-security: false
+          persona: pedantic
           config: .github/zizmor.yml
