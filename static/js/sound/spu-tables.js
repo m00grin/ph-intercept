@@ -95,20 +95,5 @@
     reverb_off: { name: 'Reverb off', size: 0x10, regs: [0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0000, 0x0000, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0001, 0x0000, 0x0000, 0x0001, 0x0001, 0x0001, 0x0001, 0x0000, 0x0000] },
   },
   };
-  // Sony's adjustable echo: libspu's ECHO and DELAY modes take a delay and a feedback (0-127) that rewrite seven
-  // registers of the ECHO table (from two independent matching decompilations of Sony's libspu, the same in every
-  // PsyQ version; the PS2's PS1-compatible libspu2 uses the same arithmetic). Delay: D12 = (d << 12) / 127 and
-  // D13 = (d << 13) / 127, truncated: mLSAME = D13 - dAPF1, mRSAME = D12 - dAPF2, mLCOMB1 = mRCOMB1 + D12,
-  // dLSAME = dRSAME + D12, mLAPF1 = mLAPF2 + D12, mRAPF1 = mRAPF2 + D12. Feedback: vWALL = fb * 0x8100 / 127
-  // (127 gives 0x8100, as in the stock table). Sony's ECHO is delay 127 feedback 127; DELAY is delay 127 feedback 0.
-  SPU_TABLES.libspuEcho = (d, fb) => {
-    const r = SPU_TABLES.REVERB_PRESETS.chaos_echo.regs.slice(), D12 = Math.trunc((d << 12) / 127), D13 = Math.trunc((d << 13) / 127);
-    r[10] = (D13 - r[0]) & 0xFFFF; r[11] = (D12 - r[1]) & 0xFFFF; r[12] = (r[13] + D12) & 0xFFFF;
-    r[16] = (r[17] + D12) & 0xFFFF; r[26] = (r[28] + D12) & 0xFFFF; r[27] = (r[29] + D12) & 0xFFFF;
-    r[7] = Math.trunc(fb * 0x8100 / 127) & 0xFFFF;
-    return r;
-  };
-  for (const d of [32, 64, 96, 127]) for (const fb of [0, 64, 96, 127])
-    SPU_TABLES.REVERB_PRESETS[`echo_${d}_${fb}`] = { name: `Echo d${d} fb${fb}`, size: 0x18040, libspu: { d, fb }, regs: SPU_TABLES.libspuEcho(d, fb) };
   globalThis.PH_SPU_TABLES = SPU_TABLES;
 })();
