@@ -176,6 +176,13 @@
       this.firOutL = new Buf(64); this.firOutR = new Buf(64);
       this.firPos = 0; this.oddParity = 1;
       this.revL = 0; this.revR = 0;    // latest reverb output (22.05 kHz)
+      this.extWetL = 0; this.extWetR = 0; // SPU2 core chaining input (see tick)
+    }
+
+    // Called when the host puts this chip to sleep: clear the reverb's memory so it wakes from true silence.
+    sleepReset() {
+      if (this.revBuf) this.revBuf.fill(0); else this.ram16.fill(0, 0x40000 - (0xF6C0 >> 1));
+      this.firInL.fill(0); this.firInR.fill(0); this.firOutL.fill(0); this.firOutR.fill(0); this.revL = this.revR = 0;
     }
 
     // ── Sound RAM ────────────────────────────────────────────────────────
@@ -449,6 +456,9 @@
         prevOut = outx;
       }
 
+      // On a PS2 (SPU2) another core's output can join this core's reverb input (core 0 into core 1);
+      // the host sets extWetL/R per sample. Zero on a PS1, which leaves every sample unchanged.
+      wetL += this.extWetL; wetR += this.extWetR;
       // Reverb input is low-passed and decimated to 22.05 kHz; its output is
       // zero-stuffed back to 44.1 kHz through the same 39-tap FIR.
       const p = this.firPos = (this.firPos + 1) & 63;
@@ -531,6 +541,9 @@
         prevOut = outx;
       }
 
+      // On a PS2 (SPU2) another core's output can join this core's reverb input (core 0 into core 1);
+      // the host sets extWetL/R per sample. Zero on a PS1, which leaves every sample unchanged.
+      wetL += this.extWetL; wetR += this.extWetR;
       // Reverb input is low-passed and decimated to 22.05 kHz; its output is
       // zero-stuffed back to 44.1 kHz through the same 39-tap FIR.
       const p = this.firPos = (this.firPos + 1) & 63;
@@ -654,5 +667,5 @@
     return Math.max(0, Math.min(0x3FFF, p));
   }
 
-  globalThis.PhSpu = { SPU, encodeAdpcm, pitchFor, RAM_SIZE, NUM_VOICES, REG_BASE, PHASE_OFF };
+  globalThis.PhSpu = { SPU, Voice, encodeAdpcm, pitchFor, RAM_SIZE, NUM_VOICES, REG_BASE, PHASE_OFF };
 })();

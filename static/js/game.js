@@ -653,6 +653,30 @@
     }
   }
 
+  // ── Dev traffic layers (the sound Mix panel's Traffic switch) ─────
+  // Adds copies of this network's own recent events on top of the real ones, so the domains, devices,
+  // and allowed/blocked mix stay true to the network: level 1 ("busier") adds the real rate again (at
+  // least one a second), level 2 ("way busier") adds four times it (at least four a second). Nothing
+  // is sent anywhere; the copies only enter this page's spawn queue. Off unless the panel sets it.
+  const spoof = { pool: [], acc: 0 };
+  window.PhTraffic = { level: 0, realPerMin: () => spoof.pool.filter(x => performance.now() - x.t < 60000).length };
+  function spoofSeen(evts) {
+    const now = performance.now();
+    for (const e of evts) spoof.pool.push({ e, t: now });
+    while (spoof.pool.length > 600 || (spoof.pool.length && now - spoof.pool[0].t > 180000)) spoof.pool.shift();
+  }
+  setInterval(() => {
+    const level = window.PhTraffic.level;
+    if (!level || !active || !spoof.pool.length) { spoof.acc = 0; return; }
+    const real = window.PhTraffic.realPerMin() / 60;
+    spoof.acc += (level === 1 ? Math.max(1, real) : Math.max(4, 4 * real)) * 0.25;
+    while (spoof.acc >= 1) {
+      spoof.acc -= 1;
+      P1.queue.push({ ...spoof.pool[Math.floor(Math.random() * spoof.pool.length)].e });
+    }
+    if (P1.queue.length > 200) P1.queue.splice(0, P1.queue.length - 200);
+  }, 250);
+
   // ── Game tick ─────────────────────────────────────────────────────
   function tick(t) {
     _rafId = null;
@@ -3186,6 +3210,7 @@
       try {
         const evts = JSON.parse(e.data);
         if (Array.isArray(evts)) {
+          spoofSeen(evts);
           P1.queue.push(...evts);
           if (P1.queue.length > 200) P1.queue.splice(0, P1.queue.length - 200);
         }

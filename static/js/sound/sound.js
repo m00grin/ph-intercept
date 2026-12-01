@@ -13,7 +13,7 @@
   const ASSET_V = (document.currentScript && document.currentScript.src && new URL(document.currentScript.src).searchParams.get('v')) || '1';
   const url = f => BASE + f + '?v=' + encodeURIComponent(ASSET_V);
   // The worklet reports its version at start; a mismatch means a stale cached file.
-  const WORKLET_VERSION = 6;
+  const WORKLET_VERSION = 8;
   let workletVersion = 0;
   const TAU = Math.PI * 2;
   let RATE = 44100; // the chip clock, set at start: 44100 (PS1) or 48000 (PS2)
@@ -222,8 +222,24 @@
     return normalize(out, 24000);
   }
 
-  const CYCLE = 224;
+  // Single-cycle waves: 224 samples on the PlayStation; 112 at the N64's 22.05 kHz, so the base pitch stays
+  // in the same range (and a whole number of 16-sample VADPCM frames).
+  let CYCLE = 224;
   function instruments(enc) {
+    const n64 = engineNow === 'n64';
+    CYCLE = n64 ? 112 : 224;
+    // The two raw chip waves: on the PlayStation, hand-built ADPCM blocks; on the N64 the same 4-bit levels
+    // as a looped 16-bit wave in its own format (four cycles, a whole number of frames).
+    const raw = p => !n64 ? rawPattern(p)
+      : enc(Float64Array.from({ length: 32 }, (_, i) => ((parseInt(p[i % p.length], 16) << 28) >> 28) * 4096), { loop: true });
+    // Octave-up copies of the soft timbres (the pitch register tops out at 4x a sample's own pitch, so high
+    // notes switch to these, as PlayStation and N64 banks split instruments across samples). PlayStation:
+    // a half- and quarter-length cycle. N64: the full 112-sample loop holding two and four cycles, since a
+    // VADPCM loop must be a whole number of 16-sample frames. Same harmonics, so the timbre doesn't change.
+    const SOFT_RECIPES = { warm: [[1, 1], [2, 0.1], [3, 0.035]], pad: [[1, 1], [2, 0.32], [3, 0.12], [4, 0.05], [5, 0.02]], glass: [[1, 1], [3, 0.18], [5, 0.06]] };
+    const octaveUps = () => Object.fromEntries(Object.entries(SOFT_RECIPES).flatMap(([name, h]) => [[2, '_hi'], [4, '_hi2']].map(([m, suf]) => [name + suf,
+      n64 ? { data: enc(additive(CYCLE, h.map(([k, g]) => [k * m, g])), { loop: true }), hz: RATE * m / CYCLE }
+          : { data: enc(additive(CYCLE / m, h), { loop: true }), hz: RATE / (CYCLE / m) }])));
     return {
       sine: { data: enc(additive(CYCLE, [[1, 1]]), { loop: true }), hz: RATE / CYCLE },
       // A sine with a faint body (2nd and 3rd harmonics), so long soft tails don't sound like test tones.
@@ -233,12 +249,16 @@
       saw: { data: enc(additive(CYCLE, harm(7, h => Math.pow(h, -1.8))), { loop: true }), hz: RATE / CYCLE },
       pluck: { data: enc(pluck(220, 1.6)), hz: 220 },
       bell: { data: enc(additive(CYCLE, [[1, 1], [3, 0.2], [5, 0.06]]), { loop: true }), hz: RATE / CYCLE } /* the hollow tone as one clean looped cycle: a decaying one-shot gave the 4-bit format broadband fuzz */,
-      specsq: { data: rawPattern('77779999'), hz: RATE / 8 },
-      speccustom: { data: rawPattern('7777CC44'), hz: RATE / 8 },
+      specsq: { data: raw('77779999'), hz: RATE / 8 },
+      speccustom: { data: raw('7777CC44'), hz: RATE / 8 },
       // Soft timbres for the ambience: a warm pad and a hollow glass tone.
       grain: { data: enc(grain()), hz: 440 },
       pad: { data: enc(additive(CYCLE, [[1, 1], [2, 0.32], [3, 0.12], [4, 0.05], [5, 0.02]]), { loop: true }), hz: RATE / CYCLE },
       glass: { data: enc(additive(CYCLE, [[1, 1], [3, 0.18], [5, 0.06]]), { loop: true }), hz: RATE / CYCLE },
+      // Octave-up copies of the soft timbres (a half-length cycle): the pitch register tops out at 4x a
+      // sample's own pitch, so high notes switch to these, as PlayStation games split instruments
+      // across several samples. Same harmonics, so the timbre doesn't change.
+      ...octaveUps(),
       ...Object.fromEntries(Object.keys(SHIP_REGISTRY).map(s => [`ping_${s}`, { data: enc(ping(shipRecipe(s))), hz: 440 }])),
       bolt: { data: enc(bolt()), hz: 440 },
       dart: { data: enc(dart()), hz: 440 },
@@ -257,10 +277,11 @@
     return h >>> 0;
   }
   const PENTA = [0, 3, 5, 7, 10];
+  let clamped = 0, noteCount = 0; // notes asked to go past the pitch register's ceiling (would play flat); checked to be 0
   const MULTI = new Set(['co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'me.uk', 'com.au', 'net.au', 'org.au', 'co.jp', 'ne.jp', 'or.jp',
     'co.nz', 'com.br', 'com.cn', 'co.in', 'co.za', 'com.mx', 'com.tr', 'co.kr', 'com.sg', 'com.hk', 'com.ar', 'co.il']);
   const TIMBRES = ['sine', 'tri', 'square', 'saw', 'pluck', 'bell', 'specsq', 'speccustom'];
-  const SOFT = ['warm', 'pad', 'glass'];
+  const SOFT_ALL = ['warm', 'pad', 'glass']; // every soft timbre loaded on the ambience chip
 
   function parseDomain(raw) {
     const d = String(raw || '').trim().toLowerCase().replace(/\.$/, '');
@@ -309,17 +330,52 @@
     const idx = rootIdx + step + fl.step;
     const semi = 12 * Math.floor(idx / 5) + PENTA[idx % 5];
     const tune = Math.pow(2, fl.cents / 1200);
-    return { inst, semi, idx, fl, tune, rootSemi: PENTA[rootIdx], hz: 220 * Math.pow(2, semi / 12) * tune, grit,
+    return { inst, semi, idx, fl, tune, rootSemi: PENTA[rootIdx], hz: 220 * Math.pow(2, (semi + (blocked ? scape().blockedShift : 0)) / 12) * tune, grit,
              lenMs: blocked ? Math.max(150, 190 - depth * 10) : Math.max(60, 260 - depth * 25) };
   }
 
   // ── Mix settings (saved in this browser) ───────────────────────────────
   const ROOMS = ['room', 'studio_small', 'studio_medium', 'studio_large', 'hall', 'half_echo', 'space_echo'];
-  const DEFAULTS = { master: 1, ambience: 1, ambienceWash: 0.45, ambienceRoom: 'hall', blocked: 1, shots: 1,
-                     explosions: 1, grit: 1, actionWash: 0.22, actionRoom: 'hall', tilt: -0.5, width: 1, rate: 'auto', v: 2 };
+  // Scapes: three ways to voice the same data, all on the same chip. Each sets the rooms and washes,
+  // the soft timbres the chord and friendly notes use, their registers, how slowly friendly notes
+  // swell and fade (PlayStation ADSR rates: higher is slower), and the high-note tilt. The sliders
+  // still adjust whichever is picked; Reset returns to its settings.
+  const SCAPES = {
+    // The original: a hall around everything, every allowed query a soft note over the chord.
+    nebula: { name: 'Nebula', soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 16,
+              arp: 1, noteEvery: 1, blockedShift: 0,
+              mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
+    // Vast and slow: Space Echo on both chips, half as many friendly notes swelling in over a second,
+    // and enemies an octave down and far away.
+    deep: { name: 'Deep space', soft: ['warm', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 16, release: 20,
+            arp: 1, noteEvery: 2, blockedShift: -12,
+            mix: { ambienceRoom: 'space_echo', ambienceWash: 0.5, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
+    // Close and sparkling: smaller rooms, and every allowed query a quick rising three-note figure, glass
+    // and pad in the normal register (an octave up with a bright tilt was abrasive).
+    crystal: { name: 'Crystal', soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+               arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7,
+               mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.12, tilt: -0.5 } },
+  };
+  const MIX_BASE = { master: 1, ambience: 1, blocked: 1, shots: 1, explosions: 1, grit: 1, width: 1, rate: 'auto', v: 2,
+                 scape: 'nebula', enemies: true, friendlies: true, chain: true, crystalProc: 'sm64', n64Rooms: {} };
+  const defaultsFor = sc => ({ ...MIX_BASE, ...(SCAPES[sc] || SCAPES.nebula).mix, scape: SCAPES[sc] ? sc : 'nebula' });
+  let DEFAULTS = defaultsFor('nebula');
   const RATES = [22050, 32000, 44100, 48000, 88200, 96000, 176400, 192000];
-  let mix = { ...DEFAULTS };
-  try { Object.assign(mix, JSON.parse(localStorage.getItem('ph_sound_mix') || '{}')); } catch {}
+  // Saved settings sit on top of their scape's defaults (a saved scape brings its own rooms and washes).
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('ph_sound_mix') || '{}') || {}; } catch {}
+  DEFAULTS = defaultsFor(saved.scape);
+  let mix = { ...DEFAULTS, ...saved, scape: DEFAULTS.scape };
+  const scape = () => SCAPES[mix.scape] || SCAPES.nebula;
+  // Crystal can run through a Nintendo 64 game's sound driver instead of the PlayStation chip (Mix >
+  // Processing). N64: VADPCM instruments made at 22.05 kHz, the RSP resampler and envelope mixer, and the
+  // game's own reverb at its own output rate (n64-core.js, from the games' decompiled source).
+  const N64_NAMES = { sm64: 'Super Mario 64', mk64: 'Mario Kart 64', oot: 'Ocarina of Time', mm: "Majora's Mask", sf64: 'Star Fox 64' };
+  const N64_DEFAULT_ROOM = { sm64: 0, mk64: 0, oot: 0, mm: 11, sf64: 1 };
+  const engineFor = (sc, proc) => sc === 'crystal' && N64_NAMES[proc] ? 'n64' : 'ps1';
+  const ENGINE = () => engineFor(mix.scape, mix.crystalProc);
+  let engineNow = 'ps1';
+  const n64Room = core => { const r = ((mix.n64Rooms || {})[mix.crystalProc] || {})[core]; return r === undefined ? N64_DEFAULT_ROOM[mix.crystalProc] : r; };
   // Settings saved before the tilt was re-measured (v2) take the new default tilt.
   if ((mix.v || 1) < 2) { mix.tilt = DEFAULTS.tilt; mix.v = 2; }
   const saveMix = () => { try { localStorage.setItem('ph_sound_mix', JSON.stringify(mix)); } catch {} };
@@ -336,12 +392,43 @@
   const STAGE = 2;
   function applyMix(what) {
     if (!node) return;
-    if (!what || what === 'master') master.gain.value = mix.master;
-    if (!what || what === 'ambienceRoom') node.port.postMessage({ op: 'reverb', core: AMB, key: mix.ambienceRoom });
-    if (!what || what === 'actionRoom') node.port.postMessage({ op: 'reverb', core: ACT, key: mix.actionRoom });
-    const ew = v => Math.round(Math.max(0, Math.min(1, v)) * 0x7FFF);
-    regs(AMB, [[A.EVOLL, ew(mix.ambienceWash)], [A.EVOLR, ew(mix.ambienceWash)]]);
-    regs(ACT, [[A.EVOLL, ew(mix.actionWash)], [A.EVOLR, ew(mix.actionWash)]]);
+    // The best of both: the PlayStation chip, clocked to the device (PS1 44.1 kHz or PS2 48 kHz, nothing
+    // resampled), with the PS2's core chaining: the ambience chip's whole output also feeds the action
+    // chip's reverb, a second room behind the first. Trimmed by its measured extra loudness per scape, so
+    // switching it compares character, not level.
+    const CHAIN_TRIM_DB = { nebula: -1.0, deep: -1.7, crystal: -0.3 };
+    // Every change glides (no steps, so no pops): the master level over about 50 ms, the chain amount in
+    // the audio thread, and the reverb as below.
+    if (!what || what === 'master' || what === 'chain') master.gain.setTargetAtTime(mix.master * (mix.chain && engineNow !== 'n64' ? Math.pow(10, (CHAIN_TRIM_DB[mix.scape] || 0) / 20) : 1), ctx.currentTime, 0.05);
+    // (Chaining is a PS2 feature; the N64 path has its own reverb per game.)
+    if (!what || what === 'chain') node.port.postMessage({ op: 'chain', amount: mix.chain && engineNow !== 'n64' ? 1 : 0 });
+    const roomKey = (k, core) => engineNow === 'n64' ? `${mix.crystalProc}|${n64Room(core)}` : k;
+    if (!what || what === 'ambienceRoom' || what === 'ambienceWash') setRoom(AMB, roomKey(mix.ambienceRoom, 'amb'), mix.ambienceWash);
+    if (!what || what === 'actionRoom' || what === 'actionWash') setRoom(ACT, roomKey(mix.actionRoom, 'act'), mix.actionWash);
+  }
+  // Reverb changes without pops: a new wash level glides there over 160 ms; a new room fades the reverb
+  // out over 160 ms, is swapped in while silent (timed on the audio thread), then fades in over 400 ms.
+  // The same room is never reloaded (that would wipe its tail).
+  const room = [null, null], wash = [0, 0];
+  function glideWash(core, from, to, ms, delay) {
+    const steps = Math.max(1, Math.round(ms / 2)), ew = v => Math.round(Math.max(0, Math.min(1, v)) * 0x7FFF); // 2 ms steps
+    for (let k = 1; k <= steps; k++) {
+      const v = ew(from + (to - from) * k / steps);
+      regs(core, [[A.EVOLL, v], [A.EVOLR, v]], { delay: (delay || 0) + k * ms / steps });
+    }
+  }
+  function setRoom(core, key, w) {
+    if (room[core] === null) { // first load: nothing playing yet, set directly
+      room[core] = key; wash[core] = w;
+      node.port.postMessage({ op: 'reverb', core, key });
+      glideWash(core, 0, w, 10, 0);
+      return;
+    }
+    if (key === room[core]) { if (w !== wash[core]) { glideWash(core, wash[core], w, 160, 0); wash[core] = w; } return; }
+    glideWash(core, wash[core], 0, 160, 0);
+    node.port.postMessage({ op: 'reverb', core, key, delay: 180 });
+    glideWash(core, 0, w, 400, 190);
+    room[core] = key; wash[core] = w;
   }
 
   // ── Voices ─────────────────────────────────────────────────────────────
@@ -394,7 +481,10 @@
     ping_protector: 1.074, ping_falcon: 0.967, ping_swordfish: 0.951, ping_enterprise: 0.971, ping_serenity: 1.029, ping_normandy: 0.954, ping_pes: 0.966, ping_inbound: 1.100 };
   // Pitch tilt in dB per octave above 220 Hz, measured so every note of a timbre lands at the same
   // perceived (K-weighted) loudness.
-  const tiltGain = hz => Math.pow(10, (mix.tilt * Math.log2(Math.max(hz, 1) / 220)) / 20);
+  const tiltGain = (hz, tilt = mix.tilt) => Math.pow(10, (tilt * Math.log2(Math.max(hz, 1) / 220)) / 20);
+  // The chord's held voices follow tilt and ambience-level changes (a new scape, a slider) gradually,
+  // over about 300 ms, so their volumes never step.
+  const bedGlide = { tilt: null, amb: null };
 
   // Busier traffic plays each sound a little quieter: the mix gets denser and only gently louder.
   const shipTimes = [];
@@ -435,8 +525,11 @@
     const n = freeVoice(core, p, core === AMB ? BED_VOICES : 0);
     if (n < 0) return -1;
     const i = core * 24 + n;
-    const inst = bank[core][o.inst];
+    let inst = bank[core][o.inst];
     if (!inst) return -1;
+    // Above the register's 4x ceiling, the octave-up sample (if this timbre has one); otherwise count it.
+    for (const up of ['_hi', '_hi2']) if (o.hz / inst.hz * 0x1000 > 0x3FFF && bank[core][o.inst + up]) inst = bank[core][o.inst + up];
+    if (o.hz / inst.hz * 0x1000 > 0x3FFF) clamped++;
     const [l, r] = pan(o.x);
     const vol = Math.min(0x3FFF, STAGE * o.vol * (TIMBRE_GAIN[o.inst] || 1) * (o.tilt ? tiltGain(o.hz) : 1) * (o.steady ? 1 : density())
                                 * (core === ACT && !o.noBurst ? burstGain() : 1));
@@ -493,10 +586,14 @@
   function ship(domain, blocked, xFrac, follow, side, client) {
     if (!on || !domain || !allow('ship', 12)) return;
     shipTimes.push(performance.now());
+    (blocked ? res.qb : res.qa).push(performance.now());
+    const quietFor = performance.now() - lastAllowedAt; // how long since the last allowed query
     lastQueryAt = performance.now(); if (!blocked) lastAllowedAt = lastQueryAt;
     tapEv({ kind: blocked ? 'blocked' : 'allowed', domain, client });
     feedDevice(client, parseDomain(domain).owner || 'ip');
     const v = familyVoice(domain, blocked, side);
+    if (blocked && !mix.enemies) return;
+    if (!blocked && !mix.friendlies) return;
     if (blocked) {
       recentBlocked.push({ domain, timbre: v.inst, grit: +v.grit.toFixed(2), hz: Math.round(v.hz), at: new Date().toLocaleTimeString('en-GB') });
       if (recentBlocked.length > 8) recentBlocked.shift();
@@ -508,7 +605,7 @@
       // owner's signature (one of three soft timbres, and its note in the home scale, an octave
       // above the chord), a slow swell, a long fade, the same level every time. If no voice is
       // free it simply isn't added, so nothing cuts out.
-      const timbre = SOFT[fnv1a(parseDomain(domain).owner || 'ip') % SOFT.length];
+      const SOFT = scape().soft, timbre = SOFT[fnv1a(parseDomain(domain).owner || 'ip') % SOFT.length];
       const pc = ((v.semi % 12) + 12) % 12;
       feedBed(parseDomain(domain).owner || 'ip', timbre, v.semi);
       if (!allow('spark', 5)) return;
@@ -516,10 +613,23 @@
       // in five an octave down, a few two octaves down), so a domain always sounds the same and the
       // low tones come and go with who's active.
       const reg = fnv1a((parseDomain(domain).owner || 'ip') + '#register') % 100;
-      const semi = 12 + pc + (reg < 4 ? -24 : reg < 22 ? -12 : 0);
-      play({ core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: 900, vol: 670 * mix.ambience * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: Math.random() * 6,
-             reverb: true, tilt: true, steady: true, follow,
-             adsr1: ((12 + v.fl.attack) << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | (2 << 6) | (1 << 5) | 16 });
+      const sc = scape();
+      if (sc.noteEvery > 1 && (++noteCount % sc.noteEvery)) return;
+      // The note, and for an arpeggio the next steps up the scale, 60 ms apart and each a little softer.
+      const base = 12 + (reg < 4 ? -24 : reg < 22 ? -12 : 0) + sc.noteShift, k0 = PENTA.indexOf(pc);
+      // An arpeggio thins out as traffic gets busy (three notes when calm, one at 3+ ships a second), so a
+      // busy network doesn't turn the figures into a held high tone.
+      const arp = sc.arp > 1 && shipTimes.length > 6 ? 1 : sc.arp > 1 && shipTimes.length > 3 ? 2 : sc.arp;
+      // A note after 8 s of quiet would ring on its own over a thinned chord: it plays 3 dB softer and
+      // fades faster (one release step, and never longer than Nebula's lonely fade), so it doesn't hang.
+      const lonely = quietFor > 8000, rel = lonely ? Math.min(sc.release - 1, 15) : sc.release, lg = lonely ? 0.7 : 1;
+      for (let k = 0; k < arp; k++) {
+        const step = k0 + k, semi = base + 12 * Math.floor(step / 5) + PENTA[step % 5];
+        play({ core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: arp > 1 ? 500 : 900,
+               vol: 670 * mix.ambience * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
+               reverb: true, tilt: true, steady: true, follow,
+               adsr1: ((sc.attack + v.fl.attack) << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | (2 << 6) | (1 << 5) | rel });
+      }
       return;
     }
     if (v.grit > 0 && mix.grit > 0) play({ core: ACT, inst: 'grain', hz: 440, x: xFrac, lenMs: 90,
@@ -608,8 +718,9 @@
     for (const [pc, n] of x.notes) if (n > bestN) { bestN = n; best = pc; }
     const idx = Math.max(0, PENTA.indexOf(best)) + (steps || 0);
     const semi = 12 * Math.floor(idx / 5) + PENTA[idx % 5];
-    return 220 * Math.pow(2, (semi - x.down) / 12 + x.cents / 1200);
+    return 220 * Math.pow(2, (semi - x.down + scape().bedShift) / 12 + x.cents / 1200);
   }
+  const voicing = { placed: 0, moved: 0, skipped: 0 }; // how often the unison lock stepped in (debug)
   function chooseChord() {
     const now = performance.now();
     for (const sl of slots) {
@@ -619,7 +730,8 @@
         for (const other of slots) if (other.key === sl.key || (other.key || '').startsWith(sl.key + '#')) other.resting = true;
       }
     }
-    const ranked = [...energy].filter(([, x]) => x.e > 0.15 && now >= x.restUntil).sort((a, b) => b[1].e - a[1].e).slice(0, chord === 'home' ? 5 : 4);
+    // Friendlies off: the chord fades out (and the ambience chip goes to sleep once it's silent).
+    const ranked = !mix.friendlies ? [] : [...energy].filter(([, x]) => x.e > 0.15 && now >= x.restUntil).sort((a, b) => b[1].e - a[1].e).slice(0, chord === 'home' ? 5 : 4);
     const want = new Map();
     for (const [k, x] of ranked) want.set(k, { x, inst: x.inst, steps: 0, gain: 1 });
     // An owner back from its rest: a fresh hold and the next companion shape. If its old voice
@@ -640,7 +752,7 @@
       const shape = SHAPES[(x.turn || 0) % SHAPES.length];
       for (let c = 0; c < 2; c++) {
         if (want.size >= 3) break fill;
-        want.set(`${k}#${x.turn || 0}.${c}`, { x, inst: SOFT[(SOFT.indexOf(x.inst) + 1 + c) % SOFT.length], steps: shape[c], gain: 0.5 });
+        want.set(`${k}#${x.turn || 0}.${c}`, { x, inst: SOFT_ALL[(SOFT_ALL.indexOf(x.inst) + 1 + c) % SOFT_ALL.length], steps: shape[c], gain: 0.5 });
       }
     }
     // A felt foundation for good headphones and speakers: a soft sine an octave or two below the
@@ -651,7 +763,7 @@
       while (hz > 100) hz /= 2;
       if (chord === 'home') want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35, hz, sub: true });
     }
-    if (chord !== 'home') {
+    if (chord !== 'home' && mix.friendlies) {
       // Away from home, the chord's own foundation: the sub, a bass pad an octave up, and the root again
       // an octave higher (the note that makes the same domain notes a new chord). It belongs to the
       // chord, not to an owner, so it doesn't vanish when an owner rests; it follows overall traffic.
@@ -678,9 +790,19 @@
       const own = k.startsWith('chord#');
       const n = slots.findIndex((sl, j) => (own ? j >= OWNER_SLOTS : j < OWNER_SLOTS) && sl.level < 0.003 && sl.target === 0);
       if (n < 0) continue;
-      const sl = slots[n], inst = bank[AMB][w.inst], hz = w.hz || noteHz(w.x, w.steps);
+      const sl = slots[n], inst = bank[AMB][w.inst];
+      let hz = w.hz || noteHz(w.x, w.steps);
+      // Unison lock: a voice landing on a note another chord voice is already holding (within half a
+      // semitone, the owners' few cents of tuning apart) takes that voice's exact pitch and drift, so the
+      // pair reinforces instead of beating. Notes, octaves, and voices are otherwise exactly as before.
+      voicing.placed++;
+      let lockTo = -1;
+      if (!globalThis.PH_NO_OPEN_VOICING) {
+        lockTo = slots.findIndex((o, j) => j !== n && o.key && (o.level > 0.02 || o.target > 0) && Math.abs(1200 * Math.log2(hz / o.hz)) < 50);
+        if (lockTo >= 0) { hz = slots[lockTo].hz; voicing.moved++; }
+      }
       if (!w.steps && !w.sub) { w.x.since = now; w.x.turn = (w.x.turn || 0) + 1; }
-      Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false, pitchReg: -1, keyed: true, pan: w.sub ? 0 : PANS[n] });
+      Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false, pitchReg: -1, keyed: true, driftOf: lockTo >= 0 ? (slots[lockTo].driftOf ?? lockTo) : n, pan: w.sub ? 0 : PANS[n] });
       // Silent retune: volume is already zero, then the voice restarts on the new note and timbre.
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(hz / inst.hz * 0x1000)], [V(n, 6), inst.addr >> 3],
                 n < 16 ? [A.KON0, 1 << n] : [A.KON1, 1 << (n - 16)]);
@@ -736,7 +858,8 @@
     const maxStep = Math.pow(10, 0.4 / 20);
     for (const sl of slots) {
       const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
-      const tau = sl.target > sl.level ? (moodVoice ? 7000 : 2500) : moodVoice ? 7000 : sl.resting ? 6000 : 10000;
+      // Friendlies switched off: a quick fade (the 0.4 dB step limit keeps it smooth, about 1.5 s to silence).
+      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (moodVoice ? 7000 : 2500) : moodVoice ? 7000 : sl.resting ? 6000 : 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
       else next = Math.max(sl.level / maxStep, Math.min(sl.level * maxStep, next));
@@ -748,17 +871,23 @@
     // More notes share the space: each is turned down so a full chord isn't a loud one.
     norm += (1 / Math.sqrt(Math.max(1, total)) - norm) * (1 - Math.exp(-dt / 3000));
     const list = [], t = performance.now() / 1000;
+    const gk = 1 - Math.exp(-dt / 300);
+    bedGlide.tilt = bedGlide.tilt === null ? mix.tilt : bedGlide.tilt + (mix.tilt - bedGlide.tilt) * gk;
+    bedGlide.amb = bedGlide.amb === null ? mix.ambience : bedGlide.amb + (mix.ambience - bedGlide.amb) * gk;
     slots.forEach((sl, n) => {
       const [gl, gr] = panPos(sl.pan);
       // Slow breathing, about +-1.5 dB over 9 to 14 s, different for each voice.
       const breathe = 1 + 0.18 * Math.sin(2 * Math.PI * t / (9 + n * 0.7) + n * 1.3);
-      const v = Math.min(0x3FFF, STAGE * BED_VOL * sl.level * breathe * norm * mix.ambience * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz));
+      const v = Math.min(0x3FFF, STAGE * BED_VOL * sl.level * breathe * norm * bedGlide.amb * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz, bedGlide.tilt));
       // Living tone: each voice drifts up to 2 cents at its own slow pace (25 to 70 s a cycle), so
       // the voices shimmer against each other like real instruments in a room, always back in tune.
       const inst = sl.key && sl.level > 0.002 && bank[AMB][sl.inst];
       if (inst) {
-        const cents = 2 * Math.sin(2 * Math.PI * t / (25 + n * 3.4) + n * 2.1);
-        const pitch = Math.max(1, Math.min(0x3FFF, Math.round(sl.hz * Math.pow(2, cents / 1200) / inst.hz * 0x1000)));
+        const dn = sl.driftOf ?? n; // a locked unison drifts with its twin
+        const cents = 2 * Math.sin(2 * Math.PI * t / (25 + dn * 3.4) + dn * 2.1);
+        const raw = sl.hz * Math.pow(2, cents / 1200) / inst.hz * 0x1000;
+        if (raw > 0x3FFF && sl.pitchReg !== 0x3FFF) clamped++;
+        const pitch = Math.max(1, Math.min(0x3FFF, Math.round(raw)));
         if (pitch !== sl.pitchReg) { sl.pitchReg = pitch; list.push([V(n, 4), pitch]); }
       }
       if (Math.abs(v - sl.written) < 0.5) {
@@ -807,7 +936,7 @@
            reverb: true, prio: 2, tilt: true, follow: getX, ...HOLD });
   }
   function shot(domain, xFrac, info) {
-    if (!on || !allow('shot', 8)) return;
+    if (!on || !mix.enemies || !allow('shot', 8)) return;
     tapEv({ kind: 'shot', domain, shot: (info && info.kind) || 'single' });
     const o = info || {}, v = familyVoice(domain, true, o.side || 1);
     const ship = bank[ACT]['ping_' + o.ship] ? o.ship : 'protector', inst = 'ping_' + ship;
@@ -818,8 +947,8 @@
     else if (o.kind === 'beam') [0, 2, 4].forEach((st, i) => fire(i * 9, stepHz(v, st), xFrac + (i - 1) * 0.01, 0.7));
     else if (o.kind === 'seeker' && o.bolts && o.W) {
       // A lone bolt stands with a single shot; a volley's longer tails overlap, so each of its bolts
-      // is quieter (they skip the pile-up rule; five together land about 5 dB over a single shot).
-      const volley = Math.pow(o.bolts.length, -0.25);
+      // is quieter (they skip the pile-up rule; five together land about 3.5 dB over a single shot).
+      const volley = Math.pow(o.bolts.length, -0.25) * (o.bolts.length > 1 ? 0.84 : 1); // volleys -1.5 dB (Michael: a teeny bit loud)
       // Bolts alternate between the target's note and its octave: same-pitch bolts launched 30 ms apart
       // partly cancel each other, which made some volleys nearly vanish in flight.
       o.bolts.forEach((bl, bi) => {
@@ -833,13 +962,13 @@
   // an octave below the target's note, drone 2's on the note itself, so the two guns are told apart
   // while both answer in key.
   function missile(domain, m, W, side, gun) {
-    if (!on || !m || !W || !allow('shot', 8)) return;
+    if (!on || !mix.enemies || !m || !W || !allow('shot', 8)) return;
     tapEv({ kind: 'missile', domain });
     const v = familyVoice(domain, true, side || 1);
     // A homing missile lands up to 150 ms off its estimated flight time, so the dart lets go on the real
     // impact (the game marks the missile exploded); the scheduled release is only the backstop.
     const n = play({ core: ACT, inst: 'dart', hz: v.hz * (gun === 2 ? 1 : 0.5) * jitterTune(), x: m.x / W, lenMs: Math.min(1550, (m.dur || 300) + 150),
-           vol: 950 * mix.shots * jitterLevel(), reverb: true, prio: 2, tilt: true, follow: () => m.x / W,
+           vol: 1130 * mix.shots * jitterLevel(), reverb: true, prio: 2, tilt: true, follow: () => m.x / W, // 950 -> 1130, +1.5 dB (Michael: the whoosh in flight)
            adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 12 });
     if (n >= 0) {
       const g = gen[ACT][n], born = performance.now();
@@ -857,13 +986,13 @@
   }
   // A drone deploying or docking: quiet, in the home key (drone 2 a fifth above drone 1), panned live.
   function drone(event, which, getX) {
-    if (!on || !getX) return;
+    if (!on || !mix.enemies || !getX) return;
     const x0 = getX(), hz = 220 * (which === 2 ? 1.5 : 1);
     play({ core: ACT, inst: event === 'dock' ? 'dock' : 'deploy', hz, x: x0, lenMs: event === 'dock' ? 800 : 700,
            vol: 850 * mix.shots * jitterLevel(), reverb: true, prio: 1, follow: getX, ...HOLD });
   }
   function boom(domain, xFrac, side) {
-    if (!on || !allow('boom', 6)) return;
+    if (!on || !mix.enemies || !allow('boom', 6)) return;
     tapEv({ kind: 'boom', domain });
     const v = familyVoice(domain, true, side || 1);
     const variant = 'boom' + Math.floor(Math.random() * 3);
@@ -900,6 +1029,42 @@
       if (val) r.append(val);
       panel.append(r);
     };
+    // What plays: everything, the enemies (blocked ships, shots, explosions, drones), the friendlies
+    // (allowed ships and the chord). A muted side's chip goes to sleep, so it costs nothing.
+    const tog = (label, get, set) => {
+      const c = document.createElement('input'); c.type = 'checkbox'; c.checked = get();
+      c.addEventListener('change', () => set(c.checked)); row(label, c);
+    };
+    tog('Sound', () => on, v => { if (v !== on) btn.click(); });
+    tog('Enemies', () => mix.enemies, v => { mix.enemies = v; saveMix(); });
+    tog('Friendlies', () => mix.friendlies, v => { mix.friendlies = v; saveMix(); });
+    const ssel = document.createElement('select');
+    css(ssel, { ...chrome, padding: '2px' });
+    for (const [k, sc] of Object.entries(SCAPES)) ssel.add(new Option(sc.name, k, false, k === mix.scape));
+    ssel.addEventListener('change', () => { setScape(ssel.value); buildPanel(); });
+    row('Scape', ssel);
+    if (mix.scape === 'crystal') {
+      // Crystal's processing: the PlayStation chip, or an N64 game's sound driver (its reverb, output rate).
+      const psel = document.createElement('select');
+      css(psel, { ...chrome, padding: '2px' });
+      psel.add(new Option('PlayStation', 'ps', false, !N64_NAMES[mix.crystalProc]));
+      for (const [k, name] of Object.entries(N64_NAMES)) psel.add(new Option(`N64 \u00b7 ${name}`, k, false, mix.crystalProc === k));
+      psel.addEventListener('change', () => {
+        const before = engineNow === 'n64' && window.PhN64 ? window.PhN64.GAMES[mix.crystalProc].rate : 0;
+        mix.crystalProc = psel.value; saveMix();
+        const after = N64_NAMES[psel.value] && window.PhN64 ? window.PhN64.GAMES[psel.value].rate : 0;
+        if (ctx && (ENGINE() !== engineNow || (engineNow === 'n64' && after !== before))) restartSmooth().then(buildPanel);
+        else { applyMix(); buildPanel(); }
+      });
+      row('Processing', psel);
+    }
+    tog('PS2 core chain', () => mix.chain, v => { mix.chain = v; saveMix(); applyMix('chain'); });
+    // Dev: extra layers of this network's own traffic on top of the real thing (see game.js).
+    const tsel = document.createElement('select');
+    css(tsel, { ...chrome, padding: '2px' });
+    ['Real only', 'Busier (about 2x)', 'Way busier (about 5x)'].forEach((label, i) => tsel.add(new Option(label, String(i), false, (window.PhTraffic ? window.PhTraffic.level : 0) === i)));
+    tsel.addEventListener('change', () => { if (window.PhTraffic) window.PhTraffic.level = +tsel.value; });
+    row('Traffic', tsel);
     for (const [key, label, min, max, step] of SLIDERS) {
       const inp = document.createElement('input');
       Object.assign(inp, { type: 'range', min, max, step, value: mix[key] });
@@ -912,11 +1077,25 @@
       inp.title = 'Double-click to reset';
       row(label, inp, val);
     }
-    for (const [key, label] of [['ambienceRoom', 'Ambience room'], ['actionRoom', 'Action room']]) {
+    for (const [key, label, core] of [['ambienceRoom', 'Ambience room', 'amb'], ['actionRoom', 'Action room', 'act']]) {
       const sel = document.createElement('select');
       css(sel, { ...chrome, padding: '2px' });
-      for (const k of ROOMS) sel.add(new Option(window.PH_SPU_TABLES ? window.PH_SPU_TABLES.REVERB_PRESETS[k].name : k, k, false, mix[key] === k));
-      sel.addEventListener('change', () => { mix[key] = sel.value; saveMix(); applyMix(key); });
+      if (engineNow === 'n64' && window.PhN64) {
+        // The game's own reverb settings, described by what they are (Star Fox 64's by stage).
+        const g = window.PhN64.GAMES[mix.crystalProc], cur = n64Room(core);
+        sel.add(new Option('Off', 'off', false, cur === 'off'));
+        g.settings.forEach(([delay, decay, rtl, ltr, lpL, lpR, name], i) => {
+          const desc = `${Math.round(delay / g.rate * 1000)} ms, decay ${Math.round(decay / 327.68)}%${rtl || ltr ? ', cross-fed' : ''}${lpL || lpR ? ', low-passed' : ''}`;
+          sel.add(new Option(name ? `${name} (${desc})` : desc, String(i), false, String(cur) === String(i)));
+        });
+        sel.addEventListener('change', () => {
+          mix.n64Rooms = mix.n64Rooms || {}; (mix.n64Rooms[mix.crystalProc] ||= {})[core] = sel.value === 'off' ? 'off' : +sel.value;
+          saveMix(); applyMix(key);
+        });
+      } else {
+        for (const k of ROOMS) sel.add(new Option(window.PH_SPU_TABLES ? window.PH_SPU_TABLES.REVERB_PRESETS[k].name : k, k, false, mix[key] === k));
+        sel.addEventListener('change', () => { mix[key] = sel.value; saveMix(); applyMix(key); });
+      }
       row(label, sel);
     }
     const rsel = document.createElement('select');
@@ -927,17 +1106,19 @@
     row('Sample rate', rsel);
     const info = document.createElement('div');
     css(info, { color: '#7f8ca8', fontSize: '12px', margin: '8px 0 6px', lineHeight: '1.4' });
-    const c = audioPath.context, chip = audioPath.chip, era = chip === 48000 ? 'PS2 clock' : 'PS1 clock';
+    const c = audioPath.context, chip = audioPath.chip, era = engineNow === 'n64' ? 'N64 audio interface' : chip === 48000 ? 'PS2 clock' : 'PS1 clock';
     const how = !c ? '' : c === chip ? 'native, nothing converted'
       : c % chip === 0 ? `an exact ${c / chip}x step up to ${c / 1000} kHz`
       : `one windowed-sinc conversion to ${c / 1000} kHz (measured over 110 dB clean)`;
     const sim = c && audioPath.device && c !== audioPath.device
       ? ` Simulating ${/^(8|11|18)/.test(String(c / 1000)) ? 'an' : 'a'} ${c / 1000} kHz setup: your browser converts the result to your real ${audioPath.device / 1000} kHz at the very end.` : '';
     info.textContent = !c ? 'Turn sound on to see the audio path.'
-      : `Running at ${c / 1000} kHz. Chip on the ${era} (${chip / 1000} kHz): ${how}.${sim} Output latency about ${audioPath.latencyMs} ms.`;
+      : engineNow === 'n64'
+        ? `Running at ${c / 1000} kHz. Nintendo 64 (${N64_NAMES[mix.crystalProc]}'s sound driver): VADPCM instruments made at 22.05 kHz, mixed at the audio interface's ${(chip / 1000).toFixed(3)} kHz (the NTSC video clock / ${Math.round(48681812 / chip)}) with the game's own reverb; one windowed-sinc conversion to ${c / 1000} kHz.${sim} Output latency about ${audioPath.latencyMs} ms.`
+        : `Running at ${c / 1000} kHz. Chip on the ${era} (${chip / 1000} kHz): ${how}.${sim} Output latency about ${audioPath.latencyMs} ms.`;
     panel.append(info);
     const b = (label, fn) => { const x = document.createElement('button'); x.textContent = label; css(x, { ...chrome, padding: '3px 8px', marginRight: '6px', cursor: 'pointer' }); x.addEventListener('click', fn); panel.append(x); return x; };
-    b('Reset', () => { mix = { ...DEFAULTS }; saveMix(); applyMix(); buildPanel(); });
+    b('Reset', () => { mix = { ...DEFAULTS, chain: mix.chain, enemies: mix.enemies, friendlies: mix.friendlies }; saveMix(); applyMix(); buildPanel(); });
     const copy = b('Copy settings', async () => {
       try { await navigator.clipboard.writeText(JSON.stringify(mix)); copy.textContent = 'Copied'; } catch { copy.textContent = 'Copy failed'; }
       setTimeout(() => { copy.textContent = 'Copy settings'; }, 1500);
@@ -958,7 +1139,8 @@
   // Resource readout, left of the chord: what is using the machine, and which part. Frame costs come
   // from timing every animation-frame callback (the game's tick, the background's draw, this page's
   // own UI); the sound's comes from the audio thread timing itself. Updated once a second.
-  const res = { sndBusy: 0, sndDt: 0, asleep: [0, 0], frames: 0, ms: { game: 0, background: 0, 'sound UI': 0, other: 0 }, since: performance.now(), text: '' };
+  const res = { sndBusy: 0, sndDt: 0, asleep: [0, 0], frames: 0, ms: { game: 0, background: 0, 'sound UI': 0, other: 0 }, since: performance.now(), text: '',
+                qa: [], qb: [], peak: 0, ms2: 0, n2: 0 };
   {
     const raf = window.requestAnimationFrame.bind(window);
     const label = cb => cb.name === 'tick' ? 'game' : cb.name === 'draw' ? 'background' : cb.name === 'followHud' ? 'sound UI' : 'other';
@@ -973,10 +1155,20 @@
     const chip = (v, z) => z ? 'zz' : String(v);
     const mem = performance.memory ? ' \u00b7 heap ' + Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : '';
     const fps = Math.round(res.frames / secs), vs = `${chip(v0, res.asleep[0])}+${chip(v1, res.asleep[1])}`;
+    // What the sound is responding to and putting out: queries a minute (the data), how many owners
+    // are holding the chord, the output level after the chip trim, the scape, the device rate, the
+    // Bluetooth/output lead, and dropouts (Chrome reports them).
+    for (const q of [res.qa, res.qb]) while (q.length && now - q[0] > 60000) q.shift();
+    const owners = slots.filter(sl => sl.key && !sl.key.includes('#') && sl.level > 0.02).length;
+    const db = v => v > 0 ? Math.round(20 * Math.log10(v * CHIP_TRIM)) : -120;
+    const rms = res.n2 ? db(Math.sqrt(res.ms2 / res.n2)) : -120, pk = db(res.peak);
+    const drops = ctx && ctx.playoutStats ? ` \u00b7 dropouts ${ctx.playoutStats.fallbackFramesEvents}` : '';
+    const lead = Math.round(ahead());
     res.text = innerWidth < 760
-      ? `${fps}fps g${ms('game')} bg${ms('background')} snd${snd} v${vs}  `
-      : `${fps} fps \u00b7 game ${ms('game')} \u00b7 bg ${ms('background')} ms/frame \u00b7 sound ${snd} cpu, voices ${vs}${mem}   `;
-    res.frames = 0; res.sndBusy = 0; res.sndDt = 0; for (const k in res.ms) res.ms[k] = 0; res.since = now;
+      ? `${fps}fps g${ms('game')} bg${ms('background')} snd${snd} v${vs} ${res.qa.length}+${res.qb.length}/m ${rms}dB  `
+      : `${scape().name}${engineNow === 'n64' ? ` \u00b7 N64 ${N64_NAMES[mix.crystalProc]}` : mix.chain ? ' \u00b7 chained' : ''} \u00b7 ${ctx ? ctx.sampleRate / 1000 : '-'} kHz \u00b7 ${res.qa.length} allowed + ${res.qb.length} blocked /min${window.PhTraffic && window.PhTraffic.level ? (window.PhTraffic.level === 1 ? ' (busier)' : ' (way busier)') : ''} \u00b7 chord ${owners} owners \u00b7 out ${rms} dB (peak ${pk})${lead ? ` \u00b7 lead ${lead} ms` : ''}${drops}\n` +
+        `${fps} fps \u00b7 game ${ms('game')} \u00b7 bg ${ms('background')} ms/frame \u00b7 sound ${snd} cpu, voices ${vs}${mem}   `;
+    res.frames = 0; res.sndBusy = 0; res.sndDt = 0; for (const k in res.ms) res.ms[k] = 0; res.since = now; res.peak = 0; res.ms2 = 0; res.n2 = 0;
     return res.text;
   }
   const chordTag = document.createElement('div');
@@ -1005,8 +1197,10 @@
 
   let reviveHooked = false, revive = () => {};
   async function start() {
+    engineNow = ENGINE();
     await loadScript(url('spu-tables.js'));
     await loadScript(url('spu-core.js'));
+    if (engineNow === 'n64') await loadScript(url('n64-core.js'));
     // Run at the device's own rate, and clock the chip to match it: a 48 kHz family device
     // gets the PS2's 48 kHz clock, a 44.1 kHz family device the PS1's. Then nothing is
     // converted, or only an exact 2x or 4x step (88.2, 96, 176.4, 192 kHz). Any other rate
@@ -1019,10 +1213,11 @@
     try { ctx = new AudioContext({ sampleRate: want, latencyHint: 'balanced' }); } catch { ctx = new AudioContext(); }
     audioPath.context = ctx.sampleRate;
     if (!audioPath.device) audioPath.device = ctx.sampleRate;
-    RATE = audioPath.chip = ctx.sampleRate % 48000 === 0 ? 48000 : 44100;
+    if (engineNow === 'n64') { audioPath.chip = window.PhN64.aiRate(window.PhN64.GAMES[mix.crystalProc].rate); RATE = 22050; }
+    else RATE = audioPath.chip = ctx.sampleRate % 48000 === 0 ? 48000 : 44100;
     audioPath.latencyMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
-    for (const f of ['spu-tables.js', 'spu-core.js', 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
-    node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { cores: CORES, chipRate: RATE } });
+    for (const f of ['spu-tables.js', 'spu-core.js', ...(engineNow === 'n64' ? ['n64-core.js'] : []), 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
+    node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { cores: CORES, chipRate: audioPath.chip, engine: engineNow } });
     stage = ctx.createGain(); stage.gain.value = CHIP_TRIM;
     // No compressor: it pumped (audible ducking). Levels are set by the mix itself, and a
     // limiter sits at -1 dBFS purely as a safety ceiling; measured peaks stay far below it.
@@ -1038,19 +1233,19 @@
         workletVersion = m.version || 0;
         if (workletVersion !== WORKLET_VERSION) { btn.textContent = '\u266A Sound: reload (stale files)'; console.warn('SPU: worklet version', workletVersion, 'expected', WORKLET_VERSION); }
       }
-      else if (m.op === 'status') { env.set(m.env); res.sndBusy += m.busy || 0; res.sndDt += m.dt || 20; res.asleep = m.asleep || res.asleep; if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
+      else if (m.op === 'status') { env.set(m.env); res.sndBusy += m.busy || 0; res.peak = Math.max(res.peak, m.peak || 0); res.ms2 += m.ms || 0; res.n2++; res.sndDt += m.dt || 20; res.asleep = m.asleep || res.asleep; if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
       else if (m.op === 'error') console.warn('SPU:', m.message);
     };
-    const set = instruments(window.PhSpu.encodeAdpcm);
+    const set = instruments(engineNow === 'n64' ? (src, o) => window.PhN64.encodeVadpcm(src, { ...o, rate: RATE }) : window.PhSpu.encodeAdpcm);
     // Each core gets only the samples it plays. Sample RAM must stay below the largest reverb work
     // area (Space Echo, F6C0h bytes at the top of the 512 KB).
-    const AMB_ONLY = new Set(['pad', 'glass', 'warm']), BOTH = new Set(['sine']);
+    const AMB_ONLY = new Set(['pad', 'glass', 'warm', 'pad_hi', 'glass_hi', 'warm_hi', 'pad_hi2', 'glass_hi2', 'warm_hi2']), BOTH = new Set(['sine']);
     for (let core = 0; core < CORES; core++) {
       regs(core, [[A.ATTR, ATTR_ON], [A.MVOLL, 0x3FFF], [A.MVOLR, 0x3FFF]]);
       let addr = 0x1010;
       for (const [key, inst] of Object.entries(set)) {
         if (!BOTH.has(key) && (core === AMB) !== AMB_ONLY.has(key)) continue;
-        if (addr + inst.data.length > 0x80000 - 0xF6C0) { console.warn('SPU: sample RAM full, skipped', key); continue; }
+        if (addr + inst.data.length > (engineNow === 'n64' ? 0x80000 : 0x80000 - 0xF6C0)) { console.warn('SPU: sample RAM full, skipped', key); continue; }
         node.port.postMessage({ op: 'ram', core, addr, data: inst.data });
         bank[core][key] = { addr, hz: inst.hz };
         addr = (addr + inst.data.length + 15) & ~15;
@@ -1065,12 +1260,19 @@
       document.addEventListener('visibilitychange', () => { if (!document.hidden) revive(); });
       document.addEventListener('pointerdown', () => revive(), { passive: true });
     }
+    room[0] = room[1] = null;
     applyMix();
     startBed();
     if (panel.style.display !== 'none') buildPanel();
   }
 
   // Rebuild everything at a new rate (from the Mix panel), keeping sound on if it was.
+  // An engine change (Crystal to or from N64 processing, or a different N64 game's output rate) rebuilds
+  // the audio: fade out over about 150 ms first, so the switch is a quick dip, not a cut.
+  async function restartSmooth() {
+    if (master && ctx) { master.gain.setTargetAtTime(0, ctx.currentTime, 0.04); await new Promise(r => setTimeout(r, 180)); }
+    await restart();
+  }
   async function restart() {
     const wasOn = on;
     bedRunning = false;
@@ -1096,7 +1298,14 @@
   });
 
   // debug(): a snapshot for checking the preview live (worklet version, sounding voices per core).
-  const debug = () => ({ workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
+  function setScape(name) {
+    if (!SCAPES[name]) return Object.keys(SCAPES);
+    mix = { ...mix, ...SCAPES[name].mix, scape: name }; DEFAULTS = defaultsFor(name);
+    saveMix();
+    if (ctx && ENGINE() !== engineNow) restartSmooth(); else applyMix();
+    return name;
+  }
+  const debug = () => ({ clamped, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
     sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
   // How far ahead the game should start sounds it can see coming: the output's latency (Bluetooth
   // headphones report 150-250 ms here), so the sound reaches the ears with the picture. Where the
@@ -1108,5 +1317,6 @@
   }
   window.PhSound = { ship, shot, boom, missile, drone, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
+    setScape,
     tryChord: name => (name in CHORDS ? auditionChord(name) : Object.keys(CHORDS)) };
 })();

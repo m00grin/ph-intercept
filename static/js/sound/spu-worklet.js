@@ -40,9 +40,12 @@
     constructor(options) {
       super();
       const n = Math.max(1, Math.min(2, (options.processorOptions && options.processorOptions.cores) || 1));
-      this.cores = Array.from({ length: n }, () => new SPU({ precise: true }));
-      this.o = [0, 0];
       const chipRate = (options.processorOptions && options.processorOptions.chipRate) || 44100;
+      // Which hardware runs here: the PlayStation chip, or (Crystal's N64 processing) the Nintendo 64 model
+      // in n64-core.js. Both take the same register writes, sample uploads, and room settings.
+      const engine = (options.processorOptions && options.processorOptions.engine) || 'ps1';
+      this.cores = Array.from({ length: n }, () => engine === 'n64' ? new globalThis.PhN64.Synth(chipRate) : new SPU({ precise: true }));
+      this.o = [0, 0];
       this.ratio = chipRate / sampleRate;   // chip samples per output sample
       if (this.ratio !== 1) {
         this.table = sincTable(Math.min(1, 1 / this.ratio) * 0.94);
@@ -78,7 +81,8 @@
       // but a quantum's start lands anywhere within one, so the sum is right on average.
       this.clock = globalThis.performance && performance.now ? () => performance.now() : () => Date.now();
       this.busy = 0;
-      this.port.postMessage({ op: 'hello', version: 6 }); // must match WORKLET_VERSION in sound.js
+      this.chain = 0; this.chainTarget = 0; this.chainK = 1 - Math.exp(-1 / (0.05 * chipRate));
+      this.port.postMessage({ op: 'hello', version: 8 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -92,7 +96,12 @@
           if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard });
           else for (const [a, v] of m.list) spu.write16(a, v);
         }
-        else if (m.op === 'reverb') spu.loadReverbPreset(m.key);
+        else if (m.op === 'reverb') {
+          // A room swap can be timed (the page fades the reverb out first, then swaps it while silent).
+          if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, reverb: m.key });
+          else spu.loadReverbPreset(m.key);
+        }
+        else if (m.op === 'chain') this.chainTarget = +m.amount || 0; // glides there (see chip())
       } catch (err) {
         this.port.postMessage({ op: 'error', message: String(err && err.message || err) });
       }
@@ -103,6 +112,17 @@
       let l = 0, r = 0;
       const o = this.o;
       for (let c = 0; c < this.cores.length; c++) {
+        // PS2 (SPU2) chaining: core 0's whole output (voices and its reverb) also feeds core 1's reverb.
+        if (c === 1 && this.chain !== this.chainTarget) {
+          // The chain amount glides over about 50 ms, so switching it on or off never steps.
+          this.chain += (this.chainTarget - this.chain) * this.chainK;
+          if (Math.abs(this.chain - this.chainTarget) < 1e-4) { this.chain = this.chainTarget; if (!this.chain) this.cores[1].extWetL = this.cores[1].extWetR = 0; }
+        }
+        if (c === 1 && this.chain) {
+          const cl = l * this.chain, cr = r * this.chain;
+          this.cores[1].extWetL = cl; this.cores[1].extWetR = cr;
+          if (this.asleep[1] && (cl > 1 || cl < -1 || cr > 1 || cr < -1)) this.wake(1);
+        }
         if (this.asleep[c]) continue;
         this.cores[c].tick(o); l += o[0]; r += o[1];
         const a = Math.abs(o[0]) + Math.abs(o[1]); if (a > this.cmax[c]) this.cmax[c] = a;
@@ -132,8 +152,7 @@
         this.quiet[c] = idle ? this.quiet[c] + frames : 0;
         if (this.quiet[c] >= sampleRate) {
           this.asleep[c] = 1;
-          if (spu.revBuf) spu.revBuf.fill(0); else spu.ram16.fill(0, 0x40000 - (0xF6C0 >> 1));
-          spu.firInL.fill(0); spu.firInR.fill(0); spu.firOutL.fill(0); spu.firOutR.fill(0); spu.revL = spu.revR = 0;
+          spu.sleepReset();
         }
       }
     }
@@ -144,6 +163,7 @@
       for (const q of this.queue) {
         if (q.at > this.chipSamples) { keep.push(q); continue; }
         if (q.guard && this.gen[q.core][q.guard.n] !== q.guard.g) continue;
+        if (q.reverb) { this.wake(q.core); this.cores[q.core].loadReverbPreset(q.reverb); continue; }
         this.wake(q.core);
         for (const [a, v] of q.list) this.cores[q.core].write16(a, v);
       }
