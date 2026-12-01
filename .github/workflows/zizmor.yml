@@ -1,0 +1,45 @@
+name: zizmor
+
+on:
+  push:
+    branches: [develop, main]
+    paths:
+      - ".github/workflows/**"
+      - ".github/dependabot.yml"
+      - ".github/zizmor.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  zizmor:
+    name: Static analysis of GitHub Actions workflows
+    runs-on: self-hosted
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python with pip
+        run: |
+          if ! python3 -m venv "$RUNNER_TEMP/zizmor-py"; then
+            echo "::error title=Python venv::The runner cannot create a Python venv. On vega: sudo apt install python3-venv"
+            exit 1
+          fi
+          echo "$RUNNER_TEMP/zizmor-py/bin" >> "$GITHUB_PATH"
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: "1.33.1"
+          advanced-security: false
+          config: .github/zizmor.yml

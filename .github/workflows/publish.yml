@@ -16,6 +16,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         run: docker buildx use vega-builder 2>/dev/null || docker buildx create --name vega-builder --driver docker-container --use
@@ -87,10 +89,11 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          TAG: ${{ github.ref_name }}
         run: |
           notes=$(awk '/^## \[/{if(found) exit; found=1; next} found{print}' CHANGELOG.md)
-          if ! gh release view "${{ github.ref_name }}" --json id -q .id > /dev/null 2>&1; then
-            gh release create "${{ github.ref_name }}" \
-              --title "${{ github.ref_name }}" \
+          if ! gh release view "$TAG" --json id -q .id > /dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "$TAG" \
               --notes "$notes"
           fi

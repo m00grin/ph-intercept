@@ -1,0 +1,7 @@
+# mirror.yml runs on workflow_run, but the only workflow that triggers it is publish.yml, which
+# runs on v* tag pushes (write access only, never fork pull requests), and mirror.yml rejects any
+# ref that isn't a release tag like v1.2.3. So no untrusted code can start it.
+rules:
+  dangerous-triggers:
+    ignore:
+      - mirror.yml
