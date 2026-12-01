@@ -29,7 +29,7 @@
   // Two chip cores, like the PlayStation 2's sound chip: core 0 plays the ambience (allowed
   // ships), core 1 the action (blocked ships, shots, explosions), each with its own reverb.
   const CORES = 2, AMB = 0, ACT = 1;
-  let ctx = null, node = null, on = false, stage = null, master = null, analyser = null, limiter = null, recNode = null;
+  let ctx = null, node = null, on = false, stage = null, master = null, analyser = null, limiter = null, recNode = null, stereoOut = null, monoOut = null;
   const env = new Int16Array(24 * CORES);
   const busyUntil = new Float64Array(24 * CORES), offAt = new Float64Array(24 * CORES), prio = new Int8Array(24 * CORES);
   const non = [0, 0], eon = [0, 0], rr = [0, 0];
@@ -358,18 +358,21 @@
   try { Object.assign(lab, JSON.parse(localStorage.getItem(LAB_KEY) || '{}')); } catch {}
   const saveLab = () => { try { localStorage.setItem(LAB_KEY, JSON.stringify(lab)); } catch {} };
   const labOn = k => engineNow === 'ps2' && !!lab[k];
-  // The ambience room: Sony's Space (SPACE, psx-spx's Space Echo; Deep space's own), PSX Doom's and Final Doom's
-  // Space settings (Space at reverb depth 0FFFh, as on Hangar and 15 other maps; Space at 1FFFh, as on Final Doom's
-  // Canyon, Catwalk, and Nessus; PsyDoom), or Metal Gear Solid's (Sony's STUDIO C at 4000h; mgs_reversing). A game
-  // setting uses its own depth (the Depth switch doesn't apply). (2026-12-01, Michael: the ones he's considering;
-  // the other Sony rooms, Sony's echo settings, and the other games' settings were tried and dropped.)
-  const LAB_ROOMS = [['', 'Space', 'sony'], ['game:doom_hangar', 'Doom', 'game', 'space_echo', 0x0FFF], ['game:fdoom_canyon', 'Final Doom', 'game', 'space_echo', 0x1FFF],
-                     ['game:mgs', 'MGS', 'game', 'studio_large', 0x4000]];
+  // The ambience room: Sony's Space (SPACE, psx-spx's Space Echo; Deep space's own) or Sony's Hall, at Deep space's
+  // own reverb level times the Depth setting. (2026-12-01, Michael narrowed it to these two; the other Sony rooms,
+  // Sony's echo settings, and the games' settings (Doom, Final Doom, MGS, CTR, TRC) were tried and dropped. Game
+  // entries, ['game:x', label, 'game', preset, depth], still work here if one comes back.)
+  const LAB_ROOMS = [['', 'Space', 'sony'], ['hall', 'Hall', 'sony']];
   if (!LAB_ROOMS.some(x => x[0] === (lab.room || ''))) lab.room = ''; // a room from before is gone: back to Space
   const labGame = () => labOn('room') ? LAB_ROOMS.find(x => x[0] === lab.room && x[2] === 'game') : null;
-  // Depth: how much of the room is heard (the reverb's output level, as games set it), x0.5, x1, or x1.6.
-  const LAB_DEPTHS = [['light', 'Light', 0.5], ['', 'Normal', 1], ['heavy', 'Heavy', 1.6]];
-  const labDepth = () => lab.depthX != null ? lab.depthX : (LAB_DEPTHS.find(d => d[0] === (lab.depth || '')) || LAB_DEPTHS[1])[2]; // depthX: any value (the loudness checks)
+  // Depth: how much of the room is heard (the reverb's output level, as games set it): x1 or x1.6.
+  const LAB_DEPTHS = [['', 'Normal', 1], ['heavy', 'Heavy', 1.6]];
+  // Settings saved from earlier labs that no longer exist go back to their default. (Stereo pairs are off:
+  // Michael didn't like them; their code is kept, unused, for now.)
+  if (!LAB_DEPTHS.some(d => d[0] === (lab.depth || ''))) lab.depth = '';
+  if (lab.xfeed && lab.xfeed !== 'cross') lab.xfeed = false;
+  lab.pairs = false;
+  const labDepth = () => lab.depthX != null ? lab.depthX : (LAB_DEPTHS.find(d => d[0] === (lab.depth || '')) || LAB_DEPTHS[0])[2]; // depthX: any value (the loudness checks)
   // Where each ambience voice sits (-1 left .. +1 right), for the cross-fed reverb sends.
   const voicePan = new Float32Array(24);
   // Split reverb sends (the SPU2 gates each voice's reverb send per side; the PS1 can't). 'cross': a voice
@@ -438,23 +441,23 @@
   // boosts compound), so each combination (sends|room|variants pairs haas) has its own trim
   // in dB, solved from its untrimmed loudness on the recorded traffic (BS.1770, the game's pacing), for both
   // sides on and for the friendlies alone (with the enemies off the ambience is the whole mix).
-  // Ordered sends x room (LAB_ROOMS order) x voice (variants pairs haas as a 3-bit number) x mode (both
-  // sides, friendlies only) x depth (light, normal, heavy), in 0.2 dB steps; and which ones are measured exactly
+  // Ordered sends (LAB_SENDS) x room (LAB_ROOMS) x voice (variants haas as a 2-bit number) x mode (both sides,
+  // friendlies only) x depth (LAB_DEPTHS), in 0.2 dB steps; and which ones are measured exactly
   // (each solved from rendered stems with BS.1770 gating), the rest estimated from a model of the stems.
-  const LAB_TRIM_B64 = 'Cf3xDAD0Ewj8FQv/FAn9FgsAFw0BGg8EC//zDQL2Ewj8Fgv/FQr/GA0BGA4CGxEFEBAQEhISGRkZHBwcGhoaHBwcHR0dHx8fERERFBQUGRkZHBwcGhoaHR0dHh4eICAgCwsLDQ0NFBQUFxcXFRUVGBgYGRkZGxsbDAwMDw8PFRUVGBgYFhYWGRkZGhoaHBwcAwMDBgYGCgoKDQ0NCgoKDQ0NDQ0NEBAQBQUFCAgICgoKDQ0NCwsLDg4ODg4OERERDwj/EQoCFxAIGhMKGBIJGxQMGxUNHhgQEAkAEgsDGBAIGhMKGRIKGxUNHBYOHxkQEhISFBQUGxsbHR0dGxsbHh4eHx8fISEhExMTFhYWGxsbHh4eHBwcHx8fHx8fIiIiEBAQEhISGBgYGxsbGRkZGxsbHBwcHx8fEBAQExMTGBgYGxsbGhoaHBwcHR0dICAgBwcHCQkJDg4OERERDw8PEhISEhISFRUVBwcHCgoKDg4OEREREBAQExMTEhISFRUVCv7yDAH1Ewn9FgsAFAn9FgsAFw0CGhAFCwD0DgP3FAn+FwwBFQr+Fw0BGQ4DGxEGEBAQExMTGRkZHBwcGhoaHBwcHR0dICAgERERFBQUGhoaHBwcGhoaHR0dHh4eISEhCwsLDg4OFRUVGBgYFRUVGBgYGRkZHBwcDQ0NDw8PFRUVGBgYFhYWGRkZGhoaHR0dBAQEBwcHCwsLDg4OCgoKDQ0NDg4OERERBgYGCQkJCwsLDg4OCwsLDg4ODw8PEhIS';
-  const LAB_EXACT_B64 = '////////////////';
+  const LAB_TRIM_B64 = 'AfQA9AT4C/8A9AL2BfoL/w4DDgMVCBkNDQIQBRUJGA0MBAoCDQQTCgwFCwMOBRMKEgoSCRcOGxISChMKGA8bEQ==';
+  const LAB_EXACT_B64 = '//8=';
   const b64 = t => Uint8Array.from(atob(t), ch => ch.charCodeAt(0));
-  const LAB_TRIM = new Int8Array(b64(LAB_TRIM_B64).buffer), LAB_EXACT = b64(LAB_EXACT_B64), LAB_SENDS = [false, 'cross', 'same'];
+  const LAB_TRIM = new Int8Array(b64(LAB_TRIM_B64).buffer), LAB_EXACT = b64(LAB_EXACT_B64), LAB_SENDS = [false, 'cross'];
   function labIndex() {
     const s = LAB_SENDS.indexOf(lab.xfeed || false), r = LAB_ROOMS.findIndex(x => x[0] === (lab.room || ''));
-    return s < 0 || r < 0 ? -1 : (s * LAB_ROOMS.length + r) * 8 + ((+!!lab.variants << 2) | (+!!lab.pairs << 1) | +!!lab.haas);
+    return s < 0 || r < 0 ? -1 : (s * LAB_ROOMS.length + r) * 4 + ((+!!lab.variants << 1) | +!!lab.haas);
   }
   // With the enemies off the ambience is the whole mix, so it has its own trims. (Enemies only: the switches change
   // nothing audible.) notrim: measuring the untrimmed level (the checks).
   function labTrimDb() {
     if (engineNow !== 'ps2' || lab.notrim) return 0;
-    const c = labIndex(), d = LAB_DEPTHS.findIndex(x => x[0] === (lab.depth || ''));
-    return c < 0 ? 0 : LAB_TRIM[c * 6 + (mix.enemies ? 0 : 3) + (d < 0 ? 1 : d)] * 0.2;
+    const c = labIndex(), d = Math.max(0, LAB_DEPTHS.findIndex(x => x[0] === (lab.depth || ''))), D = LAB_DEPTHS.length;
+    return c < 0 ? 0 : LAB_TRIM[c * 2 * D + (mix.enemies ? 0 : D) + d] * 0.2;
   }
   const labExact = () => { const c = labIndex(); return c >= 0 && !!(LAB_EXACT[c >> 3] & (1 << (c & 7))); };
 
@@ -612,6 +615,7 @@
   const modeTrimDb = () => (MODE_TRIM_DB[mix.scape] || {})[playMode()] || 0;
   function applyMix(what) {
     if (!node) return;
+    if (!what || what === 'mono') { stereoOut.gain.setTargetAtTime(mix.mono ? 0 : 1, ctx.currentTime, 0.015); monoOut.gain.setTargetAtTime(mix.mono ? 1 : 0, ctx.currentTime, 0.015); }
     // The best of both: the PlayStation chip, clocked to the device (PS1 44.1 kHz or PS2 48 kHz, nothing
     // resampled), with the PS2's core chaining: the ambience chip's whole output also feeds the action
     // chip's reverb, a second room behind the first. Trimmed by its measured extra loudness per scape, so
@@ -1171,6 +1175,9 @@
   // A/B lab switches, live. The cross-fed sends change under a quick dip of the ambience reverb (120 ms
   // down, swap, 400 ms back), so the change is heard as a breath, never a click.
   function labSet(k, v) {
+    // Only the lab's current choices (a setting from an older lab, or a typo from the console, is refused).
+    const ok = { room: LAB_ROOMS.map(x => x[0]), depth: LAB_DEPTHS.map(x => x[0]), xfeed: [false, 'cross'], variants: [false, true], haas: [false, true] }[k];
+    if (!ok || !ok.includes(v)) return;
     lab[k] = v; saveLab();
     if (!node || engineNow !== 'ps2') return;
     if (k === 'xfeed') {
@@ -1483,8 +1490,8 @@
     const bar = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 18px', paddingBottom: '7px', borderBottom: `1px solid ${RULE}` });
     // What plays: everything, the enemies (blocked ships, shots, explosions, drones), the friendlies
     // (allowed ships and the chord). A muted side's chip goes to sleep, so it costs nothing.
-    const tog = (label, get, set) => {
-      const l = mk('label', { display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', color: TXT });
+    const tog = (label, get, set, tip) => {
+      const l = mk('label', { display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', color: TXT }); if (tip) l.title = tip;
       const c = document.createElement('input'); c.type = 'checkbox'; c.checked = get();
       c.addEventListener('change', () => set(c.checked)); l.append(c, document.createTextNode(label)); bar.append(l); return c;
     };
@@ -1492,6 +1499,9 @@
     soundBox = tog('Sound', () => on, v => { if (v !== on) btn.click(); });
     tog('Enemies', () => mix.enemies, v => { mix.enemies = v; saveMix(); applyMix('mode'); });
     tog('Friendlies', () => mix.friendlies, v => { mix.friendlies = v; saveMix(); applyMix('mode'); });
+    // A listening check, every scape: the output summed to mono.
+    tog('Mono', () => !!mix.mono, v => { mix.mono = v; saveMix(); applyMix('mono'); },
+      'Sum the output to mono, as a mono speaker or a phone plays it (left + right, halved). A check for how the stereo tricks survive; the meters and the recorder still see the stereo mix. Off again on reload.');
     const sel = (opts, cur, onChange) => {
       const x = document.createElement('select'); css(x, { ...chrome, padding: '3px 4px' });
       for (const [v, label] of opts) x.add(new Option(label, v, false, v === cur));
@@ -1521,16 +1531,14 @@
         btns.forEach(([v, b]) => b.addEventListener('click', () => { pick(v); paint(v); }));
         paint(cur); g.append(document.createTextNode(label), box); strip.append(g);
       };
-      seg('Sends', [[false, 'Normal'], ['cross', 'Cross'], ['same', 'Same']], lab.xfeed || false, v => labSet('xfeed', v),
-        'Which side of the room each voice feeds (the SPU2 gates a voice\'s reverb send per side). Cross: a voice left of centre feeds only the right side, and the other way round. Same side: only its own side. The room level is matched to Normal. Switching dips the reverb for half a second.');
+      seg('Sends', [[false, 'Normal'], ['cross', 'Cross']], lab.xfeed || false, v => labSet('xfeed', v),
+        'Which side of the room each voice feeds (the SPU2 gates a voice\'s reverb send per side). Normal: as Sony\'s library sets it. Cross: a voice left of centre feeds only the right half of the room, and the other way round, so a side sound\'s echo blooms on the far side. Level-matched. Switching dips the reverb for half a second.');
       seg('Room', LAB_ROOMS.map(([v, t]) => [v, t]), lab.room || '', v => labSet('room', v),
-        'The ambience room. Space: Sony\'s SPACE (psx-spx\'s Space Echo), Deep space\'s own. Doom: PSX Doom\'s Space at reverb depth 0FFFh (Hangar and 15 other maps). Final Doom: Space at 1FFFh (Canyon, Catwalk, Nessus). MGS: Metal Gear Solid\'s Sony STUDIO C at 4000h. The games\' settings are from their decompilations and use their own depth, so Depth doesn\'t apply. Switching fades the room out and back in over about 2 s.');
+        'The ambience room, both Sony\'s presets. Space (psx-spx\'s Space Echo): Deep space\'s own, long and echoey. Hall: smoother and denser, a big room without distinct echoes. Level-matched. Switching fades the room out and back in over about 2 s.');
       seg('Depth', LAB_DEPTHS.map(([v, t]) => [v, t]), lab.depth || '', v => labSet('depth', v),
-        'How much of the room is heard: the reverb\'s output level, the setting games chose per scene (x0.5, x1, x1.6). Glides over about 0.2 s.');
+        'How much of the room is heard: the reverb\'s output level (x1, or x1.6 for Heavy). Level-matched. Glides over about 0.2 s.');
       seg('Variants', [[false, 'Off'], [true, 'On']], !!lab.variants, v => labSet('variants', v),
         'Each domain gets its own version of the 8 s pad, breathing at its own rates. New notes and chord voices pick it up, so it phases in over about half a minute.');
-      seg('Pairs', [[false, 'Off'], [true, 'On']], !!lab.pairs, v => labSet('pairs', v),
-        'The four main chord voices each get a partner voice on another variant, the two spread apart around the voice\'s place. Opens and closes over about a second.');
       seg('Haas', [[false, 'Off'], [true, 'On']], !!lab.haas, v => labSet('haas', v),
         'Each friendly note as a left and a right voice, the side away from the ship up to 0.6 ms later, timed to the chip sample. New notes only.');
       panel.append(strip);
@@ -2167,7 +2175,14 @@
     const limit = limiter = ctx.createDynamicsCompressor();
     limit.threshold.value = -1; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.003; limit.release.value = 0.25;
     master = ctx.createGain();
-    node.connect(stage); stage.connect(limit); limit.connect(master); master.connect(ctx.destination);
+    node.connect(stage); stage.connect(limit); limit.connect(master);
+    // The output, stereo or summed to mono (a listening check: what a mono speaker or phone plays). The mono path
+    // is a one-channel node, which the browser fills with (left + right) / 2 and the speakers get on both sides;
+    // switching crossfades the two paths over about 50 ms. The meters and the recorder see the stereo mix.
+    stereoOut = ctx.createGain(); monoOut = ctx.createGain();
+    monoOut.channelCount = 1; monoOut.channelCountMode = 'explicit'; monoOut.channelInterpretation = 'speakers';
+    stereoOut.gain.value = mix.mono ? 0 : 1; monoOut.gain.value = mix.mono ? 1 : 0;
+    master.connect(stereoOut); master.connect(monoOut); stereoOut.connect(ctx.destination); monoOut.connect(ctx.destination);
     // The Sound lab's spectrum taps the final output (it's only read while the lab is open).
     analyser = ctx.createAnalyser(); analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0.5; master.connect(analyser);
     // The recorder keeps the last 15 s of what is played, for the Sound lab's Save button.
