@@ -1087,6 +1087,11 @@
     }
     if (list.length) regs(AMB, labOn('xfeed') ? list.concat(sendList(AMB)) : list, { gen: gens });
   }
+  // The two settings the A/B strip switches between, and applying one: depth first, so the cross-fed sends' reverb
+  // dip comes back up to the new depth's level; only what changes is touched.
+  const LAB_AB = [{ label: 'A: normal \u00b7 normal \u00b7 off', set: { xfeed: false, depth: '', variants: false } },
+                  { label: 'B: cross \u00b7 heavy \u00b7 on', set: { xfeed: 'cross', depth: 'heavy', variants: true } }];
+  function labPreset(p) { for (const k of ['depth', 'variants', 'xfeed']) if ((lab[k] || false) !== (p.set[k] || false)) labSet(k, p.set[k]); }
   // A/B lab switches, live. The cross-fed sends change under a quick dip of the ambience reverb (120 ms
   // down, swap, 400 ms back), so the change is heard as a breath, never a click.
   function labSet(k, v) {
@@ -1427,12 +1432,11 @@
         btns.forEach(([v, b]) => b.addEventListener('click', () => { pick(v); paint(v); }));
         paint(cur); g.append(document.createTextNode(label), box); strip.append(g);
       };
-      seg('Sends', [[false, 'Normal'], ['cross', 'Cross']], lab.xfeed || false, v => labSet('xfeed', v),
-        'Which side of the room each voice feeds (the SPU2 gates a voice\'s reverb send per side). Normal: as Sony\'s library sets it. Cross: a voice left of centre feeds only the right half of the room, and the other way round, so a side sound\'s echo blooms on the far side. Level-matched. Switching dips the reverb for half a second.');
-      seg('Depth', LAB_DEPTHS.map(([v, t]) => [v, t]), lab.depth || '', v => labSet('depth', v),
-        'How much of the room is heard: the reverb\'s output level (x1, or x1.6 for Heavy). Level-matched. Glides over about 0.2 s.');
-      seg('Variants', [[false, 'Off'], [true, 'On']], !!lab.variants, v => labSet('variants', v),
-        'Each domain gets its own version of the 8 s pad, breathing at its own rates. New notes and chord voices pick it up, so it phases in over about half a minute.');
+      // One click between Michael's two candidates (2026-12-01): A = sends Normal, depth Normal, variants Off;
+      // B = sends Cross, depth Heavy, variants On. Both level-matched by ear.
+      const now = LAB_AB.findIndex(p => Object.entries(p.set).every(([k, v]) => (lab[k] || false) === (v || false)));
+      seg('', LAB_AB.map((p, i) => [i, p.label]), now, i => labPreset(LAB_AB[i]),
+        'A: sends Normal, depth Normal, variants Off. B: sends Cross (a side voice\'s echo blooms on the far side), depth Heavy (x1.6 reverb), variants On (each domain\'s pad breathes at its own rate). Level-matched by ear. The reverb dips for half a second as it switches; variants reach new notes and chord voices as they come, over about half a minute.');
       panel.append(strip);
     }
     panel.append(infoBox);
@@ -2202,6 +2206,6 @@
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
     setScape,
     // The Deep space A/B lab from the console: PhSound.lab() shows it, PhSound.lab('variants', true) sets one.
-    lab: (k, v) => k === undefined ? { ...lab } : labSet(k, v),
+    lab: (k, v) => k === undefined ? { ...lab } : k === 'A' || k === 'B' ? labPreset(LAB_AB[k === 'A' ? 0 : 1]) : labSet(k, v),
     tryChord: name => (name in CHORDS ? auditionChord(name) : Object.keys(CHORDS)) };
 })();
