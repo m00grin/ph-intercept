@@ -176,7 +176,7 @@
       this.firOutL = new Buf(64); this.firOutR = new Buf(64);
       this.firPos = 0; this.oddParity = 1;
       this.revL = 0; this.revR = 0;    // latest reverb output (22.05 kHz)
-      this.extWetL = 0; this.extWetR = 0; // SPU2 core chaining input (see tick)
+      this.extWetL = -0; this.extWetR = -0; // SPU2 core chaining input (see tick); -0 so V8 stores them as doubles from the start (an int-to-double change mid-stream recompiled the chip loop)
     }
 
     // Called when the host puts this chip to sleep: clear the reverb's memory so it wakes from true silence.

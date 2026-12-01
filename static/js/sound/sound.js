@@ -13,7 +13,7 @@
   const ASSET_V = (document.currentScript && document.currentScript.src && new URL(document.currentScript.src).searchParams.get('v')) || '1';
   const url = f => BASE + f + '?v=' + encodeURIComponent(ASSET_V);
   // The worklet reports its version at start; a mismatch means a stale cached file.
-  const WORKLET_VERSION = 8;
+  const WORKLET_VERSION = 14;
   let workletVersion = 0;
   const TAU = Math.PI * 2;
   let RATE = 44100; // the chip clock, set at start: 44100 (PS1) or 48000 (PS2)
@@ -25,7 +25,7 @@
   // Two chip cores, like the PlayStation 2's sound chip: core 0 plays the ambience (allowed
   // ships), core 1 the action (blocked ships, shots, explosions), each with its own reverb.
   const CORES = 2, AMB = 0, ACT = 1;
-  let ctx = null, node = null, on = false, stage = null, master = null;
+  let ctx = null, node = null, on = false, stage = null, master = null, analyser = null, limiter = null, recNode = null;
   const env = new Int16Array(24 * CORES);
   const busyUntil = new Float64Array(24 * CORES), offAt = new Float64Array(24 * CORES), prio = new Int8Array(24 * CORES);
   const non = [0, 0], eon = [0, 0], rr = [0, 0];
@@ -359,16 +359,21 @@
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
     // long two-second ensemble instruments that only its larger sound memory makes room for, under Space
-    // Echo on both cores; half as many friendly notes swelling in slowly, enemies an octave down. Its away
-    // chords lean a little darker (D9sus4 gives way to Em7b6(11)).
-    deep: { name: 'Deep space', hw: 'ps2', soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: 0, bedShift: 0, attack: 16, release: 20,
-            arp: 1, noteEvery: 2, blockedShift: -12, chordSwap: { D: 'E' }, fallback: 'E',
-            mix: { ambienceRoom: 'space_echo', ambienceWash: 0.5, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
+    // Echo on both cores; half as many friendly notes swelling in slowly, enemies an octave down. It uses all
+    // four chords (Michael: D9sus4 is dark and moody enough here). Every query plays a friendly note, an
+    // octave lower than the other scapes', as a soft swell (a 2.2 s rise released at 0.9 s, peaking about 8 dB
+    // down: Michael liked it barely there, then wanted it slightly more, so gain 1 instead of 0.75). Under the
+    // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
+    // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
+    // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
+    deep: { name: 'Deep space', hw: 'ps2', soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 20, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4,
+            arp: 1, noteEvery: 1, blockedShift: -12, fallback: 'E',
+            mix: { ambienceRoom: 'space_echo', ambienceWash: 0.58, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
     crystal: { name: 'Crystal', hw: 'n64', game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
-               arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F',
+               arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.12, tilt: -0.5 } },
   };
   const MIX_BASE = { master: 1, ambience: 1, blocked: 1, shots: 1, explosions: 1, grit: 1, width: 1, rate: 'auto', v: 2,
@@ -404,19 +409,30 @@
   // of the chip's 16-bit range (worst measured peak about -5 dBFS, nothing clamps); CHIP_TRIM
   // takes the same amount back off in float, so the output level is unchanged.
   const STAGE = 2;
+  let chainOn = false;
+  // Per-scape level trim on the master: Deep space's chain made it 1.7 dB louder, and every-query friendlies at
+  // gain 1 another 2.4 LU (-22.3 vs -24.7 LUFS on the recorded traffic), so it plays at its earlier loudness.
+  const CHAIN_TRIM_DB = { deep: -4.1 };
   function applyMix(what) {
     if (!node) return;
     // The best of both: the PlayStation chip, clocked to the device (PS1 44.1 kHz or PS2 48 kHz, nothing
     // resampled), with the PS2's core chaining: the ambience chip's whole output also feeds the action
     // chip's reverb, a second room behind the first. Trimmed by its measured extra loudness per scape, so
     // switching it compares character, not level.
-    const CHAIN_TRIM_DB = { deep: -1.7 };
     // Every change glides (no steps, so no pops): the master level over about 50 ms, the chain amount in
     // the audio thread, and the reverb as below.
     const chained = scape().hw === 'ps2' && engineNow !== 'n64';
     if (!what || what === 'master' || what === 'chain') master.gain.setTargetAtTime(mix.master * (chained ? Math.pow(10, (CHAIN_TRIM_DB[mix.scape] || 0) / 20) : 1), ctx.currentTime, 0.05);
     // (Chaining is a PS2 feature; the N64 path has its own reverb per game.)
-    if (!what || what === 'chain') node.port.postMessage({ op: 'chain', amount: chained ? 1 : 0 });
+    // Switching into a chained scape, the chain waits for the new rooms to settle (the reverbs restart at
+    // about 0.2 s) and blends in slowly: snapped on at once, the ambience reverb's first big echo hit the
+    // action reverb with its own and surged about 15 dB for a third of a second (Nebula to Deep space).
+    if (!what || what === 'chain') {
+      node.port.postMessage({ op: 'dropq', chain: true }); // a newer switch cancels a still-pending chain change
+      const switching = chained && !chainOn && room[AMB] !== null;
+      node.port.postMessage({ op: 'chain', amount: chained ? 1 : 0, ...(switching ? { delay: 1200, ms: 1500 } : {}) });
+      chainOn = chained;
+    }
     const roomKey = (k, core) => engineNow === 'n64' ? `${n64Game()}|${n64Room(core)}` : k;
     if (!what || what === 'ambienceRoom' || what === 'ambienceWash') setRoom(AMB, roomKey(mix.ambienceRoom, 'amb'), mix.ambienceWash);
     if (!what || what === 'actionRoom' || what === 'actionWash') setRoom(ACT, roomKey(mix.actionRoom, 'act'), mix.actionWash);
@@ -425,7 +441,16 @@
   // out over 160 ms, is swapped in while silent (timed on the audio thread), then fades in over 400 ms.
   // The same room is never reloaded (that would wipe its tail).
   const room = [null, null], wash = [0, 0];
+  // Where each core's reverb level is right now, from the last glide scheduled (a dropped glide stops there).
+  const washGlide = [[], []];
+  const washNow = core => {
+    const now = performance.now(), gs = washGlide[core].filter(g => now >= g.t0 + g.delay);
+    if (!gs.length) return washGlide[core].length ? washGlide[core][0].from : wash[core];
+    const g = gs[gs.length - 1], x = Math.min(1, (now - g.t0 - g.delay) / g.ms);
+    return g.from + (g.to - g.from) * x;
+  };
   function glideWash(core, from, to, ms, delay) {
+    washGlide[core].push({ t0: performance.now(), from, to, ms: Math.max(1, ms), delay: delay || 0 });
     const steps = Math.max(1, Math.round(ms / 2)), ew = v => Math.round(Math.max(0, Math.min(1, v)) * 0x7FFF); // 2 ms steps
     for (let k = 1; k <= steps; k++) {
       const v = ew(from + (to - from) * k / steps);
@@ -439,10 +464,16 @@
       glideWash(core, 0, w, 10, 0);
       return;
     }
-    if (key === room[core]) { if (w !== wash[core]) { glideWash(core, wash[core], w, 160, 0); wash[core] = w; } return; }
-    glideWash(core, wash[core], 0, 160, 0);
+    // Anything an earlier switch still has queued on this core (its fades, its room swap) is dropped first.
+    node.port.postMessage({ op: 'dropq', core, addrs: [A.EVOLL, A.EVOLR], reverb: key !== room[core] });
+    const cur = washNow(core); washGlide[core] = []; // the dropped glides are forgotten too
+    if (key === room[core]) { if (w !== wash[core] || Math.abs(cur - w) > 1e-3) { glideWash(core, cur, w, 160, 0); wash[core] = w; } return; }
+    glideWash(core, cur, 0, 160, 0);
     node.port.postMessage({ op: 'reverb', core, key, delay: 180 });
-    glideWash(core, 0, w, 400, 190);
+    // The new room starts from an empty work area; for its first moments its echoes arrive unevenly (a
+    // recording caught that as a quiet grainy flutter when it faded in at 0.2-0.6 s). It runs silent until
+    // 0.9 s, by then a smooth wash, then fades in over 1.2 s.
+    glideWash(core, 0, w, 1200, 900);
     room[core] = key; wash[core] = w;
   }
 
@@ -643,7 +674,7 @@
         play({ core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: arp > 1 ? 500 : (sc.holdMs || 900),
                vol: 670 * mix.ambience * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
                reverb: true, tilt: true, steady: true, follow,
-               adsr1: ((sc.attack + v.fl.attack) << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | ((sc.sustainStep ?? 2) << 6) | (1 << 5) | rel });
+               adsr1: ((sc.attack + v.fl.attack) << 10) | ((sc.attackStep || 0) << 8) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | ((sc.sustainStep ?? 2) << 6) | (1 << 5) | rel });
       }
       return;
     }
@@ -681,6 +712,7 @@
   const DEVICE_CHORDS = ['home', 'F', 'D', 'E'];
   // What each one really is: the domain notes (A, C, D, E, G) over that bass.
   const CHORD_NAMES = { home: 'Am7(11)', F: 'Fmaj13', D: 'D9sus4', C: 'C6/9', Bb: 'B\u266Dmaj13\u266F11', E: 'Em7\u266D6(11)' };
+  const noteName = hz => { const m = Math.round(69 + 12 * Math.log2(hz / 440)); return ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); };
   const chordSub = name => { let hz = 55 * Math.pow(2, CHORDS[name] / 12); while (hz >= 80) hz /= 2; while (hz < 40) hz *= 2; return hz; };
   const devices = new Map();
   let chord = 'home', chordSince = 0, chordHold = 300000, lead = '', lastQueryAt = 0, lastAllowedAt = 0, sinceRetire = 0, bedStartedAt = 0;
@@ -752,7 +784,13 @@
       }
     }
     // Friendlies off: the chord fades out (and the ambience chip goes to sleep once it's silent).
-    const ranked = !mix.friendlies ? [] : [...energy].filter(([, x]) => x.e > 0.15 && now >= x.restUntil).sort((a, b) => b[1].e - a[1].e).slice(0, chord === 'home' ? 5 : 4);
+    // An owner whose rest is over but whose last voice is still fading out sits this pass out, so a rest
+    // is a real breath: without it, a slow fade outlasting the rest carried the same tone on for minutes.
+    // Only while at least two other voices above 100 Hz are holding the chord, so it never thins to nothing.
+    const holding = slots.filter(sl => sl.key && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
+    // Only on a scape that asks for it (Crystal): Nebula and Deep space keep the long, slow build (Michael).
+    const fading = new Set(); if (scape().restGap && holding >= 2) for (const sl of slots) if (sl.key && sl.resting && !sl.key.includes('#') && sl.level >= 0.003) fading.add(sl.key);
+    const ranked = !mix.friendlies ? [] : [...energy].filter(([k, x]) => x.e > 0.15 && now >= x.restUntil && !fading.has(k)).sort((a, b) => b[1].e - a[1].e).slice(0, chord === 'home' ? 5 : 4);
     const want = new Map();
     for (const [k, x] of ranked) want.set(k, { x, inst: x.inst, steps: 0, gain: 1 });
     // An owner back from its rest: a fresh hold and the next companion shape. If its old voice
@@ -782,7 +820,10 @@
       const [k, x] = ranked[0];
       let hz = noteHz(x, 0);
       while (hz > 100) hz /= 2;
-      if (chord === 'home') want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35, hz, sub: true });
+      if (chord === 'home') {
+        want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35, hz, sub: true });
+        if (scape().subOctave && hz / 2 >= 27) want.set(`${k}#sub2`, { x, inst: 'sine', steps: 0, gain: 0.35 * scape().subOctave, hz: hz / 2, sub: true });
+      }
     }
     if (chord !== 'home' && mix.friendlies) {
       // Away from home, the chord's own foundation: the sub, a bass pad an octave up, and the root again
@@ -792,7 +833,11 @@
       if (e > 0.15) {
         const x = { e }, root = chordSub(chord);
         want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45, hz: root, sub: true });
-        want.set(`chord#bass@${chord}`, { x, inst: 'pad', steps: 0, gain: 0.75, hz: root * 2, sub: true });
+        if (scape().subOctave && root / 2 >= 27) want.set(`chord#sub2@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * scape().subOctave, hz: root / 2, sub: true });
+        // The bass pad breathes: on for about 60 s, out for about 30 (the sub holds the root meanwhile),
+        // so a long away stretch moves instead of droning on one held tone.
+        const bassKey = `chord#bass@${chord}`, others = slots.filter(sl => sl.key && sl.key !== bassKey && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
+        if (!scape().bassBreath || (now - chordSince) % 90000 < 60000 || others < 2) want.set(`chord#bass@${chord}`, { x, inst: 'pad', steps: 0, gain: 0.75, hz: root * 2, sub: true });
       }
       // Above the foundation, the busiest owner's own note, voiced into the chord (160-330 Hz). It rests
       // and rotates with that owner, so the away chord's colour moves with live traffic like home does.
@@ -822,8 +867,27 @@
         lockTo = slots.findIndex((o, j) => j !== n && o.key && (o.level > 0.02 || o.target > 0) && Math.abs(1200 * Math.log2(hz / o.hz)) < 50);
         if (lockTo >= 0) { hz = slots[lockTo].hz; voicing.moved++; }
       }
+      // Bass spacing: below 160 Hz, two voices a step or two apart beat (the floor pulsed at 8 to 16 Hz:
+      // two home subs a whole step apart overlapping in a handoff, or a low owner note against a low
+      // companion). A new floor voice within 2.5 semitones of one still sounding: the chord's own
+      // foundation goes in and the clashing voice is let go; a home sub waits for the old one to fade;
+      // any other voice moves up an octave.
+      if (lockTo < 0 && hz < 160) {
+        const clashes = slots.filter((o, j) => j !== n && o.key && o.level > 0.01 && o.hz < 160 && (c => c > 0.5 && c < 2.5)(Math.abs(12 * Math.log2(hz / o.hz))));
+        if (clashes.length) {
+          voicing.floor = (voicing.floor || 0) + 1;
+          if (own) for (const o of clashes) { o.target = 0; o.resting = true; }
+          else if (w.sub) { for (const o of clashes) if (o.target === 0) o.quick = true; continue; } // the old sub, already leaving, goes quickly
+          else {
+            hz *= 2;
+            // Moved up, it gets the same unison lock as any voice (else it can land a few cents off a voice there).
+            const up = slots.findIndex((o, j) => j !== n && o.key && (o.level > 0.02 || o.target > 0) && Math.abs(1200 * Math.log2(hz / o.hz)) < 50);
+            if (up >= 0) { hz = slots[up].hz; lockTo = up; voicing.moved++; }
+          }
+        }
+      }
       if (!w.steps && !w.sub) { w.x.since = now; w.x.turn = (w.x.turn || 0) + 1; }
-      Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false, pitchReg: -1, keyed: true, driftOf: lockTo >= 0 ? (slots[lockTo].driftOf ?? lockTo) : n, pan: w.sub ? 0 : PANS[n] });
+      Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false, quick: false, pitchReg: -1, keyed: true, driftOf: lockTo >= 0 ? (slots[lockTo].driftOf ?? lockTo) : n, pan: w.sub ? 0 : PANS[n] });
       // Silent retune: volume is already zero, then the voice restarts on the new note and timbre.
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(hz / inst.hz * 0x1000)], [V(n, 6), inst.addr >> 3],
                 n < 16 ? [A.KON0, 1 << n] : [A.KON1, 1 << (n - 16)]);
@@ -842,6 +906,7 @@
       if (x.e < 0.01 && performance.now() >= x.restUntil) energy.delete(k);
     }
     if ((sinceChord += dt) >= 1000) { sinceChord = 0; nextChord(performance.now()); chooseChord(); }
+    if (scape().bedArp) bedArpTick(dt);
     moveFollowers();
     // A lone chord voice with nothing else sounding (no other chord voice, no soft note) fades out
     // after 6 s instead of lingering as a single long tone.
@@ -876,11 +941,11 @@
     let total = 0;
     // Levels move smoothly in decibels: no single update changes a voice by more than 0.4 dB
     // (a fade-in starts from -54 dB and climbs), so volume steps can't tick.
-    const maxStep = Math.pow(10, 0.4 / 20);
+    const maxStep = Math.pow(10, (nowMs < bedQuickUntil ? 0.8 : 0.4) / 20); // 0.8 dB in the quick return after a restart
     for (const sl of slots) {
       const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
       // Friendlies switched off: a quick fade (the 0.4 dB step limit keeps it smooth, about 1.5 s to silence).
-      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (moodVoice ? 7000 : 2500) : moodVoice ? 7000 : sl.resting ? 6000 : 10000;
+      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? 6000 : 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
       else next = Math.max(sl.level / maxStep, Math.min(sl.level * maxStep, next));
@@ -895,8 +960,12 @@
     const gk = 1 - Math.exp(-dt / 300);
     bedGlide.tilt = bedGlide.tilt === null ? mix.tilt : bedGlide.tilt + (mix.tilt - bedGlide.tilt) * gk;
     bedGlide.amb = bedGlide.amb === null ? mix.ambience : bedGlide.amb + (mix.ambience - bedGlide.amb) * gk;
+    // The scape's chord width and drift glide too (snapped on a switch, they jumped every voice's pan: a click).
+    bedGlide.w = bedGlide.w == null ? (scape().bedWidth || 1) : bedGlide.w + ((scape().bedWidth || 1) - bedGlide.w) * gk;
+    bedGlide.d = bedGlide.d == null ? (scape().bedDrift || 0) : bedGlide.d + ((scape().bedDrift || 0) - bedGlide.d) * gk;
     slots.forEach((sl, n) => {
-      const [gl, gr] = panPos(sl.pan);
+      const low = /#(sub|bass)/.test(sl.key || ''), sw = low ? 1 : bedGlide.w, sd = low ? 0 : bedGlide.d; // the sub and bass stay centred
+      const [gl, gr] = panPos(Math.max(-1, Math.min(1, (sl.pan + sd * Math.sin(2 * Math.PI * t / (40 + ((n * 7.3) % 40)) + n * 1.7)) * sw)));
       // Slow breathing, about +-1.5 dB over 9 to 14 s, different for each voice.
       const breathe = 1 + 0.18 * Math.sin(2 * Math.PI * t / (9 + n * 0.7) + n * 1.3);
       const v = Math.min(0x3FFF, STAGE * BED_VOL * sl.level * breathe * norm * bedGlide.amb * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz, bedGlide.tilt));
@@ -922,6 +991,30 @@
     });
     if (list.length) regs(AMB, list);
   }
+  const instCache = new Map();
+  // Crystal's chord arpeggio: every 2.5 to 5 s, one of the chord's own sounding notes (above 100 Hz), raised
+  // an octave or two into the 300-900 Hz range, plays as a soft glass pluck from where that voice sits,
+  // walking up and down through the chord's notes. The chord itself holds as before; this makes it melodic,
+  // in the same plucked voice as Crystal's friendlies. Friendlies off: no arpeggio.
+  const arp = { wait: 3000, i: 0, dir: 1 };
+  function bedArpTick(dt) {
+    if ((arp.wait -= dt) > 0) return;
+    arp.wait = 2500 + Math.random() * 2500;
+    if (!mix.friendlies) return;
+    const notes = slots.filter(sl => sl.key && sl.level > 0.05 && sl.hz >= 100).sort((a, b) => a.hz - b.hz);
+    if (notes.length < 2) return;
+    if (arp.i >= notes.length) arp.i = notes.length - 1;
+    const sl = notes[arp.i];
+    arp.i += arp.dir; if (arp.i >= notes.length - 1 || arp.i <= 0) arp.dir = -arp.dir; arp.i = Math.max(0, Math.min(notes.length - 1, arp.i));
+    let hz = sl.hz; while (hz < 300) hz *= 2; while (hz > 900) hz /= 2;
+    const sc = scape();
+    play({ core: AMB, inst: 'glass', hz, x: 0.5 + sl.pan / 2, lenMs: 400, vol: 670 * mix.ambience * 0.32, reverb: true, tilt: true, steady: true,
+           adsr1: (sc.attack << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | (2 << 6) | (1 << 5) | sc.release });
+  }
+  // After an engine restart (switching to or from Crystal) the network's memory is still here, so the chord
+  // comes straight back: its voices are placed at once and rise quickly (0.6 s) for the first 4 s, instead of
+  // rebuilding from silence over several seconds.
+  let bedQuickUntil = 0;
   function startBed() {
     const pad = bank[AMB].pad, list = [];
     slots.forEach((sl, n) => {
@@ -933,6 +1026,7 @@
     eon[AMB] |= (1 << BED_VOICES) - 1;
     regs(AMB, list.concat([[A.EON0, eon[AMB] & 0xFFFF], [A.KON0, (1 << BED_VOICES) - 1]]));
     bedStartedAt = chordSince = performance.now(); chord = 'home'; chordHold = 300000;
+    if (energy.size) { bedQuickUntil = performance.now() + 4000; sinceChord = 1000; } // a restart: re-place the chord on the first tick
     bedRunning = true; // from now on bedTick runs on every status message from the audio thread
   }
 
@@ -1023,7 +1117,7 @@
 
   // ── Buttons and the mix panel ──────────────────────────────────────────
   const css = (el, st) => Object.assign(el.style, st);
-  const chrome = { font: '13px ui-monospace, monospace', color: '#d7e1f8', background: 'rgba(12,18,32,0.88)',
+  const chrome = { font: "13px 'IBM Plex Mono', ui-monospace, monospace", color: '#d7e1f8', background: 'rgba(12,18,32,0.88)',
                    border: '1px solid rgba(89,223,139,0.6)', borderRadius: '6px' };
   const btn = document.createElement('button');
   btn.textContent = '♪ Sound: off';
@@ -1032,7 +1126,7 @@
   gear.textContent = 'Sound lab';
   css(gear, { ...chrome, position: 'fixed', left: '140px', bottom: 'calc(var(--hud-h, 0px) + 10px)', zIndex: 9999, padding: '6px 10px', cursor: 'pointer' });
   const panel = document.createElement('div');
-  css(panel, { ...chrome, position: 'fixed', left: '12px', bottom: 'calc(var(--hud-h, 0px) + 50px)', zIndex: 9999, padding: '10px 12px', width: 'min(344px, calc(100vw - 24px))',
+  css(panel, { ...chrome, position: 'fixed', left: '12px', bottom: 'calc(var(--hud-h, 0px) + 50px)', zIndex: 9999, padding: '12px 16px', width: 'min(1180px, calc(100vw - 24px))',
                boxSizing: 'border-box', maxHeight: 'calc(100vh - var(--hud-h, 0px) - 70px)', overflowY: 'auto', display: 'none' });
   // Dev traffic layers: the switch's value, its label, and the short tag the readouts use.
   const TRAFFIC = [['0', 'Real only', ''], ['1', 'Busier (about 2x)', 'busier'], ['2', 'Way busier (about 5x)', 'way busier']];
@@ -1041,139 +1135,515 @@
 
   // The Sound lab: what plays, the scape, extra traffic, and a live look at the whole signal path.
   // Levels and rooms belong to the scape; there are no level sliders.
-  let infoBox = null;
+  let infoBox = null, soundBox = null, hwBadge = null, scapeSel = null;
+  // Saves the recorder's last 15 s as a 32-bit float WAV (the exact samples), with notes in its INFO comment:
+  // scape, engine, rates, dropouts, latency, and how many seconds before the end each recent switch happened.
+  function saveRecording(label) {
+    if (!recNode) { label.textContent = 'Sound is off'; return; }
+    label.textContent = 'Saving...';
+    recNode.port.onmessage = e => {
+      const { L, R, rate } = e.data, now = performance.now(), n = L.length;
+      const notes = JSON.stringify({ scape: mix.scape, hardware: scape().hw, engine: engineNow === 'n64' ? 'N64 model' : 'PlayStation SPU model', rate, chip: audioPath.chip, seconds: +(n / rate).toFixed(2),
+        savedAt: new Date().toISOString(), latencyMs: audioPath.latencyMs, dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : null, version: ASSET_V,
+        switches: switchLog.filter(s => now - s.at < n / rate * 1000 + 5000).map(s => ({ from: s.from, to: s.to, secondsBeforeEnd: +((now - s.at) / 1000).toFixed(2) })) });
+      const txt = new TextEncoder().encode(notes + '\0'), pad = txt.length & 1;
+      const info = 4 + 8 + txt.length + pad, data = n * 2 * 4, size = 4 + (8 + 18) + (8 + info) + (8 + data);
+      const buf = new ArrayBuffer(8 + size), v = new DataView(buf); let o = 0;
+      const s4 = s => { for (let i = 0; i < 4; i++) v.setUint8(o++, s.charCodeAt(i)); }, u32 = x => { v.setUint32(o, x, true); o += 4; }, u16 = x => { v.setUint16(o, x, true); o += 2; };
+      s4('RIFF'); u32(size); s4('WAVE');
+      s4('fmt '); u32(18); u16(3); u16(2); u32(rate); u32(rate * 8); u16(8); u16(32); u16(0);
+      s4('LIST'); u32(info); s4('INFO'); s4('ICMT'); u32(txt.length); new Uint8Array(buf, o, txt.length).set(txt); o += txt.length + pad;
+      s4('data'); u32(data);
+      for (let k = 0; k < n; k++) { v.setFloat32(o, L[k], true); v.setFloat32(o + 4, R[k], true); o += 8; }
+      const d = new Date(), z = x => String(x).padStart(2, '0');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+      a.download = `ph-sound-${mix.scape}-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.wav`;
+      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      label.textContent = 'Saved'; setTimeout(() => { label.textContent = 'Save last 15 s'; }, 2000);
+    };
+    recNode.port.postMessage('dump');
+  }
   function buildPanel() {
     panel.innerHTML = '';
-    const row = (label, input) => {
-      const r = document.createElement('label');
-      css(r, { display: 'grid', gridTemplateColumns: '1fr 150px', gap: '6px', alignItems: 'center', margin: '3px 0' });
-      const t = document.createElement('span'); t.textContent = label; r.append(t, input);
-      panel.append(r);
-    };
+    // Top bar: what plays, the scape, the traffic, and the hardware in use (a lit badge).
+    const bar = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 18px', paddingBottom: '9px', borderBottom: `1px solid ${RULE}` });
     // What plays: everything, the enemies (blocked ships, shots, explosions, drones), the friendlies
     // (allowed ships and the chord). A muted side's chip goes to sleep, so it costs nothing.
     const tog = (label, get, set) => {
+      const l = mk('label', { display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', color: TXT });
       const c = document.createElement('input'); c.type = 'checkbox'; c.checked = get();
-      c.addEventListener('change', () => set(c.checked)); row(label, c);
+      c.addEventListener('change', () => set(c.checked)); l.append(c, document.createTextNode(label)); bar.append(l); return c;
     };
-    tog('Sound', () => on, v => { if (v !== on) btn.click(); });
+    // Sound starts asynchronously, so this box follows the real state (see updateInfo).
+    soundBox = tog('Sound', () => on, v => { if (v !== on) btn.click(); });
     tog('Enemies', () => mix.enemies, v => { mix.enemies = v; saveMix(); });
     tog('Friendlies', () => mix.friendlies, v => { mix.friendlies = v; saveMix(); });
     const sel = (opts, cur, onChange) => {
-      const x = document.createElement('select'); css(x, { ...chrome, padding: '2px' });
+      const x = document.createElement('select'); css(x, { ...chrome, padding: '3px 4px' });
       for (const [v, label] of opts) x.add(new Option(label, v, false, v === cur));
       x.addEventListener('change', () => onChange(x.value)); return x;
     };
+    const field = (label, input) => { const l = mk('label', { display: 'inline-flex', alignItems: 'center', gap: '8px', color: KEY }); l.append(document.createTextNode(label), input); bar.append(l); };
     const HW = { ps1: 'PS1', ps2: 'PS2', n64: 'N64' };
-    row('Scape', sel(Object.entries(SCAPES).map(([k, sc]) => [k, `${sc.name} (${HW[sc.hw]})`]), mix.scape, v => { setScape(v); buildPanel(); }));
+    field('Scape', scapeSel = sel(Object.entries(SCAPES).map(([k, sc]) => [k, `${sc.name} (${HW[sc.hw]})`]), mix.scape, v => { setScape(v); buildPanel(); }));
     // Dev: extra layers of this network's own traffic on top of the real thing (see game.js).
-    row('Traffic', sel(TRAFFIC.map(([v, label]) => [v, label]), String(window.PhTraffic ? window.PhTraffic.level : 0),
+    field('Traffic', sel(TRAFFIC.map(([v, label]) => [v, label]), String(window.PhTraffic ? window.PhTraffic.level : 0),
       v => { if (window.PhTraffic) window.PhTraffic.level = +v; }));
-    infoBox = document.createElement('div');
-    css(infoBox, { color: '#9fb0c8', fontSize: '12px', margin: '4px 0 6px', lineHeight: '1.4' });
-    panel.append(infoBox);
+    hwBadge = mk('div', { marginLeft: 'auto', font: "600 12px Orbitron, ui-monospace, sans-serif", letterSpacing: '0.08em', color: 'rgba(120,255,170,0.95)',
+                          border: '1px solid rgba(50,215,120,0.55)', borderRadius: '4px', padding: '5px 12px', background: 'rgba(50,215,120,0.08)',
+                          boxShadow: '0 0 12px rgba(50,215,120,0.22), inset 0 0 10px rgba(50,215,120,0.08)', textShadow: '0 0 6px rgba(50,215,120,0.6)', whiteSpace: 'nowrap' });
+    bar.append(hwBadge);
+    infoBox = mk('div', { color: '#9fb0c8', fontSize: '14px', lineHeight: '1.4' }); view = null;
+    panel.append(bar, infoBox);
     updateInfo();
-    // Audition: switch to any chord now, with the same crossfade a real change gets.
-    const hdr = document.createElement('div'); hdr.textContent = 'Audition a chord (now: ' + CHORD_NAMES[chord] + ')';
-    css(hdr, { margin: '6px 0 4px', opacity: '0.8' }); panel.append(hdr);
-    for (const name of Object.keys(CHORDS)) {
-      const x = document.createElement('button'); x.textContent = CHORD_NAMES[name];
-      css(x, { ...chrome, padding: '3px 8px', marginRight: '6px', marginBottom: '4px', cursor: 'pointer', outline: name === chord ? '1px solid currentColor' : 'none' });
-      x.addEventListener('click', () => { auditionChord(name); buildPanel(); }); panel.append(x);
-    }
   }
-  // The live readout, refreshed every second while the lab is open: what the sound is doing now,
-  // the two chips side by side, and the signal path in order from sample to speaker. Built from DOM
-  // nodes, not HTML, since device names come from the network.
+  // The live readout: what the sound is doing now, the output on a pair of VU meters, the two chips
+  // side by side, and the signal path from sample to speaker. The layout is built once (again only
+  // when the hardware changes) and its values are updated in place, so the panel never jumps in size.
+  // Values go in as text, never HTML, since device names come from the network.
   const mk = (tag, st, text) => { const e = document.createElement(tag); if (st) css(e, st); if (text != null) e.textContent = text; return e; };
   const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
   const devName = d => String(d || '').replace(/^owner:/, '');
-  function meter(frac, color) {
-    const bar = mk('span', { display: 'inline-block', width: '54px', height: '5px', borderRadius: '3px', background: 'rgba(215,225,248,0.12)',
-                             verticalAlign: 'middle', marginRight: '6px', overflow: 'hidden' });
-    bar.append(mk('span', { display: 'block', height: '100%', width: Math.round(100 * Math.max(0, Math.min(1, frac))) + '%', background: color || '#59df8b' }));
-    return bar;
+  const clamp01 = x => Math.max(0, Math.min(1, x || 0));
+  const TXT = 'rgba(215,225,248,0.95)', KEY = 'rgba(175,200,238,0.75)', HEAD = 'rgba(50,215,120,0.9)', RULE = 'rgba(140,160,175,0.22)';
+  const LED_OFF = 'rgba(140,160,175,0.14)', LED_G = 'rgba(50,215,120,0.95)', LED_A = '#f0b44c', LED_R = 'rgba(255,70,60,0.95)';
+  const ledColor = pos => pos < 0.67 ? LED_G : pos < 0.9 ? LED_A : LED_R;
+
+  // LED ladders (voices: one segment per voice; sound RAM). Voice ladders are redrawn ~20 times a second.
+  function ladder(segs) {
+    const bar = mk('span', { display: 'inline-flex', gap: '1px', verticalAlign: 'middle', padding: '2px', background: 'rgba(8,11,16,0.92)',
+                             borderRadius: '2px', border: `1px solid ${RULE}`, flex: 'none' });
+    const cells = [];
+    for (let i = 0; i < segs; i++) { const c = mk('span', { width: '3px', height: '10px', borderRadius: '1px', background: LED_OFF }); cells.push(c); bar.append(c); }
+    return { bar, cells, lit: -1 };
   }
+  function lightLadder(el, lit) {
+    if (lit === el.lit) return;
+    el.lit = lit;
+    const n = el.cells.length;
+    el.cells.forEach((c, i) => {
+      const on = i < lit, col = ledColor((i + 0.5) / n);
+      c.style.background = on ? col : LED_OFF;
+      c.style.boxShadow = on ? `0 0 3px ${col}` : 'none';
+    });
+  }
+
+  // Level meters, left and right, on one canvas, drawn like the game's HUD, scaled in dBFS (0 is full
+  // scale, the most a digital signal can be; nothing reads above it short of real clipping, which the
+  // limiter at -1 dBFS prevents):
+  //   - the needle: true RMS over the last 300 ms (fifteen 20 ms blocks, equally weighted), on a scale
+  //     linear in dB from -48 to 0,
+  //   - the marker: the true sample peak, held 1.5 s, then it drops with gravity,
+  //   - the red zone and the PEAK lamp from -6 dBFS (a sample past -6 lights the lamp for half a second),
+  //   - a phosphor afterglow behind the needle,
+  //   - a stereo correlation bar underneath, over the same 300 ms (+1 mono, 0 wide, below 0 out of phase).
+  // Everything here is the signal as it leaves the page (see outGain). Click to reset the holds.
+  const DB_MIN = -48, PEAK_LAMP = Math.pow(10, -6 / 20), RED_DB = -6;
+  const DB_MARKS = [[-48, '-48'], [-42, ''], [-36, '-36'], [-30, ''], [-24, '-24'], [-18, '-18'], [-12, '-12'], [-9, ''], [-6, '-6'], [-3, ''], [0, '0']];
+  const vuCanvas = mk('canvas', { display: 'block', width: '100%', height: '0', margin: '4px 0 6px', cursor: 'pointer' });
+  vuCanvas.title = 'Click to reset the peak holds';
+  const needle = { pos: [0, 0], vel: [0, 0], t: 0, trail: [[], []], hold: [-120, -120], holdAt: [0, 0], holdV: [0, 0], corr: 1, pkMax: [0, 0] };
+  vuCanvas.addEventListener('click', () => { needle.hold = [-120, -120]; needle.holdV = [0, 0]; needle.pkMax = [0, 0]; });
+  // What leaves the page: the worklet's output, the stage trim, then the master gain (which carries the
+  // PS2 chain trim). The limiter sits between the two gains, so its headroom is measured before master.
+  const masterGain = () => (master ? master.gain.value : 1);
+  // The browser's compressor (our limiter) adds automatic makeup gain even when it isn't compressing: per
+  // the Web Audio spec's algorithm (Blink's, which Firefox and WebKit share), 1 / (its gain at 0 dBFS)^0.6.
+  // With a hard knee, -1 dBFS and 20:1 that is +0.57 dB.
+  const makeupGain = () => { if (!limiter) return 1; const th = limiter.threshold.value, full = th + (0 - th) / limiter.ratio.value; return Math.pow(10, -full * 0.6 / 20); };
+  const outGain = () => CHIP_TRIM * makeupGain() * masterGain();
+  const toDb = a => a > 0 ? 20 * Math.log10(a) : -120;
+  const dbFrac = d => Math.max(0, Math.min(1, (d - DB_MIN) / -DB_MIN));
+  function vuStep(now) {
+    const dt0 = Math.min(0.05, needle.t ? (now - needle.t) / 1000 : 0); needle.t = now;
+    const og = outGain();
+    for (let c = 0; c < 2; c++) {
+      const w = live.win[c]; let s = 0; for (const v of w) s += v;
+      needle.pos[c] = w.length ? Math.sqrt(s / w.length) * og : 0;
+    }
+    const mg = og / CHIP_TRIM;
+    for (let c = 0; c < 2; c++) {
+      const pk = toDb(live.spk[c] * mg);
+      if (pk >= needle.hold[c]) { needle.hold[c] = pk; needle.holdAt[c] = now; needle.holdV[c] = 0; }
+      else if (now - needle.holdAt[c] > 1500) { needle.holdV[c] += 40 * dt0; needle.hold[c] = Math.max(pk, needle.hold[c] - needle.holdV[c] * dt0); }
+      needle.pkMax[c] = Math.max(needle.pkMax[c], live.spk[c]);
+      const tr = needle.trail[c]; tr.push(dbFrac(toDb(needle.pos[c]))); if (tr.length > 14) tr.shift();
+    }
+    // Correlation over the same 300 ms: sum(L*R) / sqrt(sum(L^2) * sum(R^2)); silence reads as +1.
+    { let sl = 0, sr = 0, x = 0; for (let i = 0; i < live.win[0].length; i++) { sl += live.win[0][i]; sr += live.win[1][i]; x += live.winX[i]; }
+      const den = Math.sqrt(sl * sr); needle.corr = den > 1e-12 ? Math.max(-1, Math.min(1, x / den)) : 1; }
+  }
+  const CORR_H = 24, VU_TOP = 14; // the strip along the top of each meter for its readouts
+  function vuDraw(now) {
+    const cv = vuCanvas, W = cv.clientWidth;
+    if (!W) return;
+    const gap = 10, fw = (W - gap) / 2, fh = Math.round(Math.min(108, fw * 0.54)) + VU_TOP, H = fh + CORR_H, dpr = window.devicePixelRatio || 1;
+    if (cv.style.height !== H + 'px') cv.style.height = H + 'px';
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    for (let c = 0; c < 2; c++) vuFace(g, c * (fw + gap), 0, fw, fh, c, now);
+    corrBar(g, 0, fh + 6, W, CORR_H - 8);
+  }
+  const roundRect = (g, rx, ry, rw, rh, r) => { g.beginPath(); g.moveTo(rx + r, ry); g.arcTo(rx + rw, ry, rx + rw, ry + rh, r); g.arcTo(rx + rw, ry + rh, rx, ry + rh, r); g.arcTo(rx, ry + rh, rx, ry, r); g.arcTo(rx, ry, rx + rw, ry, r); g.closePath(); };
+  const MONO = "'IBM Plex Mono', ui-monospace, monospace";
+  function vuFace(g, x, y, w, h, c, now) {
+    roundRect(g, x + 0.5, y + 0.5, w - 1, h - 1, 4);
+    g.fillStyle = 'rgba(8,11,16,0.92)'; g.fill();
+    g.strokeStyle = 'rgba(140,160,175,0.32)'; g.lineWidth = 1; g.stroke();
+    g.save(); roundRect(g, x, y, w, h, 4); g.clip();
+    const hs = h - VU_TOP, A = 0.8, R = Math.min(hs * 1.0, (w / 2 - 16) / Math.sin(A) - 18), cx = x + w / 2, py = y + VU_TOP + hs * 0.3 + R;  // pivot below, +-46 degrees
+    const ang = f => -A + 2 * A * f, at = (f, r) => [cx + r * Math.sin(ang(f)), py - r * Math.cos(ang(f))];
+    const arc = (r, f1, f2) => { g.beginPath(); g.arc(cx, py, r, -Math.PI / 2 + ang(f1), -Math.PI / 2 + ang(f2)); };
+    const fRed = dbFrac(RED_DB), nDb = toDb(needle.pos[c]), fn = dbFrac(nDb);
+    // Scale: a dim track, the red zone from -6 dBFS, and a lit trace up to the needle (green, red past -6).
+    g.lineCap = 'round';
+    g.lineWidth = 3; g.strokeStyle = 'rgba(140,160,175,0.18)'; arc(R, 0, 1); g.stroke();
+    g.strokeStyle = 'rgba(255,70,60,0.45)'; arc(R, fRed, 1); g.stroke();
+    if (fn > 0.005) {
+      g.shadowBlur = 6;
+      g.shadowColor = g.strokeStyle = 'rgba(50,215,120,0.9)'; arc(R, 0, Math.min(fn, fRed)); g.stroke();
+      if (fn > fRed) { g.shadowColor = g.strokeStyle = 'rgba(255,70,60,0.95)'; arc(R, fRed, fn); g.stroke(); }
+      g.shadowBlur = 0;
+    }
+    g.lineCap = 'butt';
+    const small = Math.max(10, Math.round(hs * 0.1));
+    g.font = `${small}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [d, lab] of DB_MARKS) {
+      const f = dbFrac(d), major = lab !== '', red = d >= RED_DB;
+      const [x1, y1] = at(f, R + 4), [x2, y2] = at(f, R + (major ? 9 : 7));
+      g.strokeStyle = red ? 'rgba(255,70,60,0.9)' : 'rgba(175,200,238,0.65)'; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+      if (major) { const [tx, ty] = at(f, R + 18); g.fillStyle = red ? 'rgba(255,70,60,0.95)' : 'rgba(195,208,240,0.85)'; g.fillText(lab, tx, ty); }
+    }
+    // Sample-peak marker: a glowing wedge on the arc, red in the red zone.
+    if (needle.hold[c] > DB_MIN) {
+      const hf = dbFrac(needle.hold[c]), red = needle.hold[c] >= RED_DB, col = red ? 'rgba(255,70,60,1)' : 'rgba(120,255,170,1)';
+      const [ax, ay] = at(hf, R - 3), [bx1, by1] = at(hf - 0.018, R - 11), [bx2, by2] = at(hf + 0.018, R - 11);
+      g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 8;
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx1, by1); g.lineTo(bx2, by2); g.closePath(); g.fill(); g.shadowBlur = 0;
+    }
+    // Labels: side + unit, RMS and held peak readouts, and the PEAK lamp.
+    g.font = `600 ${Math.max(9, Math.round(h * 0.11))}px Orbitron, ui-monospace, sans-serif`; g.textAlign = 'left';
+    g.fillStyle = 'rgba(215,225,248,0.85)'; g.fillText(c ? 'R' : 'L', x + 8, y + h - 12);
+    g.fillStyle = 'rgba(175,200,238,0.5)'; g.fillText('dBFS', x + 8 + Math.round(h * 0.15), y + h - 12);
+    const fmt = d => d <= -99 ? '-inf' : d.toFixed(1);
+    g.font = `${Math.max(10, Math.round(h * 0.1))}px ${MONO}`;
+    g.textAlign = 'left'; g.fillStyle = 'rgba(215,225,248,0.85)';
+    g.fillText(`rms ${fmt(nDb)}`, x + 8, y + 11);
+    g.textAlign = 'right'; g.fillStyle = needle.hold[c] > -1 ? 'rgba(255,70,60,1)' : needle.hold[c] >= RED_DB ? 'rgba(240,180,76,0.95)' : 'rgba(120,255,170,0.9)';
+    g.fillText(`pk ${fmt(needle.hold[c])}`, x + w - 8, y + 11);
+    const lit = now - live.led[c] < 500, lx = x + w - 10, ly = y + h - 12;
+    g.fillStyle = lit ? 'rgba(255,70,60,0.95)' : 'rgba(140,160,175,0.6)'; g.fillText('PEAK', lx - 8, ly);
+    g.beginPath(); g.arc(lx, ly, 3.2, 0, Math.PI * 2);
+    g.fillStyle = lit ? 'rgba(255,70,60,1)' : 'rgba(140,160,175,0.25)'; g.shadowColor = 'rgba(255,70,60,1)'; g.shadowBlur = lit ? 8 : 0; g.fill(); g.shadowBlur = 0;
+    // Phosphor afterglow, then the needle with its glow.
+    const tr = needle.trail[c];
+    for (let i = 0; i < tr.length - 1; i++) {
+      const [tx, ty] = at(tr[i], R + 2), [ux, uy] = at(tr[i], R * 0.55);
+      g.strokeStyle = `rgba(120,255,170,${(0.22 * (i + 1) / tr.length).toFixed(3)})`; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(ux, uy); g.lineTo(tx, ty); g.stroke();
+    }
+    const [nx, ny] = at(fn, R + 6), [bx, by] = at(fn, R * 0.42);
+    g.strokeStyle = 'rgba(215,225,248,0.95)'; g.lineWidth = 1.5; g.shadowColor = 'rgba(215,225,248,0.7)'; g.shadowBlur = 4;
+    g.beginPath(); g.moveTo(bx, by); g.lineTo(nx, ny); g.stroke(); g.shadowBlur = 0;
+    g.restore();
+  }
+  function corrBar(g, x, y, w, h) {
+    const lx = x + 52, rx = x + w - 52, bw = rx - lx, mid = lx + bw / 2;
+    g.font = `${Math.max(11, Math.round(h * 0.8))}px ${MONO}`; g.textBaseline = 'middle'; g.textAlign = 'left';
+    g.fillStyle = 'rgba(175,200,238,0.75)'; g.fillText('phase', x, y + h / 2);
+    roundRect(g, lx, y + 2, bw, h - 4, 3); g.fillStyle = 'rgba(8,11,16,0.92)'; g.fill(); g.strokeStyle = 'rgba(140,160,175,0.32)'; g.stroke();
+    // Below zero (out of phase) is the red half.
+    g.fillStyle = 'rgba(255,70,60,0.12)'; g.fillRect(lx + 1, y + 3, bw / 2 - 1, h - 6);
+    g.strokeStyle = 'rgba(175,200,238,0.35)'; g.beginPath(); g.moveTo(mid, y + 2); g.lineTo(mid, y + h - 2); g.stroke();
+    const v = needle.corr, px = mid + v * bw / 2, col = v < 0 ? 'rgba(255,70,60,1)' : 'rgba(120,255,170,1)';
+    g.fillStyle = col.replace(',1)', ',0.35)'); g.fillRect(Math.min(mid, px), y + 4, Math.abs(px - mid), h - 8);
+    g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 8; g.fillRect(px - 1.5, y + 2, 3, h - 4); g.shadowBlur = 0;
+    g.textAlign = 'right'; g.fillStyle = 'rgba(215,225,248,0.85)'; g.fillText((v >= 0 ? '+' : '') + v.toFixed(2), x + w, y + h / 2);
+    g.font = `${Math.max(8, Math.round(h * 0.6))}px ${MONO}`; g.fillStyle = 'rgba(175,200,238,0.45)';
+    g.textAlign = 'left'; g.fillText('-1', lx + 4, y + h / 2); g.textAlign = 'right'; g.fillText('+1', rx - 4, y + h / 2);
+  }
+
+  // Spectrum: the final mix after the limiter, from an AnalyserNode (read only while the lab is open),
+  // in 48 bands from 30 Hz to 16 kHz as LED columns with peak caps that hold, then fall with gravity.
+  // A marker shows where the chord's bass note sits, so you can watch it move when the chord changes.
+  const SPEC_BANDS = 48, SPEC_LO = 30, SPEC_HI = 16000, SPEC_FLOOR = -100, SPEC_TOP = -30;
+  const specCanvas = mk('canvas', { display: 'block', width: '100%', height: '0', margin: '2px 0 8px' });
+  const spec = { bins: null, lvl: new Float32Array(SPEC_BANDS), cap: new Float32Array(SPEC_BANDS), capAt: new Float64Array(SPEC_BANDS), capV: new Float32Array(SPEC_BANDS), t: 0 };
+  const CHORD_ROOT = { home: 'A', F: 'F', D: 'D', E: 'E' };
+  function specDraw(now) {
+    const cv = specCanvas, W = cv.clientWidth;
+    if (!W || !analyser) return;
+    const H = Math.round(Math.min(104, Math.max(76, W * 0.2))), dpr = window.devicePixelRatio || 1;
+    if (cv.style.height !== H + 'px') cv.style.height = H + 'px';
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    if (!spec.bins || spec.bins.length !== analyser.frequencyBinCount) spec.bins = new Float32Array(analyser.frequencyBinCount);
+    analyser.getFloatFrequencyData(spec.bins);
+    const dt = Math.min(0.05, spec.t ? (now - spec.t) / 1000 : 0); spec.t = now;
+    const nyq = ctx.sampleRate / 2, nb = spec.bins.length, binOf = f => Math.min(nb - 1, Math.max(0, Math.round(f / nyq * nb)));
+    const fAt = i => SPEC_LO * Math.pow(SPEC_HI / SPEC_LO, i / SPEC_BANDS);
+    for (let i = 0; i < SPEC_BANDS; i++) {
+      const b0 = binOf(fAt(i)), b1 = Math.max(b0, binOf(fAt(i + 1)) - 1);
+      let m = -200; for (let b = b0; b <= b1; b++) if (spec.bins[b] > m) m = spec.bins[b];
+      const v = clamp01((m - SPEC_FLOOR) / (SPEC_TOP - SPEC_FLOOR));
+      spec.lvl[i] = v > spec.lvl[i] ? v : Math.max(v, spec.lvl[i] - 1.6 * dt);
+      if (spec.lvl[i] >= spec.cap[i]) { spec.cap[i] = spec.lvl[i]; spec.capAt[i] = now; spec.capV[i] = 0; }
+      else if (now - spec.capAt[i] > 600) { spec.capV[i] += 1.4 * dt; spec.cap[i] = Math.max(spec.lvl[i], spec.cap[i] - spec.capV[i] * dt); }
+    }
+    const g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    roundRect(g, 0.5, 0.5, W - 1, H - 1, 4); g.fillStyle = 'rgba(8,11,16,0.92)'; g.fill(); g.strokeStyle = 'rgba(140,160,175,0.32)'; g.stroke();
+    const px = 8, top = 8, bottom = H - 16, ph = bottom - top, cw = (W - 2 * px) / SPEC_BANDS, rows = Math.max(10, Math.floor(ph / 4));
+    const xOf = f => px + (W - 2 * px) * Math.log(f / SPEC_LO) / Math.log(SPEC_HI / SPEC_LO);
+    // Frequency grid and labels.
+    g.font = `10px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (const [f, l] of [[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k']]) {
+      const gx = xOf(f); g.strokeStyle = 'rgba(140,160,175,0.10)'; g.beginPath(); g.moveTo(gx, top); g.lineTo(gx, bottom); g.stroke();
+      g.fillStyle = 'rgba(175,200,238,0.5)'; g.fillText(l, gx, H - 7);
+    }
+    // LED columns.
+    for (let i = 0; i < SPEC_BANDS; i++) {
+      const x0 = px + i * cw + 0.5, wcol = Math.max(1, cw - 1.5), lit = Math.round(spec.lvl[i] * rows);
+      for (let r = 0; r < lit; r++) {
+        const pos = (r + 0.5) / rows;
+        g.fillStyle = pos < 0.67 ? 'rgba(50,215,120,0.85)' : pos < 0.88 ? 'rgba(240,180,76,0.9)' : 'rgba(255,70,60,0.95)';
+        g.fillRect(x0, bottom - (r + 1) * (ph / rows) + 1, wcol, ph / rows - 1.2);
+      }
+      if (spec.cap[i] > 0.02) {
+        const cy = bottom - spec.cap[i] * ph;
+        g.fillStyle = 'rgba(215,225,248,0.9)'; g.shadowColor = 'rgba(215,225,248,0.8)'; g.shadowBlur = 4;
+        g.fillRect(x0, cy - 1, wcol, 1.6); g.shadowBlur = 0;
+      }
+    }
+    // The sub voice that is actually sounding (the loudest, if two overlap in a crossfade), at its real
+    // pitch: on away chords the chord's bass, at home the busiest owner's note dropped to 40-100 Hz.
+    let subSl = null;
+    for (const sl of slots) if (sl.key && sl.key.includes('#sub') && sl.level > 0.02 && (!subSl || sl.level > subSl.level)) subSl = sl;
+    if (subSl) {
+      const f = subSl.hz, bx = xOf(f), NOTE = noteName(f);
+      g.strokeStyle = 'rgba(120,255,170,0.75)'; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(bx, top); g.lineTo(bx, bottom); g.stroke(); g.setLineDash([]);
+      g.font = `600 10px Orbitron, ui-monospace, sans-serif`; g.textAlign = 'left';
+      const label = `sub ${NOTE} \u00b7 ${f.toFixed(1)} Hz`, lw = g.measureText(label).width;
+      roundRect(g, bx + 3, top - 1, lw + 8, 14, 3); g.fillStyle = 'rgba(8,11,16,0.92)'; g.fill(); g.strokeStyle = 'rgba(50,215,120,0.5)'; g.stroke();
+      g.fillStyle = 'rgba(120,255,170,0.95)'; g.fillText(label, bx + 7, top + 6);
+    }
+  }
+
+  // The readout's layout: sections of [key, label] rows; each value cell is filled in by fillInfo.
+  let view = null;
+  function buildInfo(sig) {
+    infoBox.textContent = '';
+    view = { sig, v: {}, lad: [], chordCards: {} };
+    if (sig === 'off') { infoBox.append(mk('div', { margin: '12px 0 4px', color: TXT }, 'Turn sound on to see what it is doing, audition chords, and follow the signal path.')); return; }
+    const n64 = engineNow === 'n64', ps2 = scape().hw === 'ps2';
+    const head = (to, label) => to.append(mk('div', { margin: '10px 0 5px', fontSize: '12px', letterSpacing: '0.16em', fontWeight: '600', color: HEAD,
+                                                       borderBottom: `1px solid ${RULE}`, paddingBottom: '3px' }, label));
+    const grid = cols => mk('div', { display: 'grid', gridTemplateColumns: cols, columnGap: '12px', rowGap: '5px', alignItems: 'center' });
+    const keyCell = text => mk('div', { color: KEY, fontSize: '13px', whiteSpace: 'nowrap' }, text);
+    // Values that change size as they update stay on one line (cut short if need be), so nothing jumps.
+    const ONE_LINE = { busiest: 1, next: 1, chord: 1, traffic: 1, level: 1, cpu: 1, latency: 1, owners: 1, pkmax: 1, limiter: 1, fps: 1 };
+    const valCell = key => { const e = mk('div', { color: TXT, minWidth: '0', overflowWrap: 'anywhere',
+      ...(ONE_LINE[key] ? { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : {}) }); view.v[key] = e; return e; };
+    const rows = (to, list) => { const g = grid('92px minmax(0, 1fr)'); for (const [k, label] of list) g.append(keyCell(label), valCell(k)); to.append(g); };
+
+    // Three columns side by side (they stack on narrow screens), then the signal path across the bottom.
+    const cols = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(292px, 1fr))', columnGap: '24px', alignItems: 'start' });
+    const colA = mk('div', { minWidth: '0' }), colB = mk('div', { minWidth: '0' }), colC = mk('div', { minWidth: '0' });
+    cols.append(colA, colB, colC); infoBox.append(cols);
+
+    head(colA, 'NOW');
+    rows(colA, [['scape', 'Scape'], ['chord', 'Chord'], ['next', 'Next'], ['owners', 'On the chord'], ['busiest', 'Busiest'], ['traffic', 'Per minute']]);
+
+    // Chords: big cards; the one playing glows, the next one is marked, and a click auditions any of
+    // them with the same crossfade a real change gets. The bar underneath is the hold until the next change.
+    head(colA, 'CHORDS · CLICK TO AUDITION');
+    const cards = mk('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' });
+    for (const name of Object.keys(CHORDS)) {
+      const card = mk('button', { ...chrome, display: 'block', textAlign: 'left', padding: '8px 10px', cursor: 'pointer', borderRadius: '5px',
+                                  background: 'rgba(8,11,16,0.92)', border: `1px solid ${RULE}`, transition: 'box-shadow 0.3s, border-color 0.3s, background 0.3s' });
+      const top = mk('div', { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px', whiteSpace: 'nowrap', overflow: 'hidden' });
+      top.append(mk('span', { font: "600 16px Orbitron, ui-monospace, sans-serif", color: TXT, letterSpacing: '0.02em' }, CHORD_NAMES[name]));
+      const tag = mk('span', { fontSize: '11px', letterSpacing: '0.1em', whiteSpace: 'nowrap', fontWeight: '600' });
+      top.append(tag);
+      // A chord this scape swaps out (Deep space trades D9sus4 for Em7b6(11), Crystal the reverse) is never
+      // reached on its own here; it only plays when auditioned.
+      const swappedOut = !!(scape().chordSwap || {})[name];
+      // Two lines, each held to one line (cut short if need be), so the card never changes height.
+      const sub = mk('div', { fontSize: '12px', color: KEY, marginTop: '3px', lineHeight: '1.35' });
+      const one = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
+      const bassLine = mk('div', one, name === 'home' ? 'bass -' : `bass ${noteName(chordSub(name))} \u00b7 ${chordSub(name).toFixed(1)} Hz`);
+      sub.append(bassLine, mk('div', one, name === 'home' ? 'follows busiest owner' : swappedOut ? 'audition only here' : 'fixed root'));
+      if (swappedOut) card.style.opacity = '0.6';
+      card.append(top, sub);
+      card.addEventListener('click', () => { auditionChord(name); updateInfo(); });
+      card.addEventListener('mouseenter', () => { if (card.dataset.state !== 'playing') card.style.borderColor = 'rgba(175,200,238,0.6)'; });
+      card.addEventListener('mouseleave', () => { card.dataset.state = ''; fillInfo(); });
+      view.chordCards[name] = { card, tag, bassLine };
+      cards.append(card);
+    }
+    colA.append(cards);
+    const prog = mk('div', { height: '4px', marginTop: '8px', borderRadius: '2px', background: 'rgba(140,160,175,0.14)', overflow: 'hidden' });
+    view.prog = mk('div', { height: '100%', width: '0%', background: 'rgba(50,215,120,0.85)', boxShadow: '0 0 6px rgba(50,215,120,0.8)' });
+    prog.append(view.prog); colA.append(prog);
+
+    head(colB, 'dBFS \u00b7 RMS 300 MS \u00b7 \u25B2 SAMPLE PEAK');
+    { // The recorder's Save button sits at the right end of the levels header.
+      const h = colB.lastChild; h.style.display = 'flex'; h.style.justifyContent = 'space-between'; h.style.alignItems = 'baseline';
+      const rec = mk('button', { ...chrome, font: "600 11px 'IBM Plex Mono', ui-monospace, monospace", letterSpacing: '0.06em', padding: '1px 8px', cursor: 'pointer',
+                                 color: 'rgba(255,120,110,1)', borderColor: 'rgba(255,70,60,0.6)', textTransform: 'none' }, 'Save last 15 s');
+      rec.title = 'Saves the last 15 seconds of what is playing as a WAV (exact samples, with notes on recent scape switches)';
+      rec.addEventListener('click', () => saveRecording(rec));
+      h.append(rec);
+    }
+    colB.append(vuCanvas, specCanvas);
+    rows(colB, [['level', 'Last second'], ['pkmax', 'Peak max'], ['limiter', 'Limiter']]);
+
+    head(colC, n64 ? 'VOICE MIXERS' : ps2 ? 'CORES' : 'CHIPS');
+    const g = grid('80px minmax(0, 1fr) minmax(0, 1fr)');
+    g.append(mk('div'), mk('div', { color: HEAD, fontSize: '13px', fontWeight: '600' }, 'Ambience'), mk('div', { color: HEAD, fontSize: '13px', fontWeight: '600' }, 'Action'));
+    const pair = (label, k) => g.append(keyCell(label), valCell(k + '0'), valCell(k + '1'));
+    pair('Plays', 'plays');
+    g.append(keyCell('Voices'));
+    for (let c = 0; c < 2; c++) {
+      const lad = ladder(24), label = mk('span', { whiteSpace: 'nowrap' });
+      const box = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: '8px', rowGap: '2px', color: TXT, minWidth: '0' });
+      box.append(lad.bar, label); g.append(box);
+      lad.label = label; lad.core = c; view.lad[c] = lad;
+    }
+    pair(n64 ? 'Samples' : 'Sound RAM', 'ram');
+    if (!n64) {
+      // The RAM ladders don't move between instrument loads; they're lit in fillInfo.
+      for (let c = 0; c < 2; c++) { const r = view.v['ram' + c]; const lad = ladder(24); r.style.display = 'flex'; r.style.flexWrap = 'wrap'; r.style.alignItems = 'center'; r.style.columnGap = '8px'; r.style.rowGap = '2px';
+        const t = mk('span'); r.append(lad.bar, t); view['ramLad' + c] = lad; view.v['ram' + c] = t; }
+    }
+    pair('Reverb', 'room');
+    if (!n64) pair('Wet level', 'wet');
+    colC.append(g);
+    head(colC, 'SYSTEM');
+    rows(colC, [['cpu', 'Sound CPU'], ['fps', 'Frame rate'], ['latency', 'Latency']]);
+
+    // The signal path as a chain of lit stages, sample to speaker.
+    head(infoBox, 'SIGNAL PATH');
+    const chain = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', rowGap: '6px' });
+    [['samples', 'Samples'], ['pitch', 'Pitch'], ['env', 'Envelope'], ['verb', 'Reverb'], ['mixing', 'Mixing'],
+     ['hp', 'High-pass'], ['clock', 'Rate'], ['limit', 'Limiter'], ['out', 'Output']].forEach(([k, label], i) => {
+      if (i) chain.append(mk('div', { alignSelf: 'center', color: 'rgba(50,215,120,0.75)', padding: '0 3px', fontSize: '14px', textShadow: '0 0 6px rgba(50,215,120,0.6)' }, '→'));
+      const card = mk('div', { flex: '1 1 84px', minWidth: '84px', padding: '6px 8px', borderRadius: '4px', background: 'rgba(50,215,120,0.06)',
+                               border: '1px solid rgba(50,215,120,0.3)', boxShadow: 'inset 0 0 12px rgba(50,215,120,0.06)' });
+      card.append(mk('div', { fontSize: '11px', letterSpacing: '0.1em', color: 'rgba(120,255,170,0.95)', textTransform: 'uppercase', marginBottom: '2px', fontWeight: '600' }, label));
+      // Exactly 3 lines in every scape (reserved, and held to 3; the full text is in the tooltip if ever cut).
+      const val = mk('div', { color: TXT, fontSize: '13px', lineHeight: '1.35', height: '4.05em', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: '3', WebkitBoxOrient: 'vertical' }); view.v[k] = val; card.append(val);
+      chain.append(card);
+    });
+    infoBox.append(chain);
+  }
+
+  function fillInfo() {
+    const set = (k, txt) => { const e = view.v[k]; if (e && e.textContent !== txt) { e.textContent = txt; e.title = txt; } };
+    const sc = scape(), L = res.last || {}, dev = ctx.sampleRate, chip = audioPath.chip, n64 = engineNow === 'n64', ps2 = sc.hw === 'ps2';
+    const now = performance.now(), held = now - chordSince, nx = chordTarget(held), due = chordHold - held;
+    set('scape', `${sc.name} · ${n64 ? `N64, ${N64_NAMES[n64Game()]}` : ps2 ? 'PS2' : 'PS1'}`);
+    set('chord', bedRunning ? `${CHORD_NAMES[chord]} · ${mmss(held)}` : 'waiting for traffic');
+    set('next', !bedRunning || !nx.target || nx.target === chord ? (chord === 'home' ? 'stays home for now' : '-')
+      : `${CHORD_NAMES[nx.target]} \u00b7 ${due > 0 ? `${mmss(due)} to ${mmss(due + 60000)}` : `at a lull, by ${mmss(due + 60000)}`}`);
+    const owners = slots.filter(sl => sl.key && !sl.key.includes('#') && sl.level > 0.02).length;
+    set('owners', `${owners} owner${owners === 1 ? '' : 's'}`);
+    set('busiest', devName(lead) || '-');
+    set('traffic', `${res.qa.length} allowed · ${res.qb.length} blocked`);
+    const lvl = v => v == null ? '-' : `${v} dB`;
+    set('level', `${lvl(L.rms)} rms · ${lvl(L.pk)} peak`);
+    { const d = v => v > 0 ? (20 * Math.log10(v * makeupGain() * masterGain())).toFixed(1) : '-inf', worst = Math.max(needle.pkMax[0], needle.pkMax[1]);
+      set('pkmax', `L ${d(needle.pkMax[0])} \u00b7 R ${d(needle.pkMax[1])} dBFS`);
+      // The limiter's own report (the browser's compressor), and how far under its -1 dBFS threshold
+      // the loudest sample since reset reached it (it sits before the master gain).
+      const red = limiter ? limiter.reduction : 0, under = worst > 0 ? -1 - 20 * Math.log10(worst) : null;
+      set('limiter', red < -0.05 ? `reducing ${(-red).toFixed(1)} dB now` : `idle${under != null ? ` \u00b7 peaks ${under.toFixed(1)} dB below` : ''}`); }
+    set('cpu', `${L.snd ?? '-'} of one core`);
+    set('fps', `${L.fps ?? '-'} fps`);
+    set('latency', `${audioPath.latencyMs} ms${ctx.playoutStats ? ` \u00b7 ${ctx.playoutStats.fallbackFramesEvents} dropouts` : ''}`);
+    set('plays0', 'allowed ships, the chord'); set('plays1', 'blocked ships, weapons, drones, explosions, grit');
+    for (let c = 0; c < 2; c++) {
+      const lad = view.lad[c], muted = c === AMB ? !mix.friendlies : !mix.enemies, asleep = !!(L.asleep && L.asleep[c]);
+      lad.state = muted ? 'muted' : asleep ? 'asleep' : 'live';
+      lad.bar.style.opacity = lad.state === 'live' ? '1' : '0.4';
+      if (lad.state !== 'live') { lightLadder(lad, 0); if (lad.label.textContent !== lad.state) lad.label.textContent = lad.state; }
+      // Sample data only: uploads start at 1010h (the first 4 KB is reserved), and on the PlayStation they
+      // must end below the largest reverb work area (Space Echo, F6C0h bytes at the top of the 512 KB).
+      const used = Math.max(0, ramUsed[c] - 0x1010), kb = Math.round(used / 1024);
+      if (!n64) { const cap = 0x80000 - 0xF6C0 - 0x1010; lightLadder(view['ramLad' + c], Math.round(clamp01(used / cap) * 24)); set('ram' + c, `${kb} of ${Math.round(cap / 1024)} KB`); }
+      else set('ram' + c, `${kb} KB`);
+      set('room' + c, n64 ? (() => { const g = window.PhN64.GAMES[n64Game()]; const i = n64Room(c === AMB ? 'amb' : 'act'); return (g.settings[i] || [])[6] || `setting ${i}`; })()
+                          : window.PH_SPU_TABLES.REVERB_PRESETS[c === AMB ? mix.ambienceRoom : mix.actionRoom].name);
+      if (!n64) set('wet' + c, String(c === AMB ? mix.ambienceWash : mix.actionWash));
+    }
+    if (hwBadge) hwBadge.textContent = n64 ? `N64 RSP \u00b7 ${window.PhN64.GAMES[n64Game()].name} rate, reverbs` : ps2 ? 'PlayStation 2 SPU2 \u00b7 2 cores, chained' : 'PlayStation SPU \u00d7 2';
+    set('samples', n64 ? '4-bit VADPCM, made at 25.6 kHz' : `4-bit ADPCM${ps2 ? ', 2 s ensemble loops' : ''}`);
+    set('pitch', n64 ? 'RSP 4-tap resampler' : '4-point Gaussian');
+    set('env', n64 ? 'mixer ramps, 8 samples' : 'hardware ADSR');
+    // N64 reverb: the game's ring buffer with decay; leak and low-pass only where its settings use them.
+    let n64verb = '';
+    if (n64) {
+      const g = window.PhN64.GAMES[n64Game()], rooms = ['amb', 'act'].map(s => g.settings[n64Room(s)]).filter(Boolean);
+      const leak = rooms.some(r => r[2] || r[3]), lp = rooms.some(r => r[4] || r[5]);
+      n64verb = `EAD ring buffer, decay${leak ? ', leak' : ''}${lp ? ', 8-tap low-pass' : ''}`;
+    }
+    set('verb', n64 ? n64verb : ps2 ? 'per core, ambience \u2192 action' : 'one per chip');
+    set('mixing', n64 ? 'float after 16-bit decode' : 'float, no 16-bit rounding');
+    set('hp', '14 Hz, 4th-order');
+    set('clock', Math.abs(dev - chip) < 1 ? `${dev / 1000} kHz, no conversion` : `${(chip / 1000).toFixed(chip % 1000 ? 3 : 1)} \u2192 ${dev / 1000} kHz, 32-tap sinc`);
+    set('limit', `-1 dBFS, 20:1, +${(20 * Math.log10(makeupGain())).toFixed(2)} dB makeup`);
+    // Home's bass is the busiest owner's note dropped to 40-100 Hz: show the sub voice sounding now, if any.
+    if (view.chordCards.home) {
+      let s = null; for (const sl of slots) if (sl.key && /#sub$/.test(sl.key) && sl.level > 0.02 && (!s || sl.level > s.level)) s = sl;
+      const txt = s ? `bass ${noteName(s.hz)} \u00b7 ${s.hz.toFixed(1)} Hz` : 'bass -';
+      if (view.chordCards.home.bassLine.textContent !== txt) view.chordCards.home.bassLine.textContent = txt;
+    }
+    // Chord cards: playing glows green, the next one is marked amber with its countdown.
+    for (const [name, { card, tag }] of Object.entries(view.chordCards)) {
+      const state = name === chord && bedRunning ? 'playing' : bedRunning && nx.target === name && name !== chord ? 'next' : 'idle';
+      const t2 = state === 'playing' ? '\u25B6 PLAYING' : state === 'next' ? 'NEXT' : '';
+      if (tag.textContent !== t2) tag.textContent = t2;
+      if (card.dataset.state === state) continue;
+      card.dataset.state = state;
+      tag.style.color = state === 'playing' ? 'rgba(120,255,170,1)' : 'rgba(240,180,76,0.95)';
+      card.style.borderColor = state === 'playing' ? 'rgba(50,215,120,0.85)' : state === 'next' ? 'rgba(240,180,76,0.6)' : RULE;
+      card.style.borderStyle = state === 'next' ? 'dashed' : 'solid';
+      card.style.background = state === 'playing' ? 'rgba(50,215,120,0.12)' : 'rgba(8,11,16,0.92)';
+      card.style.boxShadow = state === 'playing' ? '0 0 14px rgba(50,215,120,0.35), inset 0 0 12px rgba(50,215,120,0.12)' : 'none';
+    }
+    if (view.prog) view.prog.style.width = (bedRunning ? 100 * clamp01(held / chordHold) : 0).toFixed(1) + '%';
+    // The configured trim (what the master gain is set to), not its value mid-glide during a switch.
+    { const tr = 20 * Math.log10(mix.master) + (ps2 && !n64 ? CHAIN_TRIM_DB[mix.scape] || 0 : 0);
+      set('out', `float, ${dev / 1000} kHz${Math.abs(tr) > 0.05 ? ` \u00b7 ${tr.toFixed(1)} dB trim` : ''}`); }
+  }
+
+  let liveLast = 0;
+  function liveTick() {
+    if (panel.style.display === 'none' || !ctx || !view || view.sig === 'off') return;
+    const now = performance.now();
+    vuStep(now); vuDraw(now); specDraw(now);
+    if (now - liveLast < 45) return;
+    liveLast = now;
+    for (const lad of view.lad) {
+      if (!lad || lad.state !== 'live') continue;
+      const n = live.v[lad.core];
+      lightLadder(lad, n);
+      const s = `${n} / 24`; if (lad.label.textContent !== s) lad.label.textContent = s;
+    }
+  }
+
   function updateInfo() {
     if (!infoBox) return;
-    infoBox.textContent = '';
-    if (!ctx) { infoBox.append(mk('div', { margin: '6px 0' }, 'Turn sound on to see what it is doing and the signal path.')); return; }
-    const sc = scape(), L = res.last || {}, dev = ctx.sampleRate, chip = audioPath.chip, n64 = engineNow === 'n64', ps2 = sc.hw === 'ps2';
-    const head = label => infoBox.append(mk('div', { margin: '10px 0 3px', fontSize: '10px', letterSpacing: '0.14em', color: '#59df8b', opacity: '0.85' }, label));
-    const grid = cols => mk('div', { display: 'grid', gridTemplateColumns: cols, columnGap: '8px', rowGap: '2px', alignItems: 'baseline' });
-    const cell = (g, v, st) => { const c = mk('div', { minWidth: '0', ...st }); if (v instanceof Node) c.append(v); else if (Array.isArray(v)) c.append(...v); else c.textContent = v; g.append(c); };
-    const rows = (list, cols = '76px 1fr') => {
-      const g = grid(cols);
-      for (const [k, ...vals] of list) { cell(g, k, { color: '#d7e1f8', opacity: '0.7' }); for (const v of vals) cell(g, v, { color: '#d7e1f8' }); }
-      infoBox.append(g);
-    };
-
-    // Now: the scape, the chord and where it goes next, and the traffic driving it.
-    const now = performance.now(), held = now - chordSince, nx = chordTarget(held);
-    const owners = slots.filter(sl => sl.key && !sl.key.includes('#') && sl.level > 0.02).length;
-    const due = chordHold - held;
-    const next = !bedRunning ? 'starts with the first allowed query'
-      : !nx.target || nx.target === chord ? (chord === 'home' ? 'stays home until a device pulls it away' : 'holding')
-      : `${CHORD_NAMES[nx.target]}${nx.by ? ` (${devName(nx.by)})` : ''}, ${due > 0 ? `in ${mmss(due)}` : 'due'} at the next lull`;
-    const hwShort = n64 ? `N64, ${N64_NAMES[n64Game()]}` : ps2 ? 'PS2, cores chained' : 'PS1';
-    const tag = trafficTag();
-    head('NOW');
-    rows([
-      ['Scape', `${sc.name} · ${hwShort}`],
-      ['Chord', `${CHORD_NAMES[chord]} · held ${mmss(held)}`],
-      ['Next', next],
-      ['Voicing', `${owners} owner${owners === 1 ? '' : 's'} holding it${lead ? `; busiest device ${devName(lead)}` : ''}`],
-      ['Traffic', `${res.qa.length} allowed + ${res.qb.length} blocked a minute${tag ? ` (${tag})` : ''}`],
-    ]);
-
-    // The chips side by side.
-    const PS_RAM = 455 * 1024;
-    const room = core => n64
-      ? (() => { const g = window.PhN64.GAMES[n64Game()]; const i = n64Room(core === AMB ? 'amb' : 'act'); return (g.settings[i] || [])[6] || `setting ${i}`; })()
-      : window.PH_SPU_TABLES.REVERB_PRESETS[core === AMB ? mix.ambienceRoom : mix.actionRoom].name;
-    const voices = core => {
-      const asleep = L.asleep && L.asleep[core], n = core === AMB ? L.n0 : L.n1;
-      if (core === AMB ? !mix.friendlies : !mix.enemies) return 'off (muted)';
-      if (asleep) return 'asleep';
-      return n == null ? '-' : [meter(n / 24, n >= 22 ? '#f0b44c' : null), `${n} / 24`];
-    };
-    const ram = core => { const b = ramUsed[core]; return n64 ? `${Math.round(b / 1024)} KB` : [meter(b / PS_RAM, b / PS_RAM > 0.9 ? '#f0b44c' : null), `${Math.round(b / 1024)} KB`]; };
-    head(n64 ? 'VOICES (TWO SOFTWARE MIXERS)' : ps2 ? 'CORES' : 'CHIPS');
-    const chipRows = [
-      ['', 'Ambience', 'Action'],
-      ['Plays', 'friendlies, chord', 'enemies, shots, drones'],
-      ['Voices', voices(AMB), voices(ACT)],
-      [n64 ? 'Samples' : 'Sound RAM', ram(AMB), ram(ACT)],
-      ['Reverb', room(AMB), room(ACT)],
-    ];
-    if (!n64) chipRows.push(['Wet level', String(mix.ambienceWash), String(mix.actionWash)]);
-    if (ps2) chipRows.push(['Chain', 'into action reverb', 'takes ambience in']);
-    const g = grid('76px 1fr 1fr');
-    chipRows.forEach(([k, a, b], i) => {
-      const st = i === 0 ? { color: '#59df8b', opacity: '0.85', fontSize: '11px' } : { color: '#d7e1f8' };
-      cell(g, k, { color: '#d7e1f8', opacity: '0.7' }); cell(g, a, st); cell(g, b, st);
-    });
-    infoBox.append(g);
-
-    // The signal path, in order.
-    const conv = Math.abs(dev - chip) < 1 ? 'none, the chip runs at the device rate'
-      : dev % chip === 0 ? `exact ${dev / chip}x step` : '32-tap windowed sinc';
-    const lvl = v => v == null ? '-' : `${v} dB`;
-    head('SIGNAL PATH');
-    rows([
-      ['Hardware', n64 ? `Nintendo 64 RSP, ${window.PhN64.GAMES[n64Game()].name}'s sound driver`
-                       : ps2 ? 'PlayStation 2 SPU2, two cores' : 'PlayStation SPU, two chips'],
-      ['Samples', n64 ? '4-bit VADPCM, 16 samples per 9-byte frame, made at 25.6 kHz' : `4-bit ADPCM, 28 samples per 16-byte block${ps2 ? '; 2 s ensemble loops' : ''}`],
-      ['Pitch', n64 ? 'RSP 4-tap resampler (64-phase table)' : '4-point Gaussian interpolation'],
-      ['Envelope', n64 ? 'envelope mixer, 8-sample ramps, equal-power pan' : 'hardware ADSR per voice'],
-      ['Reverb', n64 ? 'EAD reverb: stereo delay ring with decay, leak, and an 8-tap lowpass' : `PS reverb unit per ${ps2 ? 'core' : 'chip'}${ps2 ? ', ambience chained into action (trim -1.7 dB)' : ''}`],
-      ['Mixing', n64 ? '64-bit float after 16-bit decode' : '64-bit float, no 16-bit rounding (real chip hiss at about -87 dB)'],
-      ['Clock', `chip ${(chip / 1000).toFixed(chip % 1000 ? 3 : 1)} kHz → device ${dev / 1000} kHz; ${conv}`],
-      ['Safety', 'limiter at -1 dBFS, only a ceiling'],
-      ['Output', [meter((Number(L.rms) + 60) / 60), `${lvl(L.rms)} rms, ${lvl(L.pk)} peak`]],
-      ['Cost', `sound CPU ${L.snd ?? '-'} of one core${L.fps ? `; ${L.fps} fps` : ''}`],
-      ['Latency', `${audioPath.latencyMs} ms${ctx.playoutStats ? `; dropouts ${ctx.playoutStats.fallbackFramesEvents}` : ''}`],
-    ]);
+    if (soundBox && soundBox.checked !== on) soundBox.checked = on;
+    if (scapeSel && scapeSel.value !== mix.scape) scapeSel.value = mix.scape; // a scape set from elsewhere
+    resText(); // refresh the once-a-second numbers here too, so they're current before the chord starts
+    const sig = ctx ? `${engineNow}|${scape().hw}|${engineNow === 'n64' ? n64Game() : ''}` : 'off';
+    if (!view || view.sig !== sig || !infoBox.firstChild) buildInfo(sig);
+    if (sig !== 'off') fillInfo();
   }
   setInterval(() => { if (panel.style.display !== 'none') updateInfo(); }, 1000);
   gear.addEventListener('click', () => { const open = panel.style.display === 'none'; if (open) buildPanel(); panel.style.display = open ? 'block' : 'none'; });
@@ -1184,6 +1654,17 @@
   // own UI); the sound's comes from the audio thread timing itself. Updated once a second.
   const res = { sndBusy: 0, sndDt: 0, asleep: [0, 0], frames: 0, ms: { game: 0, background: 0, 'sound UI': 0, other: 0 }, since: performance.now(), text: '',
                 qa: [], qb: [], peak: 0, ms2: 0, n2: 0 };
+  // The Sound lab's live meters, from every 20 ms status: sounding voices per chip, and each side's
+  // level (mean square) and peak for the VU pair, whose PEAK lamps latch here.
+  const live = { v: [0, 0], lr: [0, 0, 0, 0, 0], win: [[], []], winX: [], spk: [0, 0], led: [-1e9, -1e9] };
+  function liveFeed(m) {
+    for (let c = 0; c < CORES; c++) { let n = 0; for (let k = 0; k < 24; k++) if (env[c * 24 + k] > 0x40) n++; live.v[c] = n; }
+    if (m.lr) {
+      live.lr = m.lr; const now = performance.now();
+      live.winX.push(m.lr[4] || 0); if (live.winX.length > 15) live.winX.shift();
+      for (let c = 0; c < 2; c++) { live.win[c].push(m.lr[c]); if (live.win[c].length > 15) live.win[c].shift(); live.spk[c] = m.lr[2 + c] * CHIP_TRIM; if (m.lr[2 + c] * outGain() > PEAK_LAMP) live.led[c] = now; }
+    }
+  }
   {
     const raf = window.requestAnimationFrame.bind(window);
     const label = cb => cb.name === 'tick' ? 'game' : cb.name === 'draw' ? 'background' : cb.name === 'followHud' ? 'sound UI' : 'other';
@@ -1203,7 +1684,7 @@
     // Bluetooth/output lead, and dropouts (Chrome reports them).
     for (const q of [res.qa, res.qb]) while (q.length && now - q[0] > 60000) q.shift();
     const owners = slots.filter(sl => sl.key && !sl.key.includes('#') && sl.level > 0.02).length;
-    const db = v => v > 0 ? Math.round(20 * Math.log10(v * CHIP_TRIM)) : -120;
+    const db = v => v > 0 ? Math.round(20 * Math.log10(v * outGain())) : -120;
     const rms = res.n2 ? db(Math.sqrt(res.ms2 / res.n2)) : -120, pk = db(res.peak);
     const drops = ctx && ctx.playoutStats ? ` \u00b7 dropouts ${ctx.playoutStats.fallbackFramesEvents}` : '';
     const lead = Math.round(ahead());
@@ -1236,6 +1717,7 @@
       const bottom = `calc(var(--hud-h, 0px) * ${(1 - h).toFixed(3)} + 10px)`;
       if (chordTag.style.bottom !== bottom) chordTag.style.bottom = bottom;
     }
+    liveTick();
     requestAnimationFrame(followHud);
   })();
 
@@ -1267,10 +1749,14 @@
     stage = ctx.createGain(); stage.gain.value = CHIP_TRIM;
     // No compressor: it pumped (audible ducking). Levels are set by the mix itself, and a
     // limiter sits at -1 dBFS purely as a safety ceiling; measured peaks stay far below it.
-    const limit = ctx.createDynamicsCompressor();
+    const limit = limiter = ctx.createDynamicsCompressor();
     limit.threshold.value = -1; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.003; limit.release.value = 0.25;
     master = ctx.createGain();
     node.connect(stage); stage.connect(limit); limit.connect(master); master.connect(ctx.destination);
+    // The Sound lab's spectrum taps the final output (it's only read while the lab is open).
+    analyser = ctx.createAnalyser(); analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0.5; master.connect(analyser);
+    // The recorder keeps the last 15 s of what is played, for the Sound lab's Save button.
+    try { recNode = new AudioWorkletNode(ctx, 'ph-rec', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit', processorOptions: { seconds: 15 } }); master.connect(recNode); } catch { recNode = null; }
     // Status arrives 50 times a second on the audio thread's own clock, which keeps running when the
     // tab is hidden (browser timers don't), so the chord keeps evolving and fading correctly.
     node.port.onmessage = e => {
@@ -1279,10 +1765,16 @@
         workletVersion = m.version || 0;
         if (workletVersion !== WORKLET_VERSION) { btn.textContent = '\u266A Sound: reload (stale files)'; console.warn('SPU: worklet version', workletVersion, 'expected', WORKLET_VERSION); }
       }
-      else if (m.op === 'status') { env.set(m.env); res.sndBusy += m.busy || 0; res.peak = Math.max(res.peak, m.peak || 0); res.ms2 += m.ms || 0; res.n2++; res.sndDt += m.dt || 20; res.asleep = m.asleep || res.asleep; if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
+      else if (m.op === 'status') { env.set(m.env); liveFeed(m); res.sndBusy += m.busy || 0; res.peak = Math.max(res.peak, m.peak || 0); res.ms2 += m.ms || 0; res.n2++; res.sndDt += m.dt || 20; res.asleep = m.asleep || res.asleep; if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
       else if (m.op === 'error') console.warn('SPU:', m.message);
     };
-    const set = instruments(engineNow === 'n64' ? (src, o) => window.PhN64.encodeVadpcm(src, { ...o, rate: RATE }) : window.PhSpu.encodeAdpcm);
+    // Encoded instruments are kept per engine and rate: encoding the N64 set took about 0.9 s on the main
+    // thread, so switching back to an engine already used skips it.
+    const ikey = `${engineNow}|${RATE}`;
+    let built = instCache.get(ikey);
+    if (!built) { built = { set: instruments(engineNow === 'n64' ? (src, o) => window.PhN64.encodeVadpcm(src, { ...o, rate: RATE }) : window.PhSpu.encodeAdpcm), cycle: CYCLE }; instCache.set(ikey, built); }
+    else CYCLE = built.cycle;
+    const set = built.set;
     // Each core gets only the samples it plays. Sample RAM must stay below the largest reverb work
     // area (Space Echo, F6C0h bytes at the top of the 512 KB).
     const AMB_ONLY = new Set(['pad', 'glass', 'warm', 'pad_hi', 'glass_hi', 'warm_hi', 'pad_hi2', 'glass_hi2', 'warm_hi2', 'deep_pad', 'deep_warm']), BOTH = new Set(['sine']);
@@ -1327,7 +1819,7 @@
     const wasOn = on;
     bedRunning = false;
     if (ctx) { try { await ctx.close(); } catch {} }
-    ctx = null; node = null; on = false;
+    ctx = null; node = null; analyser = null; limiter = null; recNode = null; on = false; chainOn = false;
     env.fill(0); busyUntil.fill(0); offAt.fill(0); prio.fill(0);
     non[0] = non[1] = eon[0] = eon[1] = 0;
     if (wasOn) { await start(); on = true; await ctx.resume(); }
@@ -1348,14 +1840,16 @@
   });
 
   // debug(): a snapshot for checking the preview live (worklet version, sounding voices per core).
+  const switchLog = []; // recent scape switches, for the recorder's notes
   function setScape(name) {
     if (!SCAPES[name]) return Object.keys(SCAPES);
+    switchLog.push({ at: performance.now(), from: mix.scape, to: name }); if (switchLog.length > 10) switchLog.shift();
     mix = { ...mix, ...SCAPES[name].mix, scape: name }; DEFAULTS = defaultsFor(name);
     saveMix();
     if (ctx && ENGINE() !== engineNow) restartSmooth(); else applyMix();
     return name;
   }
-  const debug = () => ({ clamped, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
+  const debug = () => ({ slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, meters: { rmsDb: [0, 1].map(c => +toDb(needle.pos[c]).toFixed(2)), pkHoldDb: needle.hold.map(d => +d.toFixed(2)), pkMaxDb: needle.pkMax.map(v => +toDb(v * makeupGain() * masterGain()).toFixed(2)), corr: +needle.corr.toFixed(3), limiterReductionDb: limiter ? limiter.reduction : null, masterDb: +toDb(masterGain()).toFixed(2) }, clamped, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
     sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
   // How far ahead the game should start sounds it can see coming: the output's latency (Bluetooth
   // headphones report 150-250 ms here), so the sound reaches the ears with the picture. Where the

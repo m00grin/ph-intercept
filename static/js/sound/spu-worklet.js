@@ -76,13 +76,13 @@
       // the page writes to it again. Saves most of the CPU in quiet stretches.
       this.asleep = new Uint8Array(n); this.quiet = new Float64Array(n); this.cmax = new Float64Array(n);
       this.port.onmessage = e => this.handle(e.data);
-      this.peak = 0; this.sumsq = 0; this.nsq = 0;
+      this.peak = 0; this.sumsq = 0; this.nsq = 0; this.sqL = 0; this.sqR = 0; this.sLR = 0; this.pkL = 0; this.pkR = 0;
       // Time spent in process(), for the page's resource readout. Date.now() is only whole milliseconds,
       // but a quantum's start lands anywhere within one, so the sum is right on average.
       this.clock = globalThis.performance && performance.now ? () => performance.now() : () => Date.now();
       this.busy = 0;
-      this.chain = 0; this.chainTarget = 0; this.chainK = 1 - Math.exp(-1 / (0.05 * chipRate));
-      this.port.postMessage({ op: 'hello', version: 8 }); // must match WORKLET_VERSION in sound.js
+      this.chain = -0; this.chainTarget = -0; // -0: doubles from the start (see extWetL in spu-core.js) this.chainK = 1 - Math.exp(-1 / (0.05 * chipRate));
+      this.port.postMessage({ op: 'hello', version: 14 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -96,12 +96,24 @@
           if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard });
           else for (const [a, v] of m.list) spu.write16(a, v);
         }
+        // A newer switch drops what an earlier one still has queued: its reverb fades and room swap on this core
+        // (addrs = EVOLL/EVOLR, reverb: true), or a pending chain change (chain: true). Without this, a quick
+        // Nebula -> Deep space -> Nebula left a delayed chain-on firing in Nebula, and fades could interleave.
+        else if (m.op === 'dropq') {
+          const ad = new Set(m.addrs || []), c = m.core || 0;
+          this.queue = this.queue.filter(q => !((m.chain && q.chain != null) || (q.core === c && ((m.reverb && q.reverb) || (ad.size && q.list && q.list.every(([a]) => ad.has(a)))))));
+        }
         else if (m.op === 'reverb') {
           // A room swap can be timed (the page fades the reverb out first, then swaps it while silent).
           if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, reverb: m.key });
           else spu.loadReverbPreset(m.key);
         }
-        else if (m.op === 'chain') this.chainTarget = +m.amount || 0; // glides there (see chip())
+        // The chain amount glides there (see chip()), by default over about 50 ms; a switch into a chained
+        // scape can ask for a later, slower glide (delay and ms), so it blends in once the new rooms settle.
+        else if (m.op === 'chain') {
+          if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: 1, chain: +m.amount || 0, ms: m.ms });
+          else this.setChain(+m.amount || 0, m.ms);
+        }
       } catch (err) {
         this.port.postMessage({ op: 'error', message: String(err && err.message || err) });
       }
@@ -118,7 +130,9 @@
           this.chain += (this.chainTarget - this.chain) * this.chainK;
           if (Math.abs(this.chain - this.chainTarget) < 1e-4) { this.chain = this.chainTarget; if (!this.chain) this.cores[1].extWetL = this.cores[1].extWetR = 0; }
         }
-        if (c === 1 && this.chain) {
+        if (c === 1) {
+          // Always run (times 0 when the chain is off), so turning the chain on starts no new code path:
+          // a first-time branch here made V8 recompile the chip loop mid-stream (a one-off audio-thread spike).
           const cl = l * this.chain, cr = r * this.chain;
           this.cores[1].extWetL = cl; this.cores[1].extWetR = cr;
           if (this.asleep[1] && (cl > 1 || cl < -1 || cr > 1 || cr < -1)) this.wake(1);
@@ -164,10 +178,16 @@
         if (q.at > this.chipSamples) { keep.push(q); continue; }
         if (q.guard && this.gen[q.core][q.guard.n] !== q.guard.g) continue;
         if (q.reverb) { this.wake(q.core); this.cores[q.core].loadReverbPreset(q.reverb); continue; }
+        if (q.chain != null) { this.setChain(q.chain, q.ms); continue; }
         this.wake(q.core);
         for (const [a, v] of q.list) this.cores[q.core].write16(a, v);
       }
       this.queue = keep;
+    }
+
+    setChain(amount, ms) {
+      this.chainTarget = amount;
+      this.chainK = 1 - Math.exp(-1 / ((ms > 0 ? ms / 1000 : 0.05) * this.chipRate));
     }
 
     process(inputs, outputs) {
@@ -199,8 +219,15 @@
         }
       }
       this.sleepCheck(L.length);
-      // Output level since the last status (peak and mean square, both channels), for the listening tap.
-      for (let k = 0; k < L.length; k++) { const a = L[k], b = R[k]; this.sumsq += a * a + b * b; const m = Math.max(Math.abs(a), Math.abs(b)); if (m > this.peak) this.peak = m; }
+      // Output level since the last status (peak and mean square, both channels together for the listening
+      // tap, and each side for the Sound lab's VU meters).
+      for (let k = 0; k < L.length; k++) {
+        const a = L[k], b = R[k], aa = Math.abs(a), bb = Math.abs(b);
+        this.sqL += a * a; this.sqR += b * b; this.sLR += a * b;
+        if (aa > this.pkL) this.pkL = aa;
+        if (bb > this.pkR) this.pkR = bb;
+      }
+      this.sumsq = this.sqL + this.sqR; this.peak = Math.max(this.pkL, this.pkR);
       this.nsq += 2 * L.length;
       this.sinceStatus += L.length;
       if (this.sinceStatus >= this.statusEvery) {
@@ -210,8 +237,8 @@
         for (let c = 0; c < this.cores.length; c++) endx += this.cores[c].endx;
         const dt = (this.chipSamples - this.lastStatusAt) * 1000 / this.chipRate;
         this.lastStatusAt = this.chipSamples;
-        this.port.postMessage({ op: 'status', env: this.env, endx, dt, peak: this.peak, ms: this.sumsq / Math.max(1, this.nsq), busy: this.busy, asleep: Array.from(this.asleep) });
-        this.peak = 0; this.sumsq = 0; this.nsq = 0; this.busy = 0;
+        this.port.postMessage({ op: 'status', env: this.env, endx, dt, peak: this.peak, ms: this.sumsq / Math.max(1, this.nsq), lr: [this.sqL * 2 / Math.max(1, this.nsq), this.sqR * 2 / Math.max(1, this.nsq), this.pkL, this.pkR, this.sLR * 2 / Math.max(1, this.nsq)], busy: this.busy, asleep: Array.from(this.asleep) });
+        this.peak = 0; this.sumsq = 0; this.nsq = 0; this.busy = 0; this.sqL = 0; this.sqR = 0; this.sLR = 0; this.pkL = 0; this.pkR = 0;
       }
       this.busy += this.clock() - began;
       return true;
@@ -219,4 +246,29 @@
   }
 
   registerProcessor('ph-spu', PhSpuProcessor);
+
+  // The Sound lab's recorder: the last few seconds (processorOptions.seconds, default 15) of exactly what
+  // the page sends to the speakers, kept in a loop; 'dump' sends a copy back, oldest sample first.
+  registerProcessor('ph-rec', class extends AudioWorkletProcessor {
+    constructor(o) {
+      super();
+      const s = (o && o.processorOptions && o.processorOptions.seconds) || 15;
+      this.n = Math.round(sampleRate * s); this.L = new Float32Array(this.n); this.R = new Float32Array(this.n); this.pos = 0; this.filled = 0;
+      this.port.onmessage = e => {
+        if (e.data !== 'dump') return;
+        const n = this.filled, L = new Float32Array(n), R = new Float32Array(n), start = (this.pos - n + this.n) % this.n;
+        for (let k = 0; k < n; k++) { const j = (start + k) % this.n; L[k] = this.L[j]; R[k] = this.R[j]; }
+        this.port.postMessage({ L, R, rate: sampleRate }, [L.buffer, R.buffer]);
+      };
+    }
+    process(inputs) {
+      const c = inputs[0];
+      if (c && c[0]) {
+        const a = c[0], b = c[1] || c[0];
+        for (let k = 0; k < a.length; k++) { this.L[this.pos] = a[k]; this.R[this.pos] = b[k]; this.pos = (this.pos + 1) % this.n; }
+        this.filled = Math.min(this.n, this.filled + a.length);
+      }
+      return true;
+    }
+  });
 })();
