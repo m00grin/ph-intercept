@@ -282,7 +282,7 @@
   let CYCLE = 224;
   const SOFT_RECIPES = { warm: [[1, 1], [2, 0.1], [3, 0.035]], pad: [[1, 1], [2, 0.32], [3, 0.12], [4, 0.05], [5, 0.02]], glass: [[1, 1], [3, 0.18], [5, 0.06]] };
   // Deep space's 8 s ensemble pads (see instruments): every partial with two quieter twins BREATH[k] cycles per
-  // loop above and below it, so partial k breathes at BREATH[k] / 8 Hz. The A/B lab's variants use other rates.
+  // loop above and below it, so partial k breathes at BREATH[k] / 8 Hz.
   function deepEnsemble(name, BREATH, enc) {
     const L = 28 * Math.round(8 * RATE / 28), N = Math.round(214 * L / RATE);
     const h = SOFT_RECIPES[name].flatMap(([k, g]) => { const m = BREATH[k - 1] || 2; return [[k * N - m, g * 0.45], [k * N, g], [k * N + m, g * 0.45]]; });
@@ -354,7 +354,7 @@
   // Switches in the Sound lab, for Deep space (the PS2) only. Every one off is Deep space exactly as it was.
   // Kept per browser, so a setting survives a reload; the lab shows what's on.
   const LAB_KEY = 'ph_sound_lab';
-  const lab = { xfeed: false, variants: false, room: '', depth: '' };
+  const lab = { xfeed: false, room: '', depth: '' };
   try { Object.assign(lab, JSON.parse(localStorage.getItem(LAB_KEY) || '{}')); } catch {}
   const saveLab = () => { try { localStorage.setItem(LAB_KEY, JSON.stringify(lab)); } catch {} };
   const labOn = k => engineNow === 'ps2' && !!lab[k];
@@ -371,7 +371,7 @@
   // and recycled tails were tried and dropped, 2026-12-01).
   if (!LAB_DEPTHS.some(d => d[0] === (lab.depth || ''))) lab.depth = '';
   if (lab.xfeed && lab.xfeed !== 'cross') lab.xfeed = false;
-  delete lab.pairs; delete lab.haas; delete lab.recycle;
+  delete lab.pairs; delete lab.haas; delete lab.recycle; delete lab.variants; // (pad variants dropped too)
   const labDepth = () => lab.depthX != null ? lab.depthX : (LAB_DEPTHS.find(d => d[0] === (lab.depth || '')) || LAB_DEPTHS[0])[2]; // depthX: any value (the loudness checks)
   // Where each ambience voice sits (-1 left .. +1 right), for the cross-fed reverb sends.
   const voicePan = new Float32Array(24);
@@ -396,49 +396,21 @@
   const ambWash = () => labGame() ? labGame()[4] / 0x7FFF : mix.ambienceWash * (engineNow === 'ps2' ? labDepth() : 1);
   // Voice roles, for the Sound lab's voice map (what each of a core's 24 voices is doing).
   const voiceRole = new Uint8Array(48); // 0 idle, 1 chord, 2 bass, 3 note, 5 enemy, 6 shot or effect (4 was a stereo-pair partner)
-  // Pad variants: two more versions of each 8 s pad, breathing at their own rates (the fundamental at 0.375
-  // and 0.625 Hz instead of 0.5, the overtones shuffled), built and loaded into the free sound RAM the first
-  // time a switch needs them. Each owner always gets the same one.
-  const VARIANTS = ['', '_b', '_c'], VARIANT_BREATH = { _b: [3, 5, 2, 4, 2], _c: [5, 3, 4, 2, 3] };
-  const variantFor = owner => labOn('variants') && bank[AMB].deep_pad_b ? VARIANTS[fnv1a(String(owner) + '#var') % 3] : '';
-  let variantsBusy = false;
-  async function ensureVariants() {
-    if (engineNow !== 'ps2' || !node || bank[AMB].deep_pad_b || variantsBusy) return;
-    variantsBusy = true;
-    const myNode = node, key = `ps2var|${RATE}`;
-    let set = instCache.get(key);
-    if (!set) {
-      set = {};
-      for (const name of ['pad', 'warm']) for (const suf of ['_b', '_c']) { await new Promise(r => setTimeout(r, 0)); set['deep_' + name + suf] = deepEnsemble(name, VARIANT_BREATH[suf]); }
-      instCache.set(key, set);
-    }
-    if (node === myNode && engineNow === 'ps2') {
-      let addr = ramUsed[AMB];
-      for (const [k, inst] of Object.entries(set)) {
-        if (addr + inst.data.length > PS2_SAMPLE_END) { console.warn('SPU: sample RAM full, skipped', k); continue; }
-        node.port.postMessage({ op: 'ram', core: 0, addr, data: inst.data });
-        bank[AMB][k] = bank[ACT][k] = { addr, hz: inst.hz, blocks: inst.data.length >> 4 };
-        addr = (addr + inst.data.length + 15) & ~15;
-      }
-      ramUsed[AMB] = ramUsed[ACT] = addr;
-    }
-    variantsBusy = false;
-  }
   // Level match: every combination of switches keeps Deep space's loudness. The switches only change the
   // ambience, so only the ambience level is trimmed (shots and enemies, which set the peaks, are untouched).
-  // The switches interact (the boosts compound), so each combination (sends|room|variants) has its own trim
+  // The switches interact (the boosts compound), so each combination (sends|room) has its own trim
   // in dB, solved from its untrimmed loudness on the recorded traffic (BS.1770, the game's pacing), for both
   // sides on and for the friendlies alone (with the enemies off the ambience is the whole mix).
-  // Ordered sends (LAB_SENDS) x room (LAB_ROOMS) x variants (off, on) x mode (both sides,
+  // Ordered sends (LAB_SENDS) x room (LAB_ROOMS) x mode (both sides,
   // friendlies only) x depth (LAB_DEPTHS), in 0.2 dB steps; and which ones are measured exactly
   // (each solved from rendered stems with BS.1770 gating), the rest estimated from a model of the stems.
-  const LAB_TRIM_B64 = 'AfQA8wH0AvYRCQ0FEgoPBg==';
-  const LAB_EXACT_B64 = 'Dw==';
+  const LAB_TRIM_B64 = 'AfQA8xEJDQU=';
+  const LAB_EXACT_B64 = 'Aw==';
   const b64 = t => Uint8Array.from(atob(t), ch => ch.charCodeAt(0));
   const LAB_TRIM = new Int8Array(b64(LAB_TRIM_B64).buffer), LAB_EXACT = b64(LAB_EXACT_B64), LAB_SENDS = [false, 'cross'];
   function labIndex() {
     const s = LAB_SENDS.indexOf(lab.xfeed || false), r = LAB_ROOMS.findIndex(x => x[0] === (lab.room || ''));
-    return s < 0 || r < 0 ? -1 : (s * LAB_ROOMS.length + r) * 2 + +!!lab.variants;
+    return s < 0 || r < 0 ? -1 : s * LAB_ROOMS.length + r;
   }
   // With the enemies off the ambience is the whole mix, so it has its own trims. (Enemies only: the switches change
   // nothing audible.) notrim: measuring the untrimmed level (the checks).
@@ -750,7 +722,7 @@
     const n = freeVoice(core, p, core === AMB ? BED_VOICES : 0);
     if (n < 0) return -1;
     const i = core * 24 + n;
-    let inst = bank[core][o.inst + (o.var || '')] || bank[core][o.inst];
+    let inst = bank[core][o.inst];
     if (!inst) return -1;
     // Above the register's 4x ceiling, the octave-up sample (if this timbre has one); otherwise count it.
     for (const up of ['_hi', '_hi2']) if (o.hz / inst.hz * 0x1000 > 0x3FFF && bank[core][o.inst + up]) inst = bank[core][o.inst + up];
@@ -852,7 +824,7 @@
       const lonely = quietFor > 8000, rel = lonely ? Math.min(sc.release - 1, 15) : sc.release, lg = lonely ? 0.7 : 1;
       for (let k = 0; k < arp; k++) {
         const step = k0 + k, semi = base + 12 * Math.floor(step / 5) + PENTA[step % 5];
-        const note = { core: AMB, inst: timbre, var: variantFor(parseDomain(domain).owner || 'ip'), hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: arp > 1 ? 500 : (sc.holdMs || 900),
+        const note = { core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: arp > 1 ? 500 : (sc.holdMs || 900),
                vol: 670 * ambLevel() * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
                reverb: true, tilt: true, steady: true, follow,
                adsr1: ((sc.attack + v.fl.attack) << 10) | ((sc.attackStep || 0) << 8) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | ((sc.sustainStep ?? 2) << 6) | (1 << 5) | rel };
@@ -1078,10 +1050,8 @@
       Object.assign(sl, { key: k, inst: w.inst, hz, level: 0, target: level(w), written: 0, resting: false, quick: false, pitchReg: -1, keyed: true, driftOf: lockTo >= 0 ? (slots[lockTo].driftOf ?? lockTo) : n, pan: w.sub ? 0 : PANS[n] });
       voicePan[n] = /#(sub|bass)/.test(k) ? 0 : sl.pan * (scape().bedWidth || 1);
       voiceRole[n] = /#(sub|bass)/.test(k) ? 2 : 1;
-      sl.var = variantFor(k.split('#')[0]);
-      const vinst = bank[AMB][w.inst + sl.var] || inst;
       // Silent retune: volume is already zero, then the voice restarts on the new note and timbre.
-      list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(hz / inst.hz * 0x1000)], ...SSA(n, vinst.addr),
+      list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(hz / inst.hz * 0x1000)], ...SSA(n, inst.addr),
                 n < 16 ? [A.KON0, 1 << n] : [A.KON1, 1 << (n - 16)]);
       gens.push([n, ++gen[AMB][n]]);
     }
@@ -1089,14 +1059,14 @@
   }
   // The two settings the A/B strip switches between, and applying one: depth first, so the cross-fed sends' reverb
   // dip comes back up to the new depth's level; only what changes is touched.
-  const LAB_AB = [{ label: 'A: normal \u00b7 normal \u00b7 off', set: { xfeed: false, depth: '', variants: false } },
-                  { label: 'B: cross \u00b7 heavy \u00b7 on', set: { xfeed: 'cross', depth: 'heavy', variants: true } }];
-  function labPreset(p) { for (const k of ['depth', 'variants', 'xfeed']) if ((lab[k] || false) !== (p.set[k] || false)) labSet(k, p.set[k]); }
+  const LAB_AB = [{ label: 'A: normal \u00b7 normal', set: { xfeed: false, depth: '' } },
+                  { label: 'B: cross \u00b7 heavy', set: { xfeed: 'cross', depth: 'heavy' } }];
+  function labPreset(p) { for (const k of ['depth', 'xfeed']) if ((lab[k] || false) !== (p.set[k] || false)) labSet(k, p.set[k]); }
   // A/B lab switches, live. The cross-fed sends change under a quick dip of the ambience reverb (120 ms
   // down, swap, 400 ms back), so the change is heard as a breath, never a click.
   function labSet(k, v) {
     // Only the lab's current choices (a setting from an older lab, or a typo from the console, is refused).
-    const ok = { room: LAB_ROOMS.map(x => x[0]), depth: LAB_DEPTHS.map(x => x[0]), xfeed: [false, 'cross'], variants: [false, true] }[k];
+    const ok = { room: LAB_ROOMS.map(x => x[0]), depth: LAB_DEPTHS.map(x => x[0]), xfeed: [false, 'cross'] }[k];
     if (!ok || !ok.includes(v)) return;
     lab[k] = v; saveLab();
     if (!node || engineNow !== 'ps2') return;
@@ -1110,7 +1080,6 @@
     }
     else if (k === 'room') applyMix('ambienceRoom');
     else if (k === 'depth') applyMix('ambienceWash');
-    else if (k === 'variants' && v) ensureVariants(); // new notes and chord voices pick them up from here on
   }
   function bedTick(dt) {
     // In a slow stretch (no allowed query for 20 s) energy drains far slower (120 s), so sparse traffic
@@ -1235,7 +1204,7 @@
   function startBed() {
     const pad = bank[AMB].pad, list = [];
     slots.forEach((sl, n) => {
-      Object.assign(sl, { key: null, level: 0, target: 0, inst: 'pad', hz: 220, written: 0, keyed: true, var: '' });
+      Object.assign(sl, { key: null, level: 0, target: 0, inst: 'pad', hz: 220, written: 0, keyed: true });
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(220 / pad.hz * 0x1000)], ...SSA(n, pad.addr),
                 [V(n, 8), 0x00FF], [V(n, 0xA), 0x1FC0 | (1 << 5) | 16]);
       env[n] = 0x7FFF; busyUntil[n] = Infinity; offAt[n] = Infinity;
@@ -1432,11 +1401,11 @@
         btns.forEach(([v, b]) => b.addEventListener('click', () => { pick(v); paint(v); }));
         paint(cur); g.append(document.createTextNode(label), box); strip.append(g);
       };
-      // One click between Michael's two candidates (2026-12-01): A = sends Normal, depth Normal, variants Off;
-      // B = sends Cross, depth Heavy, variants On. Both level-matched by ear.
+      // One click between Michael's two candidates (2026-12-01): A = sends Normal, depth Normal; B = sends Cross,
+      // depth Heavy. Both level-matched by ear.
       const now = LAB_AB.findIndex(p => Object.entries(p.set).every(([k, v]) => (lab[k] || false) === (v || false)));
       seg('', LAB_AB.map((p, i) => [i, p.label]), now, i => labPreset(LAB_AB[i]),
-        'A: sends Normal, depth Normal, variants Off. B: sends Cross (a side voice\'s echo blooms on the far side), depth Heavy (x1.6 reverb), variants On (each domain\'s pad breathes at its own rate). Level-matched by ear. The reverb dips for half a second as it switches; variants reach new notes and chord voices as they come, over about half a minute.');
+        'A: sends Normal, depth Normal. B: sends Cross (a side voice\'s echo blooms on the far side) and depth Heavy (x1.6 reverb). Level-matched by ear. The reverb dips for half a second as it switches.');
       panel.append(strip);
     }
     panel.append(infoBox);
@@ -1894,7 +1863,7 @@
     if (hwBadge) hwBadge.title = n64 ? `The N64's RSP running ${window.PhN64.GAMES[n64Game()].name}'s sound driver: its output rate and reverb settings` : engineNow === 'ps2'
       ? 'Driven through the SPU2\'s own register map (1F900000h, core 1 at +400h), 20-bit halfword addresses, one 2 MB sound RAM for both cores'
       : 'Two PS1 SPUs, each driven through its own register map (1F801C00h), 16-bit addresses, 512 KB of sound RAM each';
-    if (engineNow === 'ps2') { set('ensemble', labOn('variants') ? `8 s loops, ${bank[AMB].deep_pad_b ? '3 variants' : 'loading'}` : '8 s loops, 0.25 to 0.5 Hz'); view.v.ensemble.title = 'The ambience pads are 8 s loops: the tone breathes at 0.5 Hz (every 2 s), its overtones slower, at 0.375 and 0.25 Hz, so the color turns inside each breath'; }
+    if (engineNow === 'ps2') { set('ensemble', '8 s loops, 0.25 to 0.5 Hz'); view.v.ensemble.title = 'The ambience pads are 8 s loops: the tone breathes at 0.5 Hz (every 2 s), its overtones slower, at 0.375 and 0.25 Hz, so the color turns inside each breath'; }
     if (hwBadge) hwBadge.textContent = n64 ? `N64 RSP \u00b7 ${window.PhN64.GAMES[n64Game()].name}` : ps2 ? 'PlayStation 2 SPU2 \u00b7 2 MB shared' : 'PlayStation SPU \u00d7 2';
     // Short lines (about 12 characters), so every card fits its three lines down to narrow windows.
     set('samples', n64 ? '4-bit VADPCM\nmade at\n25.6 kHz' : `4-bit ADPCM${ps2 ? '\n8 s loops' : ''}`);
@@ -2135,7 +2104,6 @@
     // Deep space's ensembles play their high notes on the regular octave-up samples (same timbre family).
     for (const name of ['pad', 'warm']) for (const up of ['_hi', '_hi2'])
       if (bank[AMB]['deep_' + name] && bank[AMB][name + up]) bank[AMB]['deep_' + name + up] = bank[AMB][name + up];
-    if (engineNow === 'ps2' && lab.variants) ensureVariants(); // the A/B lab's extra pads, if a switch is on
     // Phones interrupt audio (lock screen, a call, another app playing). When the page is back, pick
     // up where it left off; if the browser wants a tap first, the next tap anywhere resumes it.
     revive = () => { if (on && ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); };
@@ -2205,7 +2173,7 @@
   window.PhSound = { ship, shot, boom, missile, drone, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
     setScape,
-    // The Deep space A/B lab from the console: PhSound.lab() shows it, PhSound.lab('variants', true) sets one.
+    // The Deep space A/B lab from the console: PhSound.lab() shows it, PhSound.lab('A') or PhSound.lab('B') picks one, PhSound.lab('depth', 'heavy') sets one switch.
     lab: (k, v) => k === undefined ? { ...lab } : k === 'A' || k === 'B' ? labPreset(LAB_AB[k === 'A' ? 0 : 1]) : labSet(k, v),
     tryChord: name => (name in CHORDS ? auditionChord(name) : Object.keys(CHORDS)) };
 })();
