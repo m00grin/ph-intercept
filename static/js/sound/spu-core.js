@@ -15,6 +15,23 @@
   const RAM_SIZE = 0x80000;
   const NUM_VOICES = 24;
   const REG_BASE = 0x1F801C00;
+  // The PS2's SPU2: one 2 MB sound RAM shared by both cores. Its addresses are 20-bit halfword
+  // addresses, so the voice start addresses and the reverb work area are set through the SPU2's own
+  // registers (below); everything else is the same chip. The first 2800h halfwords (20 KB) belong to
+  // the hardware (voice 1/3 capture, each core's dry and wet output capture, and the input buffers),
+  // so sample data starts at 5000h bytes. Each core's reverb work area ends on a 128 KB boundary;
+  // Sony's sound library put core 0's at the top of the 1.875 MB mark and core 1's at the very top.
+  const SPU2_RAM = 0x200000, SPU2_SAMPLES = 0x5000, SPU2_REV_END = [0x1E0000, 0x200000];
+  const SPU2_ADDR = 0x1F9001C0; // per voice: SSAH, SSAL, LSAH, LSAL, NAXH, NAXL (0Ch bytes each)
+  const SPU2_BASE = 0x1F900000, SPU2_ESAH = 0x1F9002E0, SPU2_ESAL = 0x1F9002E2, SPU2_EEAH = 0x1F90033C;
+  // The SPU2's reverb coefficients (IIR_VOL, COMB1-4_VOL, WALL_VOL, APF1/2_VOL, IN_COEF_L/R) in PS1 register order.
+  const SPU2_COEF_TO_PS1 = [2, 3, 4, 5, 6, 7, 8, 9, 30, 31];
+  // Memory both cores of one SPU2 use: sound RAM, the precise-mode reverb store, and the decode cache.
+  function spu2Memory(precise) {
+    const ram = new Uint8Array(SPU2_RAM), m = { size: SPU2_RAM, ram, ram16: new Int16Array(ram.buffer), revBuf: precise ? new Float32Array(SPU2_RAM >> 1) : null };
+    if (precise) { const nb = SPU2_RAM >> 4; Object.assign(m, { dcOk: new Uint8Array(nb), dcIn: new Int32Array(nb * 2), dcOut: new Int32Array(nb * 2), dcData: new Int16Array(nb * 28) }); }
+    return m;
+  }
 
   const clamp16 = v => (v < -32768 ? -32768 : v > 32767 ? 32767 : v);
   const s16 = v => (v << 16) >> 16;
@@ -148,27 +165,48 @@
     // samples, interpolation, envelopes, reverb formula, and delays). The hardware rounds to
     // 16 bits at every multiply and in every reverb store; with many voices ringing, those
     // errors add up to a steady white hiss around -90 dBFS. Without it, the chip is bit-exact.
+    // opts.spu2 (a spu2Memory()) and opts.core (0 or 1) make this one core of a PS2 SPU2: the two
+    // cores share that memory, and each has its own voices, registers, and reverb work area.
     constructor(opts) {
       this.precise = !!(opts && opts.precise);
-      this.ram = new Uint8Array(RAM_SIZE);
-      this.ram16 = new Int16Array(this.ram.buffer);
-      this.revBuf = this.precise ? new Float32Array(RAM_SIZE >> 1) : null;
-      // Decoded-block cache (precise mode, where the reverb lives outside sound RAM so samples can't
-      // change underneath): a 16-byte ADPCM block always decodes to the same 28 samples from the same
-      // predictor history, so each block keeps its last decode, keyed by that history. Identical output,
-      // much less work: looping chord voices and repeated shots decode each block once.
-      if (this.precise) {
-        const nb = RAM_SIZE >> 4;
-        this.dcOk = new Uint8Array(nb); this.dcIn = new Int32Array(nb * 2); this.dcOut = new Int32Array(nb * 2);
-        this.dcData = new Int16Array(nb * 28);
+      const mem = opts && opts.spu2;
+      this.spu2 = !!mem;
+      this.ramSize = mem ? mem.size : RAM_SIZE;
+      this.ramMask = this.ramSize - 1;
+      // Where this core's reverb work area ends (exclusive): the top of RAM on the PS1, the core's own
+      // 128 KB boundary on the SPU2 (set by EEAH).
+      this.revEnd = mem ? SPU2_REV_END[(opts.core || 0) & 1] : RAM_SIZE;
+      this.vaddr = mem ? new Uint16Array(NUM_VOICES * 6) : null; // the SPU2 address registers as written
+      this.esaH = 0;
+      if (mem) {
+        this.ram = mem.ram; this.ram16 = mem.ram16; this.revBuf = mem.revBuf;
+        if (mem.dcOk) { this.dcOk = mem.dcOk; this.dcIn = mem.dcIn; this.dcOut = mem.dcOut; this.dcData = mem.dcData; }
+      } else {
+        this.ram = new Uint8Array(RAM_SIZE);
+        this.ram16 = new Int16Array(this.ram.buffer);
+        this.revBuf = this.precise ? new Float32Array(RAM_SIZE >> 1) : null;
+        // Decoded-block cache (precise mode, where the reverb lives outside sound RAM so samples can't
+        // change underneath): a 16-byte ADPCM block always decodes to the same 28 samples from the same
+        // predictor history, so each block keeps its last decode, keyed by that history. Identical output,
+        // much less work: looping chord voices and repeated shots decode each block once.
+        if (this.precise) {
+          const nb = RAM_SIZE >> 4;
+          this.dcOk = new Uint8Array(nb); this.dcIn = new Int32Array(nb * 2); this.dcOut = new Int32Array(nb * 2);
+          this.dcData = new Int16Array(nb * 28);
+        }
       }
       this.voices = Array.from({ length: NUM_VOICES }, () => new Voice());
       this.mvolL = new VolumeChannel(); this.mvolR = new VolumeChannel();
       this.evolL = 0; this.evolR = 0;
       this.pmon = 0; this.non = 0; this.eon = 0; this.endx = 0;
+      // Per-voice routing. The PS1's EON sends a voice to the reverb on both sides, and every voice is always
+      // in the dry mix. The SPU2 gates each side separately: VMIXL/VMIXR (dry) and VMIXEL/VMIXER (wet).
+      this.eonR = 0; this.dryLm = 0xFFFFFF; this.dryRm = 0xFFFFFF;
+      this.core = (opts && opts.core) || 0; this.mmix = 0; this.avolL = 0x7FFF; this.avolR = 0x7FFF; this.revHL = new Uint16Array(48);
+      this.ps1Ignored = 0; // PS1-address writes an SPU2 core ignored (there should be none)
       this.attr = 0;
       this.esa = 0; this.revCur = 0;
-      this.rev = new Int32Array(32);   // reverb registers 1F801DC0h..DFEh, sign-extended
+      this.rev = this.spu2 ? new Float64Array(32) : new Int32Array(32);   // reverb registers in the PS1's order and units (8-byte units for addresses), sign-extended
       this.noiseLevel = 0; this.noiseTimer = 0;
       this.tickCount = 0;
       const Buf = this.precise ? Float64Array : Int32Array;
@@ -180,14 +218,16 @@
     }
 
     // Called when the host puts this chip to sleep: clear the reverb's memory so it wakes from true silence.
+    // Only this core's own work area: on the SPU2 the other core's reverb lives in the same memory.
     sleepReset() {
-      if (this.revBuf) this.revBuf.fill(0); else this.ram16.fill(0, 0x40000 - (0xF6C0 >> 1));
+      if (this.revBuf) this.revBuf.fill(0, this.esa * 4, this.revEnd >> 1);
+      else this.ram16.fill(0, this.spu2 ? this.esa * 4 : 0x40000 - (0xF6C0 >> 1), this.revEnd >> 1);
       this.firInL.fill(0); this.firInR.fill(0); this.firOutL.fill(0); this.firOutR.fill(0); this.revL = this.revR = 0;
     }
 
     // ── Sound RAM ────────────────────────────────────────────────────────
     writeRam(byteAddr, bytes) {
-      if (byteAddr < 0 || byteAddr + bytes.length > RAM_SIZE) throw new RangeError('outside SPU RAM');
+      if (byteAddr < 0 || byteAddr + bytes.length > this.ramSize) throw new RangeError('outside SPU RAM');
       this.ram.set(bytes, byteAddr);
       if (this.dcOk) this.dcOk.fill(0);
     }
@@ -195,6 +235,7 @@
     // ── Register map ─────────────────────────────────────────────────────
     write16(addr, value) {
       const v = value & 0xFFFF;
+      if (this.spu2) { this.write16spu2(addr, v); return; }
       const off = addr - REG_BASE;
       if (off >= 0 && off < 0x180) {
         const n = off >> 4, r = off & 0xF, vo = this.voices[n];
@@ -224,10 +265,91 @@
         case 0x1F801D92: this.pmon = (this.pmon & 0xFFFF) | ((v & 0xFF) << 16); break;
         case 0x1F801D94: this.non = (this.non & 0xFF0000) | v; break;
         case 0x1F801D96: this.non = (this.non & 0xFFFF) | ((v & 0xFF) << 16); break;
-        case 0x1F801D98: this.eon = (this.eon & 0xFF0000) | v; break;
-        case 0x1F801D9A: this.eon = (this.eon & 0xFFFF) | ((v & 0xFF) << 16); break;
+        case 0x1F801D98: this.eon = this.eonR = (this.eon & 0xFF0000) | v; break;
+        case 0x1F801D9A: this.eon = this.eonR = (this.eon & 0xFFFF) | ((v & 0xFF) << 16); break;
         case 0x1F801DA2: this.esa = v; this.revCur = v * 8; break;
         case 0x1F801DAA: this.attr = v; break;
+      }
+    }
+
+    // ── SPU2 register map (PS2 native mode) ─────────────────────────────
+    // Core 0's registers start at 1F900000h and core 1's 400h higher; the volume and reverb-coefficient
+    // block is at 1F900760h, 28h per core. A core only answers to its own addresses, and not to the
+    // PS1's at all (counted in ps1Ignored). Everything lands in the same chip state the PS1 path uses:
+    // the voices, envelopes, and reverb are the same hardware; the map and the address widths differ.
+    write16spu2(addr, v) {
+      const off = addr - SPU2_BASE;
+      if (off < 0 || off >= 0x800) { this.ps1Ignored++; return; }
+      if (off >= 0x760) {
+        const r = off - 0x760 - this.core * 0x28;
+        if (r < 0 || r >= 0x28) return;
+        switch (r) {
+          case 0x00: this.mvolL.write(v); return;
+          case 0x02: this.mvolR.write(v); return;
+          case 0x04: this.evolL = s16(v); return;
+          case 0x06: this.evolR = s16(v); return;
+          case 0x08: this.avolL = s16(v); return; // external input (core 1: core 0's output)
+          case 0x0A: this.avolR = s16(v); return;
+        }
+        // IIR_VOL, COMB1-4_VOL, WALL_VOL, APF1/2_VOL, IN_COEF_L/R: the PS1's vIIR ... vRIN, same values.
+        if (r >= 0x14) this.rev[SPU2_COEF_TO_PS1[(r - 0x14) >> 1]] = s16(v);
+        return;
+      }
+      const r = off - this.core * 0x400;
+      if (r < 0 || r >= 0x400) return;
+      if (r < 0x180) {
+        const vo = this.voices[r >> 4];
+        switch (r & 0xF) {
+          case 0x0: vo.volL.write(v); break;
+          case 0x2: vo.volR.write(v); break;
+          case 0x4: vo.pitch = v; break;
+          case 0x6: vo.adsr1 = v; break;
+          case 0x8: vo.adsr2 = v; break;
+          case 0xA: vo.env.level = s16(v); break;
+        }
+        return;
+      }
+      if (r >= 0x1C0 && r < 0x2E0) {
+        // SSA and LSA as 20-bit halfword addresses (high 4 bits, then the low 16, 8-halfword aligned),
+        // kept here in the chip's 8-byte units. NAX (the current address) isn't written by the page.
+        const i = (r - 0x1C0) >> 1, n = (i / 6) | 0, k = i % 6, vo = this.voices[n];
+        this.vaddr[i] = v;
+        const hw = (h, l) => (((this.vaddr[n * 6 + h] & 0xF) << 16) | (this.vaddr[n * 6 + l] & 0xFFF8)) >> 2;
+        if (k < 2) vo.ssa = hw(0, 1); else if (k < 4) vo.lsa = hw(2, 3);
+        return;
+      }
+      if (r >= 0x2E0 && r < 0x340) {
+        // Reverb addresses: 20-bit halfword values, high half first. ESA, the 22 offsets, then EEA.
+        const i = (r - 0x2E0) >> 1; this.revHL[i] = v;
+        const pair = i >> 1, val = ((this.revHL[pair * 2] & 0xF) << 16) | this.revHL[pair * 2 + 1];
+        if (pair === 0) { if (i & 1) { this.esa = val / 4; this.revCur = val * 2; } }
+        else if (pair === 23) this.revEnd = Math.min(this.ramSize, (((this.revHL[46] & 0xF) << 16) | 0xFFFF) * 2 + 2);
+        else this.rev[pair <= 2 ? pair - 1 : pair + 7] = val / 4; // halfwords to the PS1's 8-byte units
+        return;
+      }
+      switch (r) {
+        case 0x180: this.pmon = (this.pmon & 0xFF0000) | (v & 0xFFFE); break;
+        case 0x182: this.pmon = (this.pmon & 0xFFFF) | ((v & 0xFF) << 16); break;
+        case 0x184: this.non = (this.non & 0xFF0000) | v; break;
+        case 0x186: this.non = (this.non & 0xFFFF) | ((v & 0xFF) << 16); break;
+        case 0x188: this.dryLm = (this.dryLm & 0xFF0000) | v; break;
+        case 0x18A: this.dryLm = (this.dryLm & 0xFFFF) | ((v & 0xFF) << 16); break;
+        case 0x18C: this.eon = (this.eon & 0xFF0000) | v; break;
+        case 0x18E: this.eon = (this.eon & 0xFFFF) | ((v & 0xFF) << 16); break;
+        case 0x190: this.dryRm = (this.dryRm & 0xFF0000) | v; break;
+        case 0x192: this.dryRm = (this.dryRm & 0xFFFF) | ((v & 0xFF) << 16); break;
+        case 0x194: this.eonR = (this.eonR & 0xFF0000) | v; break;
+        case 0x196: this.eonR = (this.eonR & 0xFFFF) | ((v & 0xFF) << 16); break;
+        case 0x198: this.mmix = v & (this.core ? 0xFFF : 0xFF0); break;
+        // ATTR: bit 7 turns the reverb on, bits 8-13 clock the noise (as on the PS1); the SPU2 has no
+        // enable or mute bits here, so the core is always on and unmuted.
+        case 0x19A: this.attr = 0xC000 | (v & 0x3F80); break;
+        case 0x1A0: this.keyOn(v); break;
+        case 0x1A2: this.keyOn((v & 0xFF) << 16); break;
+        case 0x1A4: this.keyOff(v); break;
+        case 0x1A6: this.keyOff((v & 0xFF) << 16); break;
+        case 0x340: this.endx &= 0xFF0000; break;
+        case 0x342: this.endx &= 0xFFFF; break;
       }
     }
 
@@ -321,7 +443,7 @@
         vo.cur = vo.lsa * 8;
         if (!(flags & 2)) { vo.phase = PHASE_OFF; vo.env.level = 0; }
       } else {
-        vo.cur = (vo.cur + 16) & (RAM_SIZE - 1);
+        vo.cur = (vo.cur + 16) & this.ramMask;
       }
       this.decodeBlock(vo);
     }
@@ -343,17 +465,30 @@
     loadReverbPreset(key) {
       const p = T.REVERB_PRESETS[key];
       if (!p) throw new Error('unknown reverb preset ' + key);
-      const start = (RAM_SIZE - p.size) & ~7;
-      this.ram.fill(0, start, RAM_SIZE);
+      const end = this.revEnd, start = (end - p.size) & ~7;
+      this.ram.fill(0, start, end);
       if (this.dcOk) this.dcOk.fill(0);
-      if (this.revBuf) this.revBuf.fill(0, start >> 1);
-      this.write16(0x1F801DA2, start >> 3);
-      for (let i = 0; i < 32; i++) this.write16(0x1F801DC0 + i * 2, p.regs[i]);
+      if (this.revBuf) this.revBuf.fill(0, start >> 1, end >> 1);
+      if (this.spu2) {
+        // The same preset, as Sony's PS2 library sets it: offsets as 20-bit halfword addresses (the PS1's
+        // 8-byte units times 4), coefficients into the core's volume block.
+        const c = this.core, w = (a, val) => { this.write16(a + c * 0x400, (val >>> 16) & 0xF); this.write16(a + c * 0x400 + 2, val & 0xFFFF); };
+        w(SPU2_ESAH, start >> 1);
+        for (let i = 0; i < 32; i++) {
+          const k = SPU2_COEF_TO_PS1.indexOf(i);
+          if (k >= 0) this.write16(SPU2_BASE + 0x760 + c * 0x28 + 0x14 + k * 2, p.regs[i]);
+          else w(SPU2_BASE + 0x2E4 + 4 * (i < 2 ? i : i - 8), (p.regs[i] & 0xFFFF) * 4);
+        }
+      }
+      else {
+        this.write16(0x1F801DA2, start >> 3);
+        for (let i = 0; i < 32; i++) this.write16(0x1F801DC0 + i * 2, p.regs[i]);
+      }
       return start;
     }
 
     revAddr(rel) {
-      const start = this.esa * 8, size = RAM_SIZE - start;
+      const start = this.esa * 8, size = this.revEnd - start;
       let a = this.revCur + rel - start;
       a = ((a % size) + size) % size;
       return (start + a) & ~1;
@@ -407,8 +542,8 @@
       this.revL = mul15(clamp16(Lout), this.evolL);
       this.revR = mul15(clamp16(Rout), this.evolR);
 
-      const start = this.esa * 8;
-      this.revCur = Math.max(start, (this.revCur + 2) & 0x7FFFE);
+      const start = this.esa * 8, next = this.revCur + 2;
+      this.revCur = next >= this.revEnd ? start : Math.max(start, next);
     }
 
     // ── One 44.1 kHz output sample; returns [left, right] as int16 ─────
@@ -419,7 +554,7 @@
       const precise = true;
       this.tickNoise();
       const noise = s16(this.noiseLevel);
-      const non = this.non, eon = this.eon, pmon = this.pmon, voices = this.voices;
+      const non = this.non, eon = this.eon, eonR = this.eonR, dryLm = this.dryLm, dryRm = this.dryRm, pmon = this.pmon, voices = this.voices;
       let dryL = 0, dryR = 0, wetL = 0, wetR = 0;
       let prevOut = 0;
       for (let n = 0; n < NUM_VOICES; n++) {
@@ -438,8 +573,11 @@
         if (vr.sweeping) vr.env.tick();
         const l = outx * vl.env.level / 32768;
         const r = outx * vr.env.level / 32768;
-        dryL += l; dryR += r;
-        if (eon & (1 << n)) { wetL += l; wetR += r; }
+        const bit = 1 << n;
+        if (dryLm & bit) dryL += l;
+        if (dryRm & bit) dryR += r;
+        if (eon & bit) wetL += l;
+        if (eonR & bit) wetR += r;
 
         let step = vo.pitch;
         if (n > 0 && (pmon & (1 << n))) {
@@ -523,8 +661,11 @@
         vo.volL.tick(); vo.volR.tick();
         const l = precise ? outx * vo.volL.level / 32768 : (outx * vo.volL.level) >> 15;
         const r = precise ? outx * vo.volR.level / 32768 : (outx * vo.volR.level) >> 15;
-        dryL += l; dryR += r;
-        if (this.eon & (1 << n)) { wetL += l; wetR += r; }
+        const bit = 1 << n;
+        if (this.dryLm & bit) dryL += l;
+        if (this.dryRm & bit) dryR += r;
+        if (this.eon & bit) wetL += l;
+        if (this.eonR & bit) wetR += r;
 
         let step = vo.pitch;
         if (n > 0 && (this.pmon & (1 << n))) {
@@ -667,5 +808,5 @@
     return Math.max(0, Math.min(0x3FFF, p));
   }
 
-  globalThis.PhSpu = { SPU, Voice, encodeAdpcm, pitchFor, RAM_SIZE, NUM_VOICES, REG_BASE, PHASE_OFF };
+  globalThis.PhSpu = { SPU, Voice, encodeAdpcm, pitchFor, RAM_SIZE, NUM_VOICES, REG_BASE, PHASE_OFF, spu2Memory, SPU2_RAM, SPU2_SAMPLES, SPU2_REV_END, SPU2_ADDR };
 })();

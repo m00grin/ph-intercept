@@ -2,7 +2,7 @@
 // into the same AudioWorklet first. processorOptions.cores sets how many chips
 // run side by side (each with its own RAM, voices, and reverb), summed to one
 // stereo output. The page drives them with messages:
-//   { op: 'ram', core, addr, data }        write bytes to a core's sound RAM
+//   { op: 'ram', core, addr, data }        write bytes to a core's sound RAM (on the PS2, the shared RAM)
 //   { op: 'regs', core, list: [[a, v]] }   write 16-bit registers, in order
 //   { op: 'reverb', core, key }            load a reverb preset into a core
 //   'regs' may carry delay (ms): the writes then happen that much later, counted
@@ -16,24 +16,32 @@
 (function () {
   const { SPU } = globalThis.PhSpu;
 
-  // Windowed-sinc resampler for devices that don't run at 44.1 kHz: 32 taps,
-  // Blackman-Harris window, 512 phases with linear interpolation between them.
-  const TAPS = 32, PHASES = 512;
-  function sincTable(cutoff) {
-    const t = new Float32Array((PHASES + 1) * TAPS);
-    for (let ph = 0; ph <= PHASES; ph++) {
-      const frac = ph / PHASES;
-      let sum = 0;
-      for (let k = 0; k < TAPS; k++) {
-        const x = k - (TAPS / 2 - 1) - frac;
-        const s = x === 0 ? 1 : Math.sin(Math.PI * cutoff * x) / (Math.PI * cutoff * x);
-        const w = (k - frac + 1) / TAPS;
-        const win = 0.35875 - 0.48829 * Math.cos(2 * Math.PI * w) + 0.14128 * Math.cos(4 * Math.PI * w) - 0.01168 * Math.cos(6 * Math.PI * w);
-        t[ph * TAPS + k] = s * cutoff * win; sum += t[ph * TAPS + k];
+  // Rate converter, for a device that doesn't run at the chip's rate (a 96 or 192 kHz DAC, or an odd rate).
+  // A Kaiser-windowed sinc designed for the actual two rates: flat to 20 kHz (or 90% of the lower Nyquist,
+  // whichever is lower), at least 140 dB down from the lower Nyquist on, so every image or alias is buried
+  // under the noise of a 24-bit DAC. Length from Kaiser's formula (up to 256 taps). An exact 2x or 4x step
+  // uses exact filter phases, nothing interpolated; any other ratio takes 4096 phases, blended linearly
+  // (the blend's error is under -140 dB at that spacing). All in 64-bit floats.
+  const STOP_DB = 140, MAX_TAPS = 256;
+  function i0(x) { let s = 1, t = 1; for (let k = 1; k < 60; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; if (t < 1e-20 * s) break; } return s; }
+  function designConverter(chipRate, devRate) {
+    const edge = Math.min(chipRate, devRate) / 2, fpass = Math.min(20000, edge * 0.9), fstop = edge;
+    const fc = (fpass + fstop) / 2 / chipRate, df = (fstop - fpass) / chipRate; // in cycles per chip sample
+    const beta = 0.1102 * (STOP_DB - 8.7);
+    const taps = Math.min(MAX_TAPS, (Math.ceil((STOP_DB - 7.95) / (14.36 * df)) + 7) & ~7);
+    const L = devRate / chipRate, exact = Number.isInteger(L) && L <= 8;
+    const phases = exact ? L : 4096, t = new Float64Array((phases + 1) * taps), ib = i0(beta);
+    for (let ph = 0; ph <= phases; ph++) {
+      const frac = ph / phases; let sum = 0;
+      for (let k = 0; k < taps; k++) {
+        const x = k - (taps / 2 - 1) - frac, u = (k - frac + 1) / taps * 2 - 1;
+        const sinc = x === 0 ? 2 * fc : Math.sin(2 * Math.PI * fc * x) / (Math.PI * x);
+        const win = Math.abs(u) >= 1 ? 0 : i0(beta * Math.sqrt(1 - u * u)) / ib;
+        t[ph * taps + k] = sinc * win; sum += t[ph * taps + k];
       }
-      for (let k = 0; k < TAPS; k++) t[ph * TAPS + k] /= sum;
+      for (let k = 0; k < taps; k++) t[ph * taps + k] /= sum;
     }
-    return t;
+    return { table: t, taps, phases, exact, fpass, fstop };
   }
 
   class PhSpuProcessor extends AudioWorkletProcessor {
@@ -44,12 +52,15 @@
       // Which hardware runs here: the PlayStation chip, or (Crystal's N64 processing) the Nintendo 64 model
       // in n64-core.js. Both take the same register writes, sample uploads, and room settings.
       const engine = (options.processorOptions && options.processorOptions.engine) || 'ps1';
-      this.cores = Array.from({ length: n }, () => engine === 'n64' ? new globalThis.PhN64.Synth(chipRate) : new SPU({ precise: true }));
+      // Deep space's PS2 is one SPU2: both cores share a single 2 MB sound RAM. The PS1 scapes run two
+      // separate PS1 chips with 512 KB each.
+      const mem = engine === 'ps2' ? globalThis.PhSpu.spu2Memory(true) : null;
+      this.cores = Array.from({ length: n }, (_, c) => engine === 'n64' ? new globalThis.PhN64.Synth(chipRate) : new SPU(mem ? { precise: true, spu2: mem, core: c } : { precise: true }));
       this.o = [0, 0];
       this.ratio = chipRate / sampleRate;   // chip samples per output sample
       if (this.ratio !== 1) {
-        this.table = sincTable(Math.min(1, 1 / this.ratio) * 0.94);
-        this.histL = new Float32Array(TAPS * 2); this.histR = new Float32Array(TAPS * 2);
+        this.cv = designConverter(chipRate, sampleRate);
+        this.histL = new Float64Array(this.cv.taps * 2); this.histR = new Float64Array(this.cv.taps * 2);
         this.hpos = 0; this.frac = 0;
       }
       this.env = new Int16Array(24 * n);
@@ -70,7 +81,7 @@
       this.statusEvery = Math.round(sampleRate / 50);
       this.sinceStatus = 0;
       this.chipRate = chipRate; this.chipSamples = 0; this.lastStatusAt = 0;
-      this.queue = []; this.gen = this.cores.map(() => new Int32Array(24));
+      this.queue = []; this.xq = []; this.gen = this.cores.map(() => new Int32Array(24));
       // A core with every voice off and its reverb tail below -96 dBFS for a second goes to sleep:
       // its reverb memory is cleared (so it wakes from true silence) and it stops computing until
       // the page writes to it again. Saves most of the CPU in quiet stretches.
@@ -82,7 +93,7 @@
       this.clock = globalThis.performance && performance.now ? () => performance.now() : () => Date.now();
       this.busy = 0;
       this.chain = -0; this.chainTarget = -0; // -0: doubles from the start (see extWetL in spu-core.js) this.chainK = 1 - Math.exp(-1 / (0.05 * chipRate));
-      this.port.postMessage({ op: 'hello', version: 14 }); // must match WORKLET_VERSION in sound.js
+      this.port.postMessage({ op: 'hello', version: 18 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -93,7 +104,10 @@
         else if (m.op === 'regs') {
           if (m.gen) for (const [n, g] of m.gen) this.gen[m.core || 0][n] = g;
           this.wake(m.core || 0);
-          if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard });
+          // exact: applied on the exact chip sample (checked every sample), for the Haas pairs' sub-millisecond
+          // offsets; everything else is applied at the start of the next 128-sample render block, as always.
+          if (m.delay > 0 && m.exact) { this.xq.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard }); this.xq.sort((a, b) => a.at - b.at); }
+          else if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, list: m.list, guard: m.guard });
           else for (const [a, v] of m.list) spu.write16(a, v);
         }
         // A newer switch drops what an earlier one still has queued: its reverb fades and room swap on this core
@@ -121,6 +135,7 @@
 
     // One chip sample into this.sl / this.sr, all cores summed (float, so the sum never clips here).
     chip() {
+      if (this.xq.length && this.xq[0].at <= this.chipSamples) this.runExact();
       let l = 0, r = 0;
       const o = this.o;
       for (let c = 0; c < this.cores.length; c++) {
@@ -185,6 +200,16 @@
       this.queue = keep;
     }
 
+    runExact() {
+      const xq = this.xq;
+      while (xq.length && xq[0].at <= this.chipSamples) {
+        const q = xq.shift();
+        if (q.guard && this.gen[q.core][q.guard.n] !== q.guard.g) continue;
+        this.wake(q.core);
+        for (const [a, v] of q.list) this.cores[q.core].write16(a, v);
+      }
+    }
+
     setChain(amount, ms) {
       this.chainTarget = amount;
       this.chainK = 1 - Math.exp(-1 / ((ms > 0 ? ms / 1000 : 0.05) * this.chipRate));
@@ -198,22 +223,25 @@
       if (this.ratio === 1) {
         for (let k = 0; k < L.length; k++) { this.chip(); L[k] = this.sl; R[k] = this.sr; }
       } else {
-        const T = this.table, hl = this.histL, hr = this.histR;
+        const { table: T, taps: N, phases: P, exact } = this.cv, hl = this.histL, hr = this.histR;
         for (let k = 0; k < L.length; k++) {
           this.frac += this.ratio;
           while (this.frac >= 1) {
             this.chip();
-            this.hpos = (this.hpos + 1) % TAPS;
-            hl[this.hpos] = hl[this.hpos + TAPS] = this.sl;
-            hr[this.hpos] = hr[this.hpos + TAPS] = this.sr;
+            this.hpos = (this.hpos + 1) % N;
+            hl[this.hpos] = hl[this.hpos + N] = this.sl;
+            hr[this.hpos] = hr[this.hpos + N] = this.sr;
             this.frac -= 1;
           }
-          const pf = this.frac * PHASES, p0 = pf | 0, w = pf - p0;
-          const a = p0 * TAPS, b = a + TAPS, base = this.hpos + 1;
+          const base = this.hpos + 1;
           let l = 0, r = 0;
-          for (let j = 0; j < TAPS; j++) {
-            const c = T[a + j] + (T[b + j] - T[a + j]) * w;
-            l += c * hl[base + j]; r += c * hr[base + j];
+          if (exact) {
+            // An exact 2x or 4x step: frac only takes the values 0, 1/L, 2/L ..., each an exact phase.
+            const a = Math.round(this.frac * P) * N;
+            for (let j = 0; j < N; j++) { const c = T[a + j]; l += c * hl[base + j]; r += c * hr[base + j]; }
+          } else {
+            const pf = this.frac * P, p0 = pf | 0, w = pf - p0, a = p0 * N, b = a + N;
+            for (let j = 0; j < N; j++) { const c = T[a + j] + (T[b + j] - T[a + j]) * w; l += c * hl[base + j]; r += c * hr[base + j]; }
           }
           L[k] = l; R[k] = r;
         }
@@ -237,7 +265,7 @@
         for (let c = 0; c < this.cores.length; c++) endx += this.cores[c].endx;
         const dt = (this.chipSamples - this.lastStatusAt) * 1000 / this.chipRate;
         this.lastStatusAt = this.chipSamples;
-        this.port.postMessage({ op: 'status', env: this.env, endx, dt, peak: this.peak, ms: this.sumsq / Math.max(1, this.nsq), lr: [this.sqL * 2 / Math.max(1, this.nsq), this.sqR * 2 / Math.max(1, this.nsq), this.pkL, this.pkR, this.sLR * 2 / Math.max(1, this.nsq)], busy: this.busy, asleep: Array.from(this.asleep) });
+        this.port.postMessage({ op: 'status', env: this.env, endx, dt, ign: this.cores.reduce((a, c) => a + (c.ps1Ignored || 0), 0), peak: this.peak, ms: this.sumsq / Math.max(1, this.nsq), lr: [this.sqL * 2 / Math.max(1, this.nsq), this.sqR * 2 / Math.max(1, this.nsq), this.pkL, this.pkR, this.sLR * 2 / Math.max(1, this.nsq)], busy: this.busy, asleep: Array.from(this.asleep) });
         this.peak = 0; this.sumsq = 0; this.nsq = 0; this.busy = 0; this.sqL = 0; this.sqR = 0; this.sLR = 0; this.pkL = 0; this.pkR = 0;
       }
       this.busy += this.clock() - began;
