@@ -265,6 +265,28 @@ def fix_links(text: str) -> str:
     return "".join(out)
 
 
+def with_entities(sections):
+    """Docker Hub keeps the Entities tier tables, which live in docs/using.md on GitHub.
+    They go right after "What you'll see", without the images that section already shows."""
+    _, usecs = split_sections((ROOT / "docs" / "using.md").read_text())
+    found = {title_of(h): (h, b) for h, b in usecs}
+    if "Entities" not in found:
+        sys.exit("docs/using.md has no '## Entities' section for the Docker Hub page")
+    h, b = found["Entities"]
+    b = re.sub(r"^<img [^\n]*\n\n?", "", b, flags=re.M)
+    out, inserted = [], False
+    for sh, sb in sections:
+        if title_of(sh) == "What you'll see":
+            out.append((sh, sb.replace('<a id="entities"></a>', "")))
+            out.append((h, strip_trailing_rule(b) + "\n---\n\n"))
+            inserted = True
+        else:
+            out.append((sh, sb))
+    if not inserted:
+        sys.exit("README.md has no '## What you'll see' section to put Entities after")
+    return out
+
+
 def build() -> str:
     main_text = docker_wording((ROOT / "README.md").read_text())
     shared = fenced_comments(main_text)
@@ -272,6 +294,7 @@ def build() -> str:
     pre = re.sub(r"\n{3,}", "\n\n", BADGE_LINE.sub("", pre))
     sections = [(h, b) for h, b in sections if title_of(h) not in DROP]
     sections = [(h, drop_subsections(b)) for h, b in sections]
+    sections = with_entities(sections)
 
     blocks = []
     for folder, heading, wanted in PROVIDERS:
