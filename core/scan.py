@@ -46,6 +46,12 @@ def _number(v) -> bool:
     return isinstance(v, int) or (isinstance(v, float) and math.isfinite(v))
 
 
+def _mean(ms: list) -> float | None:
+    """Average reply time, or None: even divided first, values near the float limit can round to inf."""
+    avg = sum(m / len(ms) for m in ms) if ms else None
+    return round(avg, 2) if avg is not None and math.isfinite(avg) else None
+
+
 def _text(v) -> str:
     return v if isinstance(v, str) else ""
 
@@ -83,7 +89,7 @@ def summarize(raw: dict) -> dict:
             "upstream": kinds.count("upstream"),
             "last": max(times) if times else None,
             "upstreams": _tally([r.get("upstream") for r in recs], 3),
-            "reply_ms": round(sum(m / len(ms) for m in ms), 2) if ms else None,   # divided first: a sum can overflow to inf
+            "reply_ms": _mean(ms),
             "cnames": _tally([r.get("cname") for r in recs], 3),
             "clients": _tally(clients, 4),
             "client_count": len({c for c in clients if c}),
