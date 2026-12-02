@@ -12,8 +12,8 @@ Planned as 1.7.0. Click or tap any ship to scan it and see what your ad-blocker 
 
 - **Ship scans** -- click or tap a ship and a reticle locks on while a panel shows its domain's recent activity (how often it was queried, the share blocked, when it was last seen, and for answered queries the upstream server, reply time, and CNAME), the devices asking for it, and what blocked or allowed it: lists by name, your own rules, and blocks through a CNAME. Works with all four ad-blockers and on both sides of 2-player, where the panel names the ad-blocker the ship came from. A scan only reads, costs one request to the ad-blocker, and is shared between open screens for 5 seconds. With `READ_ONLY` scans are off; `HIDE_DOMAIN` and `HIDE_CLIENT` still allow them, without the domain or device names. See [Scanning a ship](README.md#scanning-a-ship).
 - **Quay mirror** -- since 2026-11-23, releases are also published, unchanged, to `quay.io/m00grin/ph-intercept`, next to Codeberg and GitLab. 1.6.0 is already there; this is the first release to go to Quay as it ships.
-- **Podman, TrueNAS, Proxmox, Incus, and NixOS docs** -- the README now covers any OCI runtime, not only Docker. On Podman, the Quick Start compose runs unchanged with `podman compose`, and there is a Quadlet file for running it under systemd. New "Other platforms" notes cover TrueNAS 25.10 (Install via YAML), Proxmox VE 9.1 or newer (OCI containers, a tech preview there) and Incus 6.3 or newer (both with the compose file's limits, no capabilities, a data volume, and the password from a file), and NixOS 26.05 (a `virtualisation.oci-containers` snippet with the compose file's hardening and healthcheck). See [Podman](README.md#podman).
-- **Kubernetes manifest** -- `kubernetes/ph-intercept.yaml` runs it on any cluster: a namespace that enforces the `restricted` Pod Security Standard, the compose file's hardening and limits, the password read from a Secret as a file, and a small volume for 2-player state. The image is pinned to the release, and the folder works as a Kustomize base. Tested on Kubernetes 1.37 with kind and k3s, and with user namespaces on k3s. See [Kubernetes](README.md#kubernetes).
+- **Podman, TrueNAS, Proxmox, Incus, and NixOS docs** -- the docs now cover any OCI runtime, not only Docker. On Podman, the Quick Start compose runs unchanged with `podman compose`, and there is a Quadlet file for running it under systemd. New "Other platforms" notes cover TrueNAS 25.10 (Install via YAML), Proxmox VE 9.1 or newer (OCI containers, a tech preview there) and Incus 6.3 or newer (both with the compose file's limits, no capabilities, a data volume, and the password from a file), and NixOS 26.05 (a `virtualisation.oci-containers` snippet with the compose file's hardening and healthcheck). See [Podman](docs/install/podman.md).
+- **Kubernetes manifest** -- `kubernetes/ph-intercept.yaml` runs it on any cluster: a namespace that enforces the `restricted` Pod Security Standard, the compose file's hardening and limits, the password read from a Secret as a file, and a small volume for 2-player state. The image is pinned to the release, and the folder works as a Kustomize base. Tested on Kubernetes 1.37 with kind and k3s, and with user namespaces on k3s. See [Kubernetes](docs/install/kubernetes.md).
 - **Healthcheck in the compose files** -- `compose.yaml` and the AdGuard Home and Technitium composes repeat the image's healthcheck with the same values, because Podman ignores the one in the image. Nothing changes on Docker.
 
 ### Changed
@@ -33,7 +33,7 @@ Planned as 1.7.0. Click or tap any ship to scan it and see what your ad-blocker 
 ### Security
 
 - **The app can't change its own code** -- the code in the image now belongs to root and the app can only read it; only `/app/data` belongs to the app's user. On platforms where the file system can't be read-only, such as Proxmox, the app could otherwise have rewritten itself. Building from source still works whatever the file permissions in your checkout.
-- **The SBOM lists Alpine's system packages** -- the image now keeps Alpine's installed-package list (72 KB), so the SBOM and scanners see musl, OpenSSL, zlib, CA certificates, and the rest, not only the Python packages. The `apk` tool itself is still removed. See [SECURITY.md](SECURITY.md#verifying-a-release).
+- **The SBOM lists Alpine's system packages** -- the image now keeps Alpine's installed-package list (72 KB), so the SBOM and scanners see musl, OpenSSL, zlib, CA certificates, and the rest, not only the Python packages. The `apk` tool itself is still removed. See [SECURITY.md](.github/SECURITY.md#verifying-a-release).
 
 ---
 
@@ -52,7 +52,7 @@ This is also the most tested release yet: about 1,500 tests, with the browser te
 - **Docker secrets** -- passwords, tokens, and usernames can be read from a file with `*_FILE`, for example `BLOCKER_PASSWORD_FILE=/run/secrets/blocker_password`, with the older setting names too.
 - **Startup banner and report** -- the log opens with the ph-intercept ship drawn in text, the version, and the log level, then a line per player: the ad-blocker it found, its address (passwords removed), and the settings it used. A side that can't start says why. Passwords and tokens are never printed.
 - **`LOG_LEVEL`** -- `info` (the default), `debug` for troubleshooting, `warning` for problems only, or `error`.
-- **SBOM** -- release images now carry a list of the packages inside them: the Python packages and runtime. Alpine's own system libraries aren't listed yet. See [SECURITY.md](SECURITY.md#verifying-a-release).
+- **SBOM** -- release images now carry a list of the packages inside them: the Python packages and runtime. Alpine's own system libraries aren't listed yet. See [SECURITY.md](.github/SECURITY.md#verifying-a-release).
 - **More places to get the image** -- releases are also published, unchanged, to Codeberg and GitLab. The README shows how to build from a signed release tag.
 
 ### Changed
@@ -65,7 +65,7 @@ This is also the most tested release yet: about 1,500 tests, with the browser te
 - **Technitium's own timed-disable choices** -- 1, 5, and 30 minutes, 1 hour, and off, from Technitium's own menu, in place of Pi-hole's 10 seconds, 30 seconds, and 5 minutes. On very short screens, a long menu shrinks its rows or overlaps the HUD instead of running off the screen.
 - **Reproducible image builds** -- every Python package, indirect ones included, is installed from a lock file with exact versions and checksums, and the base image is pinned by digest. Before, two builds of the same release could differ.
 - **Official ad-blocker icons** -- each one is drawn exactly from its project's own artwork.
-- **Docs** -- the README lists the tested versions (AdGuard Home 0.107.52 and newer, Technitium 13 and newer, with 11 and 12 partly, and Blocky 0.28 and newer) and the new log lines, and [SECURITY.md](SECURITY.md) explains how to verify a release and how the build machine is locked down. The CasaOS app, awaiting review in its store, uses the new settings.
+- **Docs** -- the README lists the tested versions (AdGuard Home 0.107.52 and newer, Technitium 13 and newer, with 11 and 12 partly, and Blocky 0.28 and newer) and the new log lines, and [SECURITY.md](.github/SECURITY.md) explains how to verify a release and how the build machine is locked down. The CasaOS app, awaiting review in its store, uses the new settings.
 
 ### Security
 

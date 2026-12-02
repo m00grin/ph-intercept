@@ -21,11 +21,11 @@ Thanks for wanting to help. Bug reports, ideas, and pull requests are all welcom
 
 The main README and compose cover every ad-blocker, and AdGuard Home and Technitium also have their own guides with a compose. In all three, update the configuration table (main README), the example compose in the README, and the `compose.yaml` it copies:
 
-- [README.md](README.md) and [compose.yaml](compose.yaml) (every ad-blocker)
-- [adguard/README.md](adguard/README.md) and [adguard/compose.yaml](adguard/compose.yaml)
-- [technitium/README.md](technitium/README.md) and [technitium/compose.yaml](technitium/compose.yaml)
+- [README.md](../README.md) and [compose.yaml](../compose.yaml) (every ad-blocker)
+- [adguard/README.md](../adguard/README.md) and [adguard/compose.yaml](../adguard/compose.yaml)
+- [technitium/README.md](../technitium/README.md) and [technitium/compose.yaml](../technitium/compose.yaml)
 
-Don't edit [CHANGELOG.md](CHANGELOG.md). I write it when cutting a release, and contributors are credited there. Just describe the user-facing change in the PR description.
+Don't edit [CHANGELOG.md](../CHANGELOG.md). I write it when cutting a release, and contributors are credited there. Just describe the user-facing change in the PR description.
 
 ## Running it locally
 
@@ -51,4 +51,4 @@ Open http://127.0.0.1:8000. Add `LOG_LEVEL=debug` to see what it's doing.
 
 ## License
 
-By contributing, you agree that your contribution is licensed under the [MIT License](LICENSE), the same as the rest of the project.
+By contributing, you agree that your contribution is licensed under the [MIT License](../LICENSE), the same as the rest of the project.

@@ -39,7 +39,7 @@ DROP_SUB = ["Older settings"]
 DOCKER_WORDING = [
     ("runs as a single container on Docker, Podman, or any other OCI runtime.",
      "runs as a standalone Docker container."),
-    ("On Podman, `podman compose up -d` runs the same file; see [Podman](#podman) for starting it at boot.\n\n", ""),
+    ("On Podman, `podman compose up -d` runs the same file; see [Podman](docs/install/podman.md) for starting it at boot.\n\n", ""),
     ("- A container runtime: Docker with Compose, Podman, or any other OCI runtime\n", "- Docker with Compose\n"),
     ("On Podman, `podman logs ph-intercept`.\n\n", ""),
     ("(`/run/secrets/...`) or any secret mounted as a file.", "(`/run/secrets/...`)."),

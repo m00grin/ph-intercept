@@ -109,7 +109,7 @@ volumes:
 docker compose up -d
 ```
 
-On Podman, `podman compose up -d` runs the same file; see [Podman](#podman) for starting it at boot.
+On Podman, `podman compose up -d` runs the same file; see [Podman](docs/install/podman.md) for starting it at boot.
 
 Open `http://your-host:4653`.
 
@@ -120,7 +120,8 @@ Open `http://your-host:4653`.
 | Tag | What it is |
 |-----|------------|
 | `:latest` | Latest stable release. |
-| `:X.Y.Z` | Pinned release (e.g. `1.6.0`). |
+| `:X.Y.Z` | Pinned release (e.g. `1.7.0`). |
+| `:X.Y` | Newest patch of a release line (e.g. `1.7`). |
 | `:develop` | GHCR only. Built automatically on every push to the `develop` branch. May be unstable. Good for trying out what I'm working on. |
 
 ---
@@ -141,152 +142,18 @@ GitHub is where the work happens and where every image is built. Each release is
 
 Use the tags from [Image Tags](#image-tags).
 
-### Podman
-
-Works rootless. The [Quick Start](#quick-start) compose runs unchanged with `podman compose up -d`. Podman has no daemon, so to bring it back after a reboot, also run `systemctl --user enable podman-restart.service`. If `podman compose` hands off to Docker Compose, Podman 6.2.0 reports the healthcheck as unhealthy even when the app is fine ([podman#30245](https://github.com/podman-container-tools/podman/issues/30245), fixed for the next release); podman-compose and Quadlet aren't affected.
-
-To run it as a systemd service instead, with a healthcheck, use Quadlet. Store the password as a Podman secret:
-
-```bash
-read -rsp 'Password: ' pw; printf '%s' "$pw" | podman secret create ph-intercept-password -; unset pw
-```
-
-Save this as `~/.config/containers/systemd/ph-intercept.container`, with `BLOCKER_URL` set as in the Quick Start:
-
-```ini
-[Container]
-Image=quay.io/m00grin/ph-intercept:latest
-ContainerName=ph-intercept
-PublishPort=4653:4653
-Environment=BLOCKER_URL=http://CHANGE.ME
-Secret=ph-intercept-password,type=mount,target=/run/ph-intercept/password
-Environment=BLOCKER_PASSWORD_FILE=/run/ph-intercept/password
-Volume=ph-intercept-data:/app/data
-ReadOnly=true
-DropCapability=all
-NoNewPrivileges=true
-PidsLimit=20
-PodmanArgs=--memory=128m --cpus=1
-HealthCmd=wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status
-HealthInterval=30s
-HealthTimeout=3s
-HealthStartPeriod=20s
-HealthRetries=3
-
-[Service]
-Restart=always
-TimeoutStartSec=900
-
-[Install]
-WantedBy=default.target
-```
-
-Then `systemctl --user daemon-reload && systemctl --user start ph-intercept`. On a server nobody logs in to, run `loginctl enable-linger` once so either way starts at boot.
-
-### Kubernetes
-
-[kubernetes/ph-intercept.yaml](kubernetes/ph-intercept.yaml) is one plain manifest: a Namespace, a Deployment, a ClusterIP Service on port 4653, and a small volume for 2-player state. It passes the `restricted` Pod Security Standard, which its namespace enforces, and keeps the compose file's hardening and limits. The password is read from a Secret as a file, never from an environment variable. Tested on Kubernetes 1.37 with kind and k3s.
-
-Download it, set `BLOCKER_URL`, then:
-
-```bash
-kubectl create namespace ph-intercept --save-config
-read -rsp 'Password: ' pw; printf '%s' "$pw" | kubectl -n ph-intercept create secret generic ph-intercept --from-file=BLOCKER_PASSWORD=/dev/stdin; unset pw
-kubectl apply -f ph-intercept.yaml
-```
-
-- **Reaching it:** `kubectl -n ph-intercept port-forward svc/ph-intercept 4653`, or put an Ingress or Gateway in front, or make the Service `type: LoadBalancer`. The live event stream tells proxies not to buffer it, and works through Traefik as is.
-- **More settings:** add them to `env` the same way. Each secret is another key in the same Secret plus a `_FILE` entry, such as `BLOCKER2_PASSWORD_FILE` set to `/run/secrets/ph-intercept/BLOCKER2_PASSWORD`.
-- **Blocky:** it has no login, so skip the Secret and delete the `BLOCKER_PASSWORD_FILE` entry. Mount the folder Blocky writes its CSV query log to at `/blocky-logs`, read-only. A folder on the node (`hostPath`) is only allowed at the `privileged` Pod Security level, so set the namespace's `pod-security.kubernetes.io/enforce` label to `privileged` for it.
-- **Kustomize or Argo CD:** the image is pinned to a release, so use the folder at that release's tag as a base:
-
-  ```yaml
-  resources:
-    - https://github.com/m00grin/ph-intercept//kubernetes?ref=v1.6.0
-  patches:
-    - target: {kind: Deployment, name: ph-intercept}
-      patch: |
-        - op: replace
-          path: /spec/template/spec/containers/0/env/0/value
-          value: http://192.168.1.2
-  ```
-
-- **User namespaces:** on Kubernetes 1.36 or newer, with Linux 6.3 or newer and containerd 2.0 or newer, add `hostUsers: false` to the pod spec so the container's user maps to an unprivileged one on the node. It isn't on by default because pods won't start on nodes without that support, or with NFS volumes.
-- **Process limit:** Kubernetes has no per-pod setting for the compose file's 20-process cap; your cluster sets it for every pod (`podPidsLimit` in the kubelet config).
-
 ### Other platforms
 
-- **TrueNAS 25.10:** **Apps → Discover → ⋮ → Install via YAML**. Paste the [Quick Start](#quick-start) compose with your `BLOCKER_URL`, and replace `${BLOCKER_PASSWORD}` with the password itself, since there is no `.env` file.
-- **Proxmox VE 9.1 or newer:** in the host's shell, as root. The first line is the same as **Pull from OCI Registry** on a storage's **CT Templates**. Pick a free container ID (120 here), use your own storage names if they aren't `local` and `local-lvm`, and set `BLOCKER_URL` as in the Quick Start:
+The [Quick Start](#quick-start) is for Docker. Each of these has its own page, tested on the version named:
 
-  ```bash
-  pvesh create /nodes/$(hostname)/storage/local/oci-registry-pull --reference ghcr.io/m00grin/ph-intercept:latest
-  install -d -o 101000 -g 101000 -m 0500 /srv/ph-intercept
-  read -rsp 'Password: ' pw; printf '%s' "$pw" | install -o 101000 -g 101000 -m 0400 /dev/stdin /srv/ph-intercept/password; unset pw
-  pct create 120 local:vztmpl/ph-intercept_latest.tar --hostname ph-intercept --unprivileged 1 \
-    --memory 128 --swap 0 --cores 1 --cpulimit 1 --net0 name=eth0,bridge=vmbr0,ip=dhcp \
-    --rootfs local-lvm:1 --mp0 local-lvm:1,mp=/app/data --mp1 /srv/ph-intercept,mp=/mnt,ro=1
-  cat >> /etc/pve/lxc/120.conf <<'EOF'
-  lxc.environment.runtime: BLOCKER_URL=http://CHANGE.ME
-  lxc.environment.runtime: BLOCKER_PASSWORD_FILE=/mnt/password
-  lxc.cgroup2.pids.max: 20
-  lxc.cap.keep: none
-  EOF
-  pct start 120
-  ```
-
-  It gets its own IP from DHCP, on port 4653. This keeps the compose file's limits, drops every capability, saves 2-player state on its own volume, and reads the password from a file, so it stays out of the container's config. Its root can't be read-only, because Proxmox writes the network settings into it on every start, and Proxmox's config refuses `lxc.no_new_privs`; the image has no setuid programs, so with no capabilities there is nothing for it to gain. Blocky has no login: skip the two password lines, `--mp1`, and `BLOCKER_PASSWORD_FILE`. Proxmox calls these containers a tech preview; Docker or Podman in a VM or LXC works too.
-- **Incus 6.3 or newer:** this keeps the compose file's hardening and limits, saves 2-player state on a storage volume, and reads the password from a file, so it stays out of `incus config show`. Set `BLOCKER_URL` as in the Quick Start:
-
-  ```bash
-  incus remote add quay https://quay.io --protocol=oci
-  incus storage volume create default ph-intercept-data initial.uid=1000 initial.gid=1000 initial.mode=0700
-  sudo install -d -o 1000 -g 1000 -m 0500 /srv/ph-intercept
-  read -rsp 'Password: ' pw; printf '%s' "$pw" | sudo install -o 1000 -g 1000 -m 0400 /dev/stdin /srv/ph-intercept/password; unset pw
-  incus create quay:m00grin/ph-intercept:latest ph-intercept \
-    -c environment.BLOCKER_URL=http://CHANGE.ME -c environment.BLOCKER_PASSWORD_FILE=/mnt/password \
-    -c limits.memory=128MiB -c limits.cpu=1 -c limits.processes=20 \
-    -c raw.lxc="$(printf 'lxc.cap.keep = none\nlxc.no_new_privs = 1')"
-  incus config device add ph-intercept data disk pool=default source=ph-intercept-data path=/app/data
-  incus config device add ph-intercept secrets disk source=/srv/ph-intercept path=/mnt readonly=true shift=true
-  incus start ph-intercept
-  # After the first start, which writes a few files, make the root read-only:
-  incus stop ph-intercept
-  incus config set ph-intercept raw.lxc="$(printf 'lxc.rootfs.options = idmap=container,ro\nlxc.cap.keep = none\nlxc.no_new_privs = 1')"
-  incus start ph-intercept
-  ```
-
-  It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`. Blocky has no login: skip the two password lines, `BLOCKER_PASSWORD_FILE`, and the `secrets` device. Restricted Incus projects refuse `raw.lxc`; there, leave it out.
-- **NixOS 26.05:** add this to your configuration. Point the second volume at a password file owned by UID 1000 with mode 0400, such as one from sops-nix or agenix. Don't put the password in `environment`, which ends up in the Nix store. Podman ignores the image's healthcheck, so it is repeated here, and `sdnotify = "healthy"` makes the service count as started once it passes.
-
-  ```nix
-  virtualisation.oci-containers.containers.ph-intercept = {
-    image = "ghcr.io/m00grin/ph-intercept:1.6.0";
-    ports = [ "4653:4653" ];
-    environment = {
-      BLOCKER_URL = "http://CHANGE.ME";
-      BLOCKER_PASSWORD_FILE = "/run/secrets/ph-intercept/password";
-    };
-    volumes = [
-      "ph-intercept-data:/app/data"
-      "/run/secrets/ph-intercept-password:/run/secrets/ph-intercept/password:ro"
-    ];
-    podman.sdnotify = "healthy";
-    extraOptions = [
-      "--read-only"
-      "--cap-drop=all"
-      "--security-opt=no-new-privileges"
-      "--memory=128m"
-      "--cpus=1"
-      "--pids-limit=20"
-      "--health-cmd=wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status"
-      "--health-interval=30s"
-      "--health-timeout=3s"
-      "--health-start-period=20s"
-      "--health-retries=3"
-    ];
-  };
-  ```
+| Platform | Guide |
+|----------|-------|
+| Podman 6.2 (rootless, `podman compose` or Quadlet) | [Podman](docs/install/podman.md) |
+| Kubernetes 1.37 (kind, k3s, any cluster) | [Kubernetes](docs/install/kubernetes.md) |
+| TrueNAS 25.10 | [TrueNAS](docs/install/truenas.md) |
+| Proxmox VE 9.1 or newer | [Proxmox VE](docs/install/proxmox.md) |
+| Incus 6.3 or newer | [Incus](docs/install/incus.md) |
+| NixOS 26.05 | [NixOS](docs/install/nixos.md) |
 
 ### Build from source
 
@@ -302,7 +169,7 @@ git -c gpg.ssh.allowedSignersFile=.git/allowed_signers tag -v "$tag"
 docker build -t ph-intercept .
 ```
 
-`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.6.0 && git checkout -q "$tag"` instead.
+`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.7.0 && git checkout -q "$tag"` instead.
 
 On Podman, use `podman build --format docker -t ph-intercept .` to keep the image's healthcheck.
 
@@ -410,7 +277,7 @@ Star data is from the **HYG Database** by David Nash ([astronexus.com](https://a
 
 These settings are the **default**. Anyone can switch live from **Background** in the settings menu (sky presets too, and **CUSTOM** when `BG_IMAGE` is set); the choice is saved per browser and changes no one else's.
 
-**Portainer:** drop image files into `/data/compose/<stack-id>/bg/` on the Portainer host (where the `./bg` bind mount resolves).
+<a id="portainer-note-for-bg"></a>**Portainer:** drop image files into `/data/compose/<stack-id>/bg/` on the Portainer host (where the `./bg` bind mount resolves).
 
 ---
 
@@ -530,7 +397,7 @@ And add the password to your `.env` file:
 BLOCKER2_PASSWORD=your_second_password
 ```
 
-The other `BLOCKER2_*` settings work like their player 1 versions. A Blocky on player 2's side mounts its log folder at `/blocky2-logs`. Setting a valid `BLOCKER2_URL` is all that is required to make the mode available; turn it on from **2-player mode** in the settings menu. On/off state is saved to the `data` volume, so it survives container restarts.
+The other `BLOCKER2_*` settings work like their player 1 versions. A Blocky on player 2's side mounts its log folder at `/blocky2-logs`. Setting a valid `BLOCKER2_URL` is all that is required to make the mode available; turn it on from **2-player mode** in the settings menu. On/off state is saved to the `data` volume, so it survives container restarts. Without a writable `/app/data`, as in the CasaOS app, the choice lasts until the next restart. With `READ_ONLY` on, 2-player mode can't be switched on or off.
 
 > **Already using `PIHOLE2_URL`, `ADGUARD2_URL`, or `TECHNITIUM2_URL`?** Those keep working as before, pairing with a second server of the same kind. To pair a different kind with your existing setup, replace that line with `BLOCKER2_URL` (an older `*2_URL` wins if both are set); your player 1 settings stay as they are.
 
@@ -543,7 +410,7 @@ The other `BLOCKER2_*` settings work like their player 1 versions. A Blocky on p
 - Network route from the container to your ad-blocker
 - **Architecture:** `linux/amd64` · `linux/arm64` · `linux/arm/v7` · `linux/arm/v6` · `linux/386` · `linux/riscv64` · `linux/ppc64le`
 
-The container listens on port 4653. The compose file includes an optional static IP block for existing Docker networks.
+The container listens on port 4653.
 
 Curious what everyone runs it on? I'm asking in a [quick poll](https://github.com/m00grin/ph-intercept/discussions/52) instead of collecting any data.
 

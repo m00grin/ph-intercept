@@ -14,7 +14,7 @@ issues within two weeks.
 
 ## Verifying a Release
 
-Every release tag is signed. The [README](README.md#build-from-source) shows how to check the signature and build the image yourself.
+Every release tag is signed. The [README](../README.md#build-from-source) shows how to check the signature and build the image yourself.
 
 Release images also carry BuildKit provenance attestations, a record of the commit and the GitHub Actions run that built them:
 
@@ -29,6 +29,14 @@ Releases after 1.5.8 also include an SBOM, a list of the packages inside each im
 ```bash
 docker buildx imagetools inspect ghcr.io/m00grin/ph-intercept:latest --format '{{json .SBOM}}'
 ```
+
+From 1.7.0, each release image also has a signed build attestation, made by GitHub with Sigstore. It ties the image's digest to this repository, the release tag, and the workflow run that built it. Every registry serves the same digest, so it checks out wherever you pulled from:
+
+```bash
+gh attestation verify oci://ghcr.io/m00grin/ph-intercept:1.7.0 -R m00grin/ph-intercept
+```
+
+The same attestation is attached to each GitHub release as `ph-intercept-vX.Y.Z.sigstore.json`, for checking without GitHub's API (`--bundle`). The images are built on my own runner (below), so `--deny-self-hosted-runners` fails by design.
 
 ## Build and Release Infrastructure
 

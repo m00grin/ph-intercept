@@ -1,0 +1,27 @@
+# Running ph-intercept on Incus
+
+For Incus 6.3 or newer. This keeps the compose file's hardening and limits, saves 2-player state on a storage volume, and reads the password from a file, so it stays out of `incus config show`. Set `BLOCKER_URL` as in the Quick Start:
+
+```bash
+incus remote add quay https://quay.io --protocol=oci
+incus storage volume create default ph-intercept-data initial.uid=1000 initial.gid=1000 initial.mode=0700
+sudo install -d -o 1000 -g 1000 -m 0500 /srv/ph-intercept
+read -rsp 'Password: ' pw; printf '%s' "$pw" | sudo install -o 1000 -g 1000 -m 0400 /dev/stdin /srv/ph-intercept/password; unset pw
+incus create quay:m00grin/ph-intercept:latest ph-intercept \
+  -c environment.BLOCKER_URL=http://CHANGE.ME -c environment.BLOCKER_PASSWORD_FILE=/mnt/password \
+  -c limits.memory=128MiB -c limits.cpu=1 -c limits.processes=20 \
+  -c raw.lxc="$(printf 'lxc.cap.keep = none\nlxc.no_new_privs = 1')"
+incus config device add ph-intercept data disk pool=default source=ph-intercept-data path=/app/data
+incus config device add ph-intercept secrets disk source=/srv/ph-intercept path=/mnt readonly=true shift=true
+incus start ph-intercept
+# After the first start, which writes a few files, make the root read-only:
+incus stop ph-intercept
+incus config set ph-intercept raw.lxc="$(printf 'lxc.rootfs.options = idmap=container,ro\nlxc.cap.keep = none\nlxc.no_new_privs = 1')"
+incus start ph-intercept
+```
+
+It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`. Blocky has no login: skip the two password lines, `BLOCKER_PASSWORD_FILE`, and the `secrets` device. Restricted Incus projects refuse `raw.lxc`; there, leave it out.
+
+---
+
+Other platforms: [Podman](podman.md) · [Kubernetes](kubernetes.md) · [TrueNAS](truenas.md) · [Proxmox VE](proxmox.md) · **Incus** · [NixOS](nixos.md) · [Back to the README](../../README.md#other-platforms)

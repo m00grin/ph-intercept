@@ -1,0 +1,45 @@
+# Running ph-intercept on Podman
+
+For Podman 6.2. Works rootless. The [Quick Start](../../README.md#quick-start) compose runs unchanged with `podman compose up -d`. Podman has no daemon, so to bring it back after a reboot, also run `systemctl --user enable podman-restart.service`.
+
+To run it as a systemd service instead, with a healthcheck, use Quadlet. Store the password as a Podman secret:
+
+```bash
+read -rsp 'Password: ' pw; printf '%s' "$pw" | podman secret create ph-intercept-password -; unset pw
+```
+
+Save this as `~/.config/containers/systemd/ph-intercept.container`, with `BLOCKER_URL` set as in the Quick Start:
+
+```ini
+[Container]
+Image=quay.io/m00grin/ph-intercept:latest
+ContainerName=ph-intercept
+PublishPort=4653:4653
+Environment=BLOCKER_URL=http://CHANGE.ME
+Secret=ph-intercept-password,type=mount,target=/run/ph-intercept/password
+Environment=BLOCKER_PASSWORD_FILE=/run/ph-intercept/password
+Volume=ph-intercept-data:/app/data
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+PidsLimit=20
+PodmanArgs=--memory=128m --cpus=1
+HealthCmd=wget --spider -q -T 2 http://127.0.0.1:4653/api/2p/status
+HealthInterval=30s
+HealthTimeout=3s
+HealthStartPeriod=20s
+HealthRetries=3
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target
+```
+
+Then `systemctl --user daemon-reload && systemctl --user start ph-intercept`. On a server nobody logs in to, run `loginctl enable-linger` once so either way starts at boot.
+
+---
+
+Other platforms: **Podman** · [Kubernetes](kubernetes.md) · [TrueNAS](truenas.md) · [Proxmox VE](proxmox.md) · [Incus](incus.md) · [NixOS](nixos.md) · [Back to the README](../../README.md#other-platforms)
