@@ -6,34 +6,42 @@ All notable changes to ph-intercept are documented here.
 
 ## [Unreleased]
 
-Planned as 1.7.0. Click or tap any ship to scan it and see what your ad-blocker knows about that domain. Plus the fixes from the 1.6.1 list.
+1.7 adds ship scans, and guides for running on Podman, Kubernetes, TrueNAS, Proxmox VE, Incus, and NixOS.
 
 ### Added
 
-- **Ship scans** -- click or tap a ship and a reticle locks on while a panel shows its domain's recent activity (how often it was queried, the share blocked, when it was last seen, and for answered queries the upstream server, reply time, and CNAME), the devices asking for it, and what blocked or allowed it: lists by name, your own rules, and blocks through a CNAME. Works with all four ad-blockers and on both sides of 2-player, where the panel names the ad-blocker the ship came from. A scan only reads, costs one request to the ad-blocker, and is shared between open screens for 5 seconds. With `READ_ONLY` scans are off; `HIDE_DOMAIN` and `HIDE_CLIENT` still allow them, without the domain or device names. See [Scanning a ship](docs/using.md#scanning-a-ship).
-- **Quay mirror** -- since 2026-11-23, releases are also published, unchanged, to `quay.io/m00grin/ph-intercept`, next to Codeberg and GitLab. 1.6.0 is already there; this is the first release to go to Quay as it ships.
-- **Podman, TrueNAS, Proxmox, Incus, and NixOS docs** -- the docs now cover any OCI runtime, not only Docker. On Podman, the Quick Start compose runs unchanged with `podman compose`, and there is a Quadlet file for running it under systemd. New "Other platforms" notes cover TrueNAS 25.10 (Install via YAML), Proxmox VE 9.1 or newer (OCI containers, a tech preview there) and Incus 6.3 or newer (both with the compose file's limits, no capabilities, a data volume, and the password from a file), and NixOS 26.05 (a `virtualisation.oci-containers` snippet with the compose file's hardening and healthcheck). See [Podman](docs/install/podman.md).
-- **Kubernetes manifest** -- `kubernetes/ph-intercept.yaml` runs it on any cluster: a namespace that enforces the `restricted` Pod Security Standard, the compose file's hardening and limits, the password read from a Secret as a file, and a small volume for 2-player state. The image is pinned to the release, and the folder works as a Kustomize base. Tested on Kubernetes 1.37 with kind and k3s, and with user namespaces on k3s. See [Kubernetes](docs/install/kubernetes.md).
-- **Healthcheck in the compose files** -- `compose.yaml` and the AdGuard Home and Technitium composes repeat the image's healthcheck with the same values, because Podman ignores the one in the image. Nothing changes on Docker.
+- **Ship scans** -- click or tap a ship to see what your ad-blocker knows about its domain: how often it's asked for, which devices ask, and what blocked it. Works with all four ad-blockers and both sides of 2-player; off with `READ_ONLY`. See [Scanning a ship](docs/using.md#scanning-a-ship).
+- **Platform guides** -- Podman, Kubernetes, TrueNAS, Proxmox VE, Incus, and NixOS, in [docs/install](docs/install/podman.md).
+- **Kubernetes manifest** -- `kubernetes/ph-intercept.yaml`, with the compose file's hardening, usable as a Kustomize base. See [Kubernetes](docs/install/kubernetes.md).
+- **Signed build provenance** -- check a release image with `gh attestation verify`. See [Verifying a Release](.github/SECURITY.md#verifying-a-release).
+- **Quay mirror** -- releases are also on `quay.io/m00grin/ph-intercept`.
+- **Healthcheck in the compose files** -- for Podman, which ignores the one in the image. Nothing changes on Docker.
 
 ### Changed
 
-- **Read-only and a CPU limit on CasaOS and Unraid** -- the CasaOS app and the Unraid template now run ph-intercept with a read-only file system and cap it at one CPU, like the compose files. On Unraid, existing installs keep their own settings.
+- **Shorter README** -- the longer docs moved to [docs/](docs/README.md). Old links to README sections still work.
+- **Read-only and one CPU on CasaOS and Unraid** -- like the compose files. Existing Unraid installs keep their own settings.
+- **httpx 0.29.0**
 
 ### Fixed
 
-- **2-player switch failed on a read-only container** -- with a read-only file system and no writable `/app/data` (or a host folder there that the app user can't write), turning 2-player on or off gave a server error. The choice now works and lasts until the next restart, and the log says once how to keep it: mount a volume UID 1000 can write at `/app/data`.
-- **AdGuard Home: empty stats right after a login** -- the stats poll sends three requests at once, and the two that arrived while the first was logging in went out without credentials, so the first stats after startup and after every session expiry came back empty. They now wait for the login and use its session. Found running the unchanged 1.5.8 AdGuard Home compose on 1.6.0.
-- **Player 2's older settings for a different ad-blocker were ignored without a word** -- for example `TECHNITIUM2_URL` next to an AdGuard Home player 1. The older player 2 settings only work with player 1's ad-blocker, so 2-player stayed off and the log only said "not configured". It now names the setting and says to use `BLOCKER2_URL` and `BLOCKER2_TYPE` for a different ad-blocker.
-- **Ships with no name** -- a Pi-hole or AdGuard Home query log entry with an empty domain showed a ship with a blank label; it now reads "unknown", as it already did when the domain was missing. A Technitium entry whose domain or client wasn't text is shown as "unknown" with no client instead of being passed to the browser as is.
-- **A space before a trailing slash stayed in `BLOCKER_URL`** -- for example `http://pihole/admin /`. It's now trimmed with the slash.
-- **An untrusted HTTPS certificate was reported as a wrong address** -- with a self-signed or expired certificate, every ad-blocker's log said "could not reach ... Check BLOCKER_URL". It now says the certificate isn't trusted, gives the reason (for example "self-signed certificate"), and points to `BLOCKER_VERIFY_SSL` (or the older `*_VERIFY_SSL` setting you use). Other connection problems keep the old message.
-- **`BLOCKER_URL` without `BLOCKER_TYPE` ignored an older `*_VERIFY_SSL`** -- for example `ADGUARD_VERIFY_SSL: "false"` next to `BLOCKER_URL`. Any older verify setting for that side set to false now turns certificate checks off from the start, like `BLOCKER_VERIFY_SSL`.
+Most of these came up in deeper rounds of testing. Every release now runs against real Pi-hole, AdGuard Home, Technitium, and Blocky servers, and for this one each install guide was also run as written in a virtual machine of its platform, and the tests ran inside the image on all seven architectures. Hypothesis property tests and an Atheris fuzzer throw odd settings and replies at the code, and mutation testing plants small bugs to check the tests catch them.
+
+- **AdGuard Home: empty stats right after a login** -- a 1.6.0 bug. Requests sent during a login now wait for it.
+- **AdGuard Home: live feed could stop for an hour when daylight saving time ended** -- with `TZ` set, its times were read as UTC.
+- **2-player switch on a read-only container** -- gave a server error. It now works until the next restart.
+- **Untrusted HTTPS certificates blamed `BLOCKER_URL`** -- the log now says the certificate isn't trusted and points to `BLOCKER_VERIFY_SSL`.
+- **Older `*_VERIFY_SSL` ignored next to `BLOCKER_URL`** -- it now applies from the start.
+- **Player 2's older settings for a different ad-blocker ignored without a word** -- the log now says to use `BLOCKER2_URL`.
+- **A `[` or `]` in a URL setting stopped startup** -- the setting is now named in an error or warning.
+- **Smaller fixes** -- blank ship labels, a stray space in `BLOCKER_URL`, and odd replies from ad-blockers, found by fuzzing.
 
 ### Security
 
-- **The app can't change its own code** -- the code in the image now belongs to root and the app can only read it; only `/app/data` belongs to the app's user. On platforms where the file system can't be read-only, such as Proxmox, the app could otherwise have rewritten itself. Building from source still works whatever the file permissions in your checkout.
-- **The SBOM lists Alpine's system packages** -- the image now keeps Alpine's installed-package list (72 KB), so the SBOM and scanners see musl, OpenSSL, zlib, CA certificates, and the rest, not only the Python packages. The `apk` tool itself is still removed. See [SECURITY.md](.github/SECURITY.md#verifying-a-release).
+- **Password in a URL without `http://` showed in the settings-menu link** -- it's now left out.
+- **The app can't change its own code** -- the code belongs to root and is read-only to the app.
+- **The SBOM lists Alpine's system packages** -- not only the Python ones.
+- **CI** -- workflows checked with zizmor, and no git credentials left behind after checkout.
 
 ---
 
