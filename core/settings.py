@@ -63,9 +63,19 @@ def legacy_name(provider: str, slot: int, fld: str) -> str:
     return f"{spec['prefix']}{'' if slot == 1 else '2'}_{spec['fields'][fld]}"
 
 
+def _splits(url: str) -> bool:
+    try:
+        urlsplit(url)
+        return True
+    except ValueError:   # an unbalanced [ or ] in the host
+        return False
+
+
 def root_url(url: str) -> str:
     """The server root from whatever the user pasted: drops a query, a fragment,
     trailing slashes, and known UI/API suffixes, keeping any reverse-proxy prefix."""
+    if not _splits(url.strip()):
+        return url.strip().rstrip("/ ")
     parts = urlsplit(url.strip())
     path = parts.path.rstrip("/ ")
     changed = True
@@ -75,16 +85,26 @@ def root_url(url: str) -> str:
             if path.lower().endswith(suffix):
                 path = path[: -len(suffix)].rstrip("/ ")
                 changed = True
-    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
+    return urlunsplit((parts.scheme, parts.netloc, path, "", "")).strip()   # a host can end in what strip() drops
 
 
 def display_url(url: str) -> str:
     """The URL with any user:password@ removed, for logs, messages, and links.
     Requests still use the URL exactly as configured."""
-    parts = urlsplit(url)
-    if "@" not in parts.netloc:
+    if _splits(url):
+        parts = urlsplit(url)
+        if parts.netloc:
+            if "@" not in parts.netloc:
+                return url
+            return urlunsplit((parts.scheme, parts.netloc.rsplit("@", 1)[1], parts.path, parts.query, parts.fragment))
+    # No address urlsplit can read (no http://, or a broken host): the part up to the first / ? or # is it.
+    start = url.find("://") + 3 if "://" in url else 0
+    end = min([i for i in (url.find(c, start) for c in "/?#") if i >= 0] or [len(url)])
+    at = url.rfind("@", 0, end)
+    if at < 0:
         return url
-    return urlunsplit((parts.scheme, parts.netloc.rsplit("@", 1)[1], parts.path, parts.query, parts.fragment))
+    prefix = url[:start]   # "http://", unless the scheme itself holds an @ (then it goes too)
+    return ("" if "@" in prefix else prefix) + url[at + 1:]
 
 
 def api_url(provider: str, url: str) -> str:
@@ -158,6 +178,12 @@ def resolve(environ=None) -> Resolved:
                     if v is not None:
                         out[name] = v
 
+    for p, spec in SPEC.items():
+        for slot in (1, 2):
+            name = legacy_name(p, slot, "url")
+            if not _blank(src.get(name)) and not _splits(src[name].strip()):
+                notes.append(f"{name} isn't a valid address (check any [ or ] around the host)")
+
     sides: dict[int, Side] = {}
     for slot in (1, 2):
         pre = neutral_prefix(slot)
@@ -230,6 +256,8 @@ def _resolve_side(slot: int, src: dict, neutral: dict) -> Side:
     if not side.url_ok:
         side.error = (f"{pre}_URL still has the placeholder value" if "CHANGE.ME" in url
                       else f"{pre}_URL must start with http:// or https://")
+    elif not _splits(url.strip()):
+        side.error = f"{pre}_URL isn't a valid address (check any [ or ] around the host)"
     elif _dns_port(url):
         side.error = (f"{pre}_URL points at port 53, the DNS port. Use the address of the "
                       "web interface instead (the one you open in a browser)")

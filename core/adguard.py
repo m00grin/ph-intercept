@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from datetime import datetime
 
@@ -184,16 +185,21 @@ def _report(key: str, base: str, resp: httpx.Response | None, exc: BaseException
     return True
 
 
+_ZONE_RE = re.compile(r"(Z|[+-]\d{2}:\d{2})$")
+
+
 def _parse_time(s: str) -> float:
-    """Convert AdGuard's ISO 8601 timestamp (with nanoseconds) to a Unix float."""
+    """Convert AdGuard's ISO 8601 timestamp (with nanoseconds) to a Unix float.
+    AdGuard writes its own time zone (2026-12-01T21:04:24.32-08:00 with TZ set), so the offset is kept."""
     try:
-        s = s.rstrip("Z")
+        m = _ZONE_RE.search(s)
+        zone = "+00:00" if m is None or m.group(1) == "Z" else m.group(1)
+        if m:
+            s = s[:m.start()]
         if "." in s:
             base, frac = s.split(".", 1)
-            s = f"{base}.{frac[:6]}+00:00"
-        else:
-            s = s + "+00:00"
-        return datetime.fromisoformat(s).timestamp()
+            s = f"{base}.{frac[:6]}"
+        return datetime.fromisoformat(s + zone).timestamp()
     except Exception:
         return 0.0
 
@@ -448,14 +454,19 @@ async def _poll_tick(
     ignore_domains, ignore_clients = _IGNORE[2 if _label(base) == "AdGuard 2" else 1]
     events: list[dict] = []
     for q, _ in new_timed_qs[:20]:
-        domain = (q.get("question") or {}).get("name") or "unknown"
+        question = q.get("question")
+        domain = question.get("name") if isinstance(question, dict) else None
+        domain = domain if isinstance(domain, str) and domain else "unknown"
         if ignore_domains and any(p.search(domain) for p in ignore_domains):
             continue
         reason = q.get("reason", "")
         is_blocked = reason in _BLOCKED_REASONS
         is_cached = q.get("cached", False)
-        client_name = q.get("client_info", {}).get("name") or ""
+        info = q.get("client_info")
+        client_name = info.get("name") if isinstance(info, dict) else ""
+        client_name = client_name if isinstance(client_name, str) else ""
         client_ip = q.get("client", "")
+        client_ip = client_ip if isinstance(client_ip, str) else ""
         if ignore_clients and any(
             p.search(c) for p in ignore_clients for c in (client_name, client_ip) if c
         ):

@@ -265,6 +265,19 @@ def reset_watermark() -> None:
     _pihole_last_q_time = 0.0
 
 
+def _event_domain(q: dict) -> str:
+    return next((d for d in (q.get("domain"), q.get("name")) if isinstance(d, str) and d), "unknown")
+
+
+def _event_client(client_raw) -> tuple[str, tuple[str, ...]]:
+    """(label, ids for IGNORE_CLIENTS) from a query's client: an object with name and ip, or plain text."""
+    if isinstance(client_raw, dict):
+        name, ip = (v if isinstance(v, str) else "" for v in (client_raw.get("name"), client_raw.get("ip")))
+        return name or ip, (name, ip)
+    label = client_raw if isinstance(client_raw, str) else ""
+    return label, (label,)
+
+
 async def query_poller(http_client: httpx.AsyncClient) -> None:
     global _pihole_last_q_time
     while True:
@@ -304,7 +317,7 @@ async def query_poller(http_client: httpx.AsyncClient) -> None:
 
             events: list[dict] = []
             for q in new_qs[:20]:
-                domain = q.get("domain") or q.get("name") or "unknown"
+                domain = _event_domain(q)
                 if _IGNORE_DOMAINS_1 and any(p.search(domain) for p in _IGNORE_DOMAINS_1):
                     continue
                 status_raw = q.get("status")
@@ -312,13 +325,7 @@ async def query_poller(http_client: httpx.AsyncClient) -> None:
                     is_blocked = status_raw in _BLOCKED_STATUS_INT
                 else:
                     is_blocked = any(kw in str(status_raw).upper() for kw in _BLOCKED_STATUS_STR)
-                client_raw = q.get("client", {})
-                if isinstance(client_raw, dict):
-                    client_label = client_raw.get("name") or client_raw.get("ip") or ""
-                    client_ids = (client_raw.get("name") or "", client_raw.get("ip") or "")
-                else:
-                    client_label = str(client_raw) if client_raw else ""
-                    client_ids = (client_label,)
+                client_label, client_ids = _event_client(q.get("client", {}))
                 if _IGNORE_CLIENTS_1 and any(
                     p.search(c) for p in _IGNORE_CLIENTS_1 for c in client_ids if c
                 ):
@@ -496,7 +503,7 @@ async def query_p2_poller(http_client: httpx.AsyncClient) -> None:
 
             events: list[dict] = []
             for qq in new_qs[:20]:
-                domain = qq.get("domain") or qq.get("name") or "unknown"
+                domain = _event_domain(qq)
                 if _IGNORE_DOMAINS_2 and any(p.search(domain) for p in _IGNORE_DOMAINS_2):
                     continue
                 status_raw = qq.get("status")
@@ -504,13 +511,7 @@ async def query_p2_poller(http_client: httpx.AsyncClient) -> None:
                     is_blocked = status_raw in _BLOCKED_STATUS_INT
                 else:
                     is_blocked = any(kw in str(status_raw).upper() for kw in _BLOCKED_STATUS_STR)
-                client_raw = qq.get("client", {})
-                if isinstance(client_raw, dict):
-                    client_label = client_raw.get("name") or client_raw.get("ip") or ""
-                    client_ids = (client_raw.get("name") or "", client_raw.get("ip") or "")
-                else:
-                    client_label = str(client_raw) if client_raw else ""
-                    client_ids = (client_label,)
+                client_label, client_ids = _event_client(qq.get("client", {}))
                 if _IGNORE_CLIENTS_2 and any(
                     p.search(c) for p in _IGNORE_CLIENTS_2 for c in client_ids if c
                 ):

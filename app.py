@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import sys
 import time
@@ -471,19 +472,26 @@ def _with_provider(target, payload: dict) -> JSONResponse:
     return JSONResponse(payload)
 
 
+_STAT_KEYS = ("percent", "queries", "blocked", "no_error", "gravity", "blocking", "block_timer")
+
+
+def _stats_payload(data: dict) -> dict:
+    """What the HUD draws: finite numbers or None, and blocking as true, false, or None.
+    Anything else an ad-blocker sends would break the HUD or the JSON reply, so it reads as unknown."""
+    def number(v):
+        if isinstance(v, bool):
+            return None
+        return v if isinstance(v, int) or (isinstance(v, float) and math.isfinite(v)) else None
+    blocking = data.get("blocking")
+    return {k: (blocking if isinstance(blocking, bool) else None) if k == "blocking" else number(data.get(k))
+            for k in _STAT_KEYS}
+
+
 async def pihole_stats(_request: Request) -> JSONResponse:
     data = await get_stats(_http_client)
     if not data:
         return _with_provider(_P1, {})
-    return _with_provider(_P1, {
-        "percent":     data.get("percent"),
-        "queries":     data.get("queries"),
-        "blocked":     data.get("blocked"),
-        "no_error":    data.get("no_error"),
-        "gravity":     data.get("gravity"),
-        "blocking":    data.get("blocking"),
-        "block_timer": data.get("block_timer"),
-    })
+    return _with_provider(_P1, _stats_payload(data))
 
 
 async def pihole_toggle(request: Request) -> JSONResponse:
@@ -532,15 +540,7 @@ async def pihole2_stats(_request: Request) -> JSONResponse:
     data = await get_p2_stats(_http_client2)
     if not data:
         return _with_provider(_P2, {})
-    return _with_provider(_P2, {
-        "percent":     data.get("percent"),
-        "queries":     data.get("queries"),
-        "blocked":     data.get("blocked"),
-        "no_error":    data.get("no_error"),
-        "gravity":     data.get("gravity"),
-        "blocking":    data.get("blocking"),
-        "block_timer": data.get("block_timer"),
-    })
+    return _with_provider(_P2, _stats_payload(data))
 
 
 _SSE_MAX = 100   # live-event connections per side; a tab holds one per side, and closed tabs are released

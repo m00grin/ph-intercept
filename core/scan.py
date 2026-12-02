@@ -13,6 +13,7 @@ seconds, summarises, and strips what HIDE_DOMAIN / HIDE_CLIENT keep private.
 """
 
 import asyncio
+import math
 import re
 import time
 
@@ -38,10 +39,21 @@ def resolve(raw: str) -> str | None:
     return raw if _DOMAIN_RE.match(raw) else None
 
 
+def _number(v) -> bool:
+    """A real, finite number: what the page can show and JSON can carry."""
+    if isinstance(v, bool):
+        return False
+    return isinstance(v, int) or (isinstance(v, float) and math.isfinite(v))
+
+
+def _text(v) -> str:
+    return v if isinstance(v, str) else ""
+
+
 def _tally(values, top: int) -> list[list]:
     counts: dict = {}
     for v in values:
-        if v:
+        if isinstance(v, str) and v:
             counts[v] = counts.get(v, 0) + 1
     return [[k, n] for k, n in sorted(counts.items(), key=lambda kv: -kv[1])[:top]]
 
@@ -49,29 +61,34 @@ def _tally(values, top: int) -> list[list]:
 def summarize(raw: dict) -> dict:
     if raw.get("error"):
         return {"error": raw["error"]}
+    # Providers pass the ad-blocker's values through; anything that isn't the documented
+    # type is dropped here, once for all of them, so the panel and JSON never see it.
     recs = raw.get("records") or []
-    times = [r["t"] for r in recs if r.get("t")]
-    ms = [r["ms"] for r in recs if isinstance(r.get("ms"), (int, float)) and r["ms"] >= 0]
+    times = [r["t"] for r in recs if _number(r.get("t")) and r["t"]]
+    ms = [r["ms"] for r in recs if _number(r.get("ms")) and r["ms"] >= 0]
     kinds = [r.get("kind") for r in recs]
-    clients = [r.get("client") or "" for r in recs]
+    clients = [_text(r.get("client")) for r in recs]
     total = raw.get("total")
+    if not (_number(total) and isinstance(total, int) and total >= 0):
+        total = None
+    since = raw.get("since") if _number(raw.get("since")) else None
     out = {
         "queries": {
             "total": len(recs) if total is None else total,
             "more": bool(raw.get("more")),
-            "since": raw.get("since"),
+            "since": since,
             "sampled": len(recs),
             "blocked": kinds.count("blocked"),
             "cache": kinds.count("cache"),
             "upstream": kinds.count("upstream"),
             "last": max(times) if times else None,
             "upstreams": _tally([r.get("upstream") for r in recs], 3),
-            "reply_ms": round(sum(ms) / len(ms), 2) if ms else None,
+            "reply_ms": round(sum(m / len(ms) for m in ms), 2) if ms else None,   # divided first: a sum can overflow to inf
             "cnames": _tally([r.get("cname") for r in recs], 3),
             "clients": _tally(clients, 4),
             "client_count": len({c for c in clients if c}),
         },
-        "matches": [{k: m.get(k) or "" for k in ("label", "url", "pattern", "comment", "note", "cname")}
+        "matches": [{k: _text(m.get(k)) for k in ("label", "url", "pattern", "comment", "note", "cname")}
                     | {"allow": bool(m.get("allow")), "mine": bool(m.get("mine"))}
                     for m in raw.get("matches") or []],
     }
