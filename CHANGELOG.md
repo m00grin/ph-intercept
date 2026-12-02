@@ -21,7 +21,7 @@ All notable changes to ph-intercept are documented here.
 
 - **Shorter README** -- the longer docs moved to [docs/](docs/README.md). Old links to README sections still work.
 - **Read-only and one CPU on CasaOS and Unraid** -- like the compose files. Existing Unraid installs keep their own settings.
-- **httpx 0.29.0**
+- **httpx 0.29.0 and uvicorn 0.55.0**
 
 ### Fixed
 
