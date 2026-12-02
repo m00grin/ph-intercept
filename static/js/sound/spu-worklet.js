@@ -71,13 +71,19 @@
         const w0 = 2 * Math.PI * 14 / chipRate, cw = Math.cos(w0), al = Math.sin(w0) / (2 * Q), a0 = 1 + al;
         return { b0: (1 + cw) / 2 / a0, b1: -(1 + cw) / a0, b2: (1 + cw) / 2 / a0, a1: -2 * cw / a0, a2: (1 - al) / a0 };
       });
-      // And a ceiling: a 2nd-order Butterworth low-pass at 18 kHz (-0.01 dB at 4 kHz, the top of
-      // the actual content) that removes the faint image the half-rate reverb leaves near Nyquist.
+      // And a ceiling: an 8th-order Butterworth low-pass (four biquads) at 20.5 kHz, or 46.5% of a lower chip rate
+      // (the N64's 32 kHz: 14.9 kHz). It removes the faint images the half-rate reverb leaves near Nyquist and
+      // leaves the audible top alone: flat within 0.01 dB to 19 kHz, -0.45 dB at 20 kHz (at 48 kHz). It adds
+      // nothing; the chip's own softness on top (its Gaussian interpolation) is the console's, untouched. (It was a
+      // 2nd-order at 18 kHz: -0.6 dB at 15 kHz, -3 dB at 18 kHz, -8 dB at 20 kHz.)
       {
-        const w0 = 2 * Math.PI * Math.min(18000, chipRate * 0.42) / chipRate, cw = Math.cos(w0), al = Math.sin(w0) / (2 * Math.SQRT1_2), a0 = 1 + al;
-        this.hp.push({ b0: (1 - cw) / 2 / a0, b1: (1 - cw) / a0, b2: (1 - cw) / 2 / a0, a1: -2 * cw / a0, a2: (1 - al) / a0 });
+        const fc = Math.min(20500, chipRate * 0.465);
+        for (const Q of [0.5097956, 0.6013449, 0.8999762, 2.5629154]) {
+          const w0 = 2 * Math.PI * fc / chipRate, cw = Math.cos(w0), al = Math.sin(w0) / (2 * Q), a0 = 1 + al;
+          this.hp.push({ b0: (1 - cw) / 2 / a0, b1: (1 - cw) / a0, b2: (1 - cw) / 2 / a0, a1: -2 * cw / a0, a2: (1 - al) / a0 });
+        }
       }
-      this.hpL = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]; this.hpR = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+      this.hpL = this.hp.map(() => [0, 0, 0, 0]); this.hpR = this.hp.map(() => [0, 0, 0, 0]);
       this.statusEvery = Math.round(sampleRate / 50);
       this.sinceStatus = 0;
       this.chipRate = chipRate; this.chipSamples = 0; this.lastStatusAt = 0;
@@ -93,7 +99,7 @@
       this.clock = globalThis.performance && performance.now ? () => performance.now() : () => Date.now();
       this.busy = 0;
       this.chain = -0; this.chainTarget = -0; // -0: doubles from the start (see extWetL in spu-core.js) this.chainK = 1 - Math.exp(-1 / (0.05 * chipRate));
-      this.port.postMessage({ op: 'hello', version: 19 }); // must match WORKLET_VERSION in sound.js
+      this.port.postMessage({ op: 'hello', version: 20 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -263,6 +269,67 @@
 
   // The Sound lab's recorder: the last few seconds (processorOptions.seconds, default 15) of exactly what
   // the page sends to the speakers, kept in a loop; 'dump' sends a copy back, oldest sample first.
+  // The output guard, the last stage before the speakers (after every level setting): a safety ceiling at -1 dBTP
+  // that is exactly transparent until it's needed. Each sample is delayed 1 ms (the lookahead); when a sample comes
+  // within 6 dB of the ceiling, its true peak is estimated (4x oversampled, a 48-tap windowed-sinc interpolator, as
+  // true peak is defined), and if anything in the next 1 ms would cross -1 dBTP the gain eases down over that
+  // millisecond and back up over about 100 ms. Otherwise the gain is exactly 1.0 and the output is the input,
+  // bit for bit. (It replaces the browser's compressor: same ceiling, but that one added +0.57 dB, delayed 6 ms,
+  // and watched sample peaks only.) Reports its true peak and any reduction about 10 times a second.
+  registerProcessor('ph-guard', class extends AudioWorkletProcessor {
+    constructor() {
+      super();
+      this.L = Math.max(16, Math.round(sampleRate * 0.001));
+      this.dl = new Float32Array(this.L + 1); this.dr = new Float32Array(this.L + 1); this.req = new Float32Array(this.L + 1).fill(1);
+      this.w = 0; this.g = 1; this.low = 0;
+      this.ceil = Math.pow(10, -1.2 / 20); this.pre = Math.pow(10, -7 / 20); // aims 0.2 dB under -1 dBTP: the short 4x interpolator can read the worst inter-sample peaks about 0.1 dB low
+      this.kA = 1 - Math.exp(-5 / this.L); this.kR = 1 - Math.exp(-1 / (0.1 * sampleRate));
+      // 4x interpolator: phases 1..3 between samples, 12 taps each (Kaiser window, beta 8)
+      const T = 12, beta = 8, i0 = x => { let s = 1, t = 1; for (let k = 1; k < 40; k++) { t *= (x / (2 * k)) ** 2; s += t; } return s; };
+      this.ph = [1, 2, 3].map(p => { const f = p / 4, c = new Float64Array(T); let sum = 0;
+        for (let k = 0; k < T; k++) { const x = k - (T / 2 - 1) - f, u = (k - f + 1) / T * 2 - 1; const sinc = x === 0 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+          c[k] = sinc * (Math.abs(u) < 1 ? i0(beta * Math.sqrt(1 - u * u)) / i0(beta) : 0); sum += c[k]; }
+        for (let k = 0; k < T; k++) c[k] /= sum; return c; });
+      this.hl = new Float64Array(T * 2); this.hr = new Float64Array(T * 2); this.hp = 0; this.T = T;
+      this.tpMax = 0; this.minG = 1; this.since = 0;
+    }
+    truePeak(h, pos) {
+      let m = 0;
+      for (const c of this.ph) { let y = 0; for (let k = 0; k < this.T; k++) y += c[k] * h[pos + 1 + k]; m = Math.max(m, Math.abs(y)); }
+      return m;
+    }
+    process(inputs, outputs) {
+      const inp = inputs[0], out = outputs[0], n = out[0].length;
+      const xl = inp && inp[0] ? inp[0] : null, xr = inp && inp[1] ? inp[1] : xl;
+      const L = this.L, oL = out[0], oR = out[1] || out[0];
+      for (let k = 0; k < n; k++) {
+        const a = xl ? xl[k] : 0, b = xr ? xr[k] : 0;
+        this.hp = (this.hp + 1) % this.T; this.hl[this.hp] = this.hl[this.hp + this.T] = a; this.hr[this.hp] = this.hr[this.hp + this.T] = b;
+        let r = 1;
+        const sp = Math.max(Math.abs(a), Math.abs(b));
+        if (sp > this.pre) {
+          const tp = Math.max(sp, this.truePeak(this.hl, this.hp), this.truePeak(this.hr, this.hp));
+          if (tp > this.tpMax) this.tpMax = tp;
+          if (tp > this.ceil) { r = this.ceil / tp; this.low = L + 1; }
+        } else if (sp > this.tpMax) this.tpMax = sp;
+        const w = this.w; this.dl[w] = a; this.dr[w] = b; this.req[w] = r;
+        let wm = 1;
+        if (this.low > 0) { this.low--; for (let j = 0; j <= L; j++) if (this.req[j] < wm) wm = this.req[j]; }
+        if (wm < this.g) this.g += (wm - this.g) * this.kA;
+        else if (this.g < 1) { this.g += (1 - this.g) * this.kR; if (1 - this.g < 1e-7) this.g = 1; }
+        const rd = (w + 1) % (L + 1); // the oldest sample in the line: delayed by L
+        oL[k] = this.dl[rd] * this.g; oR[k] = this.dr[rd] * this.g;
+        if (this.g < this.minG) this.minG = this.g;
+        this.w = rd;
+      }
+      if ((this.since += n) >= sampleRate / 10) {
+        this.port.postMessage({ op: 'guard', tp: this.tpMax, red: this.minG });
+        this.since = 0; this.tpMax = 0; this.minG = 1;
+      }
+      return true;
+    }
+  });
+
   registerProcessor('ph-rec', class extends AudioWorkletProcessor {
     constructor(o) {
       super();

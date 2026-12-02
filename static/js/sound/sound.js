@@ -13,7 +13,7 @@
   const ASSET_V = (document.currentScript && document.currentScript.src && new URL(document.currentScript.src).searchParams.get('v')) || '1';
   const url = f => BASE + f + '?v=' + encodeURIComponent(ASSET_V);
   // The worklet reports its version at start; a mismatch means a stale cached file.
-  const WORKLET_VERSION = 19;
+  const WORKLET_VERSION = 20;
   let workletVersion = 0;
   const TAU = Math.PI * 2;
   let RATE = 44100; // the chip clock, set at start: 44100 (PS1) or 48000 (PS2)
@@ -29,7 +29,8 @@
   // Two chip cores, like the PlayStation 2's sound chip: core 0 plays the ambience (allowed
   // ships), core 1 the action (blocked ships, shots, explosions), each with its own reverb.
   const CORES = 2, AMB = 0, ACT = 1;
-  let ctx = null, node = null, on = false, stage = null, master = null, analyser = null, limiter = null, recNode = null, stereoOut = null, monoOut = null;
+  let ctx = null, node = null, on = false, stage = null, master = null, analyser = null, guard = null, recNode = null, stereoOut = null, monoOut = null;
+  const guardSeen = { tp: 0, red: 1 }; // the output guard's latest report: true peak (linear) and its lowest gain
   const env = new Int16Array(24 * CORES);
   const busyUntil = new Float64Array(24 * CORES), offAt = new Float64Array(24 * CORES), prio = new Int8Array(24 * CORES);
   const non = [0, 0], eon = [0, 0], rr = [0, 0];
@@ -280,7 +281,13 @@
   // Single-cycle waves: 224 samples on the PlayStation; 112 at the N64's 22.05 kHz, so the base pitch stays
   // in the same range (and a whole number of 16-sample VADPCM frames).
   let CYCLE = 224;
-  const SOFT_RECIPES = { warm: [[1, 1], [2, 0.1], [3, 0.035]], pad: [[1, 1], [2, 0.32], [3, 0.12], [4, 0.05], [5, 0.02]], glass: [[1, 1], [3, 0.18], [5, 0.06]] };
+  // Glass's 3rd and 5th harmonics land at 1.2-2 kHz on its usual notes (G4, C5), where hearing is sharpest, and
+  // carried over the chord (Michael, 2026-12-01: "softer glass, mildly", sized to each scape's measured brightness).
+  // Each console gets its own glass sample, as games shipped their own banks: Crystal (N64, 1-4 kHz zone 16 dB
+  // above Deep space's) 3rd -3 dB / 5th -4.5 dB; Nebula (PS1, 9 dB above) -1.7 / -2.5; Deep space (PS2, darkest)
+  // -0.5 / -0.75. Was [[1, 1], [3, 0.18], [5, 0.06]] on all three.
+  const GLASS = { n64: [[1, 1], [3, 0.127], [5, 0.036]], ps1: [[1, 1], [3, 0.148], [5, 0.045]], ps2: [[1, 1], [3, 0.17], [5, 0.055]] };
+  const SOFT_RECIPES = { warm: [[1, 1], [2, 0.1], [3, 0.035]], pad: [[1, 1], [2, 0.32], [3, 0.12], [4, 0.05], [5, 0.02]], get glass() { return GLASS[engineNow] || GLASS.ps1; } };
   // Deep space's 8 s ensemble pads (see instruments): every partial with two quieter twins BREATH[k] cycles per
   // loop above and below it, so partial k breathes at BREATH[k] / 8 Hz.
   function deepEnsemble(name, BREATH, enc) {
@@ -316,7 +323,7 @@
       // Soft timbres for the ambience: a warm pad and a hollow glass tone.
       grain: { data: enc(grain()), hz: 440 },
       pad: { data: enc(additive(CYCLE, [[1, 1], [2, 0.32], [3, 0.12], [4, 0.05], [5, 0.02]]), { loop: true }), hz: RATE / CYCLE },
-      glass: { data: enc(additive(CYCLE, [[1, 1], [3, 0.18], [5, 0.06]]), { loop: true }), hz: RATE / CYCLE },
+      glass: { data: enc(additive(CYCLE, SOFT_RECIPES.glass), { loop: true }), hz: RATE / CYCLE },
       // Octave-up copies of the soft timbres (a half-length cycle): the pitch register tops out at 4x a
       // sample's own pitch, so high notes switch to these, as PlayStation games split instruments
       // across several samples. Same harmonics, so the timbre doesn't change.
@@ -498,7 +505,7 @@
   // sides on, which stays at -24 LUFS full range. Plain LUFS counts bass almost fully, so Deep space, with 39% of its
   // energy below 120 Hz, sounded quieter at the same LUFS. Measured on the 3 min recorded traffic played the way the
   // game paces it (one ship every 130 ms, shot and exploding 3.4 s after it appears); true peaks -3 dBTP or lower.
-  const MODE_TRIM_DB = { nebula: { both: 0.11, enemies: 0.56, friendlies: 1.94 }, deep: { both: 3.89, enemies: 6.02, friendlies: 4.61 }, crystal: { both: 0.89, enemies: -0.15, friendlies: 3.82 } };
+  const MODE_TRIM_DB = { nebula: { both: 0.33, enemies: 0.62, friendlies: 2.19 }, deep: { both: 3.89, enemies: 6.02, friendlies: 4.61 }, crystal: { both: 1.22, enemies: -0.15, friendlies: 4.31 } };
   const playMode = () => mix.enemies && mix.friendlies ? 'both' : mix.enemies ? 'enemies' : mix.friendlies ? 'friendlies' : 'both';
   const modeTrimDb = () => (MODE_TRIM_DB[mix.scape] || {})[playMode()] || 0;
   function applyMix(what) {
@@ -618,6 +625,11 @@
   // Pitch tilt in dB per octave above 220 Hz, measured so every note of a timbre lands at the same
   // perceived (K-weighted) loudness.
   const tiltGain = (hz, tilt = mix.tilt) => Math.pow(10, (tilt * Math.log2(Math.max(hz, 1) / 220)) / 20);
+  // The chord's top (Michael, 2026-12-01: tones that carry): chord and friendly notes above A4 ease off 4 dB per
+  // octave (C5 -1, G5 -3.3, C6 -5 dB). A pad's 2nd harmonic on C5-G5 lands at 1-1.6 kHz, where hearing is sharpest
+  // and nothing else in these dark mixes lives, so it hung in the air. Voice volume only, like the tilt: no filter.
+  const TOP_SHOULDER_DB = 4;
+  const topGain = hz => Math.pow(10, -TOP_SHOULDER_DB * Math.max(0, Math.log2(Math.max(hz, 1) / 440)) / 20);
   // The chord's held voices follow tilt and ambience-level changes (a new scape, a slider) gradually,
   // over about 300 ms, so their volumes never step.
   const bedGlide = { tilt: null, amb: null };
@@ -667,7 +679,7 @@
     for (const up of ['_hi', '_hi2']) if (o.hz / inst.hz * 0x1000 > 0x3FFF && bank[core][o.inst + up]) inst = bank[core][o.inst + up];
     if (o.hz / inst.hz * 0x1000 > 0x3FFF) clamped++;
     const [l, r] = pan(o.x);
-    const vol = Math.min(0x3FFF, STAGE * o.vol * (TIMBRE_GAIN[o.inst] || 1) * (o.tilt ? tiltGain(o.hz) : 1) * (o.steady ? 1 : density())
+    const vol = Math.min(0x3FFF, STAGE * o.vol * (TIMBRE_GAIN[o.inst] || 1) * (o.tilt ? tiltGain(o.hz) : 1) * (core === AMB && o.tilt ? topGain(o.hz) : 1) * (o.steady ? 1 : density())
                                 * (core === ACT && !o.noBurst ? burstGain() : 1));
     const pitch = Math.max(1, Math.min(0x3FFF, Math.round(o.hz / inst.hz * 0x1000)));
     non[core] = o.noise ? non[core] | (1 << n) : non[core] & ~(1 << n);
@@ -1067,7 +1079,7 @@
       const [gl, gr] = panPos(Math.max(-1, Math.min(1, (sl.pan + sd * Math.sin(2 * Math.PI * t / (40 + ((n * 7.3) % 40)) + n * 1.7)) * sw)));
       // Slow breathing, about +-1.5 dB over 9 to 14 s, different for each voice.
       const breathe = 1 + 0.18 * Math.sin(2 * Math.PI * t / (9 + n * 0.7) + n * 1.3);
-      const v = Math.min(0x3FFF, STAGE * BED_VOL * sl.level * breathe * norm * bedGlide.amb * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz, bedGlide.tilt));
+      const v = Math.min(0x3FFF, STAGE * BED_VOL * sl.level * breathe * norm * bedGlide.amb * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz, bedGlide.tilt) * topGain(sl.hz));
       // Living tone: each voice drifts up to 2 cents at its own slow pace (25 to 70 s a cycle), so
       // the voices shimmer against each other like real instruments in a room, always back in tune.
       const inst = sl.key && sl.level > 0.002 && bank[AMB][sl.inst];
@@ -1384,7 +1396,7 @@
 
   // Level meters, left and right, on one canvas, drawn like the game's HUD, scaled in dBFS (0 is full
   // scale, the most a digital signal can be; nothing reads above it short of real clipping, which the
-  // limiter at -1 dBFS prevents):
+  // output guard at -1 dBTP prevents):
   //   - the needle: true RMS over the last 300 ms (fifteen 20 ms blocks, equally weighted), on a scale
   //     linear in dB from -48 to 0,
   //   - the marker: the true sample peak, held 1.5 s, then it drops with gravity,
@@ -1397,15 +1409,11 @@
   const vuCanvas = mk('canvas', { display: 'block', width: '100%', height: '0', margin: '4px 0 6px', cursor: 'pointer' });
   vuCanvas.title = 'Click to reset the peak holds';
   const needle = { pos: [0, 0], vel: [0, 0], t: 0, trail: [[], []], hold: [-120, -120], holdAt: [0, 0], holdV: [0, 0], corr: 1, pkMax: [0, 0] };
-  vuCanvas.addEventListener('click', () => { needle.hold = [-120, -120]; needle.holdV = [0, 0]; needle.pkMax = [0, 0]; });
-  // What leaves the page: the worklet's output, the stage trim, then the master gain (which carries the
-  // PS2 chain trim). The limiter sits between the two gains, so its headroom is measured before master.
+  vuCanvas.addEventListener('click', () => { needle.hold = [-120, -120]; needle.holdV = [0, 0]; needle.pkMax = [0, 0]; guardSeen.tp = 0; guardSeen.red = 1; });
+  // What leaves the page: the worklet's output, the stage trim, then the master gain (scape and mode trims), then
+  // the output guard, which passes it through unchanged unless a true peak would cross -1 dBTP.
   const masterGain = () => (master ? master.gain.value : 1);
-  // The browser's compressor (our limiter) adds automatic makeup gain even when it isn't compressing: per
-  // the Web Audio spec's algorithm (Blink's, which Firefox and WebKit share), 1 / (its gain at 0 dBFS)^0.6.
-  // With a hard knee, -1 dBFS and 20:1 that is +0.57 dB.
-  const makeupGain = () => { if (!limiter) return 1; const th = limiter.threshold.value, full = th + (0 - th) / limiter.ratio.value; return Math.pow(10, -full * 0.6 / 20); };
-  const outGain = () => CHIP_TRIM * makeupGain() * masterGain();
+  const outGain = () => CHIP_TRIM * masterGain();
   const toDb = a => a > 0 ? 20 * Math.log10(a) : -120;
   const dbFrac = d => Math.max(0, Math.min(1, (d - DB_MIN) / -DB_MIN));
   function vuStep(now) {
@@ -1520,7 +1528,7 @@
     g.textAlign = 'left'; g.fillText('-1', lx + 4, y + h / 2); g.textAlign = 'right'; g.fillText('+1', rx - 4, y + h / 2);
   }
 
-  // Spectrum: the final mix after the limiter, from an AnalyserNode (read only while the lab is open),
+  // Spectrum: the final mix after the output guard, from an AnalyserNode (read only while the lab is open),
   // in 48 bands from 30 Hz to 16 kHz as LED columns with peak caps that hold, then fall with gravity.
   // A marker shows where the chord's bass note sits, so you can watch it move when the chord changes.
   const SPEC_BANDS = 48, SPEC_LO = 30, SPEC_HI = 16000, SPEC_FLOOR = -100, SPEC_TOP = -30;
@@ -1653,7 +1661,7 @@
       h.append(rec);
     }
     colB.append(vuCanvas, specCanvas);
-    rows(colB, [['level', 'Last second'], ['pkmax', 'Peak max'], ['limiter', 'Limiter']]);
+    rows(colB, [['level', 'Last second'], ['pkmax', 'Peak max'], ['limiter', 'Guard']]);
 
     head(colC, n64 ? 'MIXERS' : ps2 ? 'CORES' : 'CHIPS'); // (short, so the voice legend fits beside it)
     { // The voice map's colors, at the right end of the header.
@@ -1705,7 +1713,7 @@
     head(infoBox, 'SIGNAL PATH');
     const chain = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', rowGap: '6px' });
     [['samples', 'Samples'], ['pitch', 'Pitch'], ['env', 'Envelope'], ['verb', 'Reverb'], ['mixing', 'Mixing'],
-     ['hp', 'High-pass'], ['clock', 'Rate'], ['limit', 'Limiter'], ['out', 'Output']].forEach(([k, label], i) => {
+     ['hp', 'High-pass'], ['clock', 'Rate'], ['limit', 'Guard'], ['out', 'Output']].forEach(([k, label], i) => {
       if (i) chain.append(mk('div', { alignSelf: 'center', color: 'rgba(50,215,120,0.75)', padding: '0 3px', fontSize: '14px', textShadow: '0 0 6px rgba(50,215,120,0.6)' }, '→'));
       const card = mk('div', { flex: '1 1 84px', minWidth: '84px', padding: '6px 8px', borderRadius: '4px', background: 'rgba(50,215,120,0.06)',
                                border: '1px solid rgba(50,215,120,0.3)', boxShadow: 'inset 0 0 12px rgba(50,215,120,0.06)' });
@@ -1731,12 +1739,12 @@
     set('traffic', `${res.qa.length} allowed · ${res.qb.length} blocked`);
     const lvl = v => v == null ? '-' : `${v} dB`;
     set('level', `${lvl(L.rms)} rms · ${lvl(L.pk)} peak`);
-    { const d = v => v > 0 ? (20 * Math.log10(v * makeupGain() * masterGain())).toFixed(1) : '-inf', worst = Math.max(needle.pkMax[0], needle.pkMax[1]);
+    { const d = v => v > 0 ? (20 * Math.log10(v * masterGain())).toFixed(1) : '-inf';
       set('pkmax', `L ${d(needle.pkMax[0])} \u00b7 R ${d(needle.pkMax[1])} dBFS`);
-      // The limiter's own report (the browser's compressor), and how far under its -1 dBFS threshold
-      // the loudest sample since reset reached it (it sits before the master gain).
-      const red = limiter ? limiter.reduction : 0, under = worst > 0 ? -1 - 20 * Math.log10(worst) : null;
-      set('limiter', red < -0.05 ? `reducing ${(-red).toFixed(1)} dB now` : `idle${under != null ? ` \u00b7 peaks ${under.toFixed(1)} dB below` : ''}`); }
+      // The output guard's own report: whether it's pulling the level down now, and how far under its -1 dBTP
+      // ceiling the loudest true peak has been (since the lab opened or the meters were reset).
+      const now = guardSeen.now ?? 1, under = guardSeen.tp > 0 ? -1 - 20 * Math.log10(guardSeen.tp) : null;
+      set('limiter', now < 0.999 ? `pulling ${(-20 * Math.log10(now)).toFixed(1)} dB now` : `idle${under != null ? ` \u00b7 ${under.toFixed(1)} dB to spare` : ''}`); }
     set('cpu', `${L.snd ?? '-'} of one core`);
     set('fps', `${L.fps ?? '-'} fps`);
     set('latency', `${audioPath.latencyMs} ms${ctx.playoutStats ? ` \u00b7 ${ctx.playoutStats.fallbackFramesEvents} dropouts` : ''}`);
@@ -1773,8 +1781,8 @@
     set('verb', n64 ? n64verb : ps2 ? 'per core\nambience\n\u2192 action' : 'one per chip');
     set('mixing', n64 ? '16-bit in\nfloat mix' : 'float\nno rounding');
     set('hp', '14 Hz\n4th-order');
-    set('clock', Math.abs(dev - chip) < 1 ? `${dev / 1000} kHz\nnative${engineNow === 'ps2' && chip !== 48000 ? '\n(PS2: 48)' : ''}` : `${(chip / 1000).toFixed(chip % 1000 ? 3 : 1)} \u2192\n${dev / 1000} kHz\nKaiser sinc`);
-    set('limit', `\u22121 dBFS\n20:1\n+${(20 * Math.log10(makeupGain())).toFixed(2)} makeup`);
+    set('clock', Math.abs(dev - chip) < 1 ? `${dev / 1000} kHz\nnative${engineNow === 'ps2' && chip !== 48000 ? '\n(PS2: 48)' : ''}` : `${+(chip / 1000).toFixed(3)} \u2192\n${dev / 1000} kHz\nKaiser sinc`);
+    set('limit', '\u22121 dBTP\ntrue peak\ntransparent');
     // Home's bass is the busiest owner's note dropped to 40-100 Hz: show the sub voice sounding now, if any.
     if (view.chordCards.home) {
       let s = null; for (const sl of slots) if (sl.key && /#sub$/.test(sl.key) && sl.level > 0.02 && (!s || sl.level > s.level)) s = sl;
@@ -1922,28 +1930,32 @@
     // N64 instruments are made at 25.6 kHz (a touch brighter than the 22.05 kHz typical of cartridge banks,
     // so enemy pops read N64 without being too on the nose), with 128-sample cycles (about 200 Hz).
     if (engineNow === 'n64') { audioPath.chip = window.PhN64.aiRate(window.PhN64.GAMES[n64Game()].rate); RATE = 25600; }
-    else RATE = audioPath.chip = ctx.sampleRate % 48000 === 0 ? 48000 : 44100;
+    // Each console at its own clock (Michael, 2026-12-01): the PS1 always at 44.1 kHz, the PS2 always at 48 kHz, as
+    // the hardware runs, so reverb delays and every timing are the console's own. A device at another rate gets the
+    // worklet's Kaiser converter (images 146 dB or more down, flat to 20 kHz); a matching device gets nothing.
+    else RATE = audioPath.chip = engineNow === 'ps2' ? 48000 : 44100;
     audioPath.latencyMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
     for (const f of ['spu-tables.js', 'spu-core.js', ...(engineNow === 'n64' ? ['n64-core.js'] : []), 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
     node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { cores: CORES, chipRate: audioPath.chip, engine: engineNow } });
     stage = ctx.createGain(); stage.gain.value = CHIP_TRIM;
-    // No compressor: it pumped (audible ducking). Levels are set by the mix itself, and a
-    // limiter sits at -1 dBFS purely as a safety ceiling; measured peaks stay far below it.
-    const limit = limiter = ctx.createDynamicsCompressor();
-    limit.threshold.value = -1; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.003; limit.release.value = 0.25;
+    // No compressor (one pumped, audibly). Levels are set by the mix itself; the last stage is our output guard, a
+    // -1 dBTP safety ceiling that is bit-transparent until a true peak would cross it (measured peaks stay far below).
+    // It replaced the browser's DynamicsCompressor, which (measured, offline) added +0.57 dB and 6 ms of delay.
     master = ctx.createGain();
-    node.connect(stage); stage.connect(limit); limit.connect(master);
+    guard = new AudioWorkletNode(ctx, 'ph-guard', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+    guard.port.onmessage = e => { if (e.data.op === 'guard') { guardSeen.tp = Math.max(guardSeen.tp, e.data.tp); guardSeen.red = Math.min(guardSeen.red, e.data.red); guardSeen.now = e.data.red; } };
+    node.connect(stage); stage.connect(master); master.connect(guard);
     // The output, stereo or summed to mono (a listening check: what a mono speaker or phone plays). The mono path
     // is a one-channel node, which the browser fills with (left + right) / 2 and the speakers get on both sides;
     // switching crossfades the two paths over about 50 ms. The meters and the recorder see the stereo mix.
     stereoOut = ctx.createGain(); monoOut = ctx.createGain();
     monoOut.channelCount = 1; monoOut.channelCountMode = 'explicit'; monoOut.channelInterpretation = 'speakers';
     stereoOut.gain.value = mix.mono ? 0 : 1; monoOut.gain.value = mix.mono ? 1 : 0;
-    master.connect(stereoOut); master.connect(monoOut); stereoOut.connect(ctx.destination); monoOut.connect(ctx.destination);
+    guard.connect(stereoOut); guard.connect(monoOut); stereoOut.connect(ctx.destination); monoOut.connect(ctx.destination);
     // The Sound lab's spectrum taps the final output (it's only read while the lab is open).
-    analyser = ctx.createAnalyser(); analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0.5; master.connect(analyser);
+    analyser = ctx.createAnalyser(); analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0.5; guard.connect(analyser);
     // The recorder keeps the last 15 s of what is played, for the Sound lab's Save button.
-    try { recNode = new AudioWorkletNode(ctx, 'ph-rec', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit', processorOptions: { seconds: 15 } }); master.connect(recNode); } catch { recNode = null; }
+    try { recNode = new AudioWorkletNode(ctx, 'ph-rec', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit', processorOptions: { seconds: 15 } }); guard.connect(recNode); } catch { recNode = null; }
     // Status arrives 50 times a second on the audio thread's own clock, which keeps running when the
     // tab is hidden (browser timers don't), so the chord keeps evolving and fading correctly.
     node.port.onmessage = e => {
@@ -2023,7 +2035,7 @@
     const wasOn = on;
     bedRunning = false;
     if (ctx) { try { await ctx.close(); } catch {} }
-    ctx = null; node = null; analyser = null; limiter = null; recNode = null; on = false; chainOn = false;
+    ctx = null; node = null; analyser = null; guard = null; recNode = null; on = false; chainOn = false;
     env.fill(0); busyUntil.fill(0); offAt.fill(0); prio.fill(0);
     non[0] = non[1] = eon[0] = eon[1] = 0;
     if (wasOn) { await start(); on = true; await ctx.resume(); }
@@ -2053,7 +2065,7 @@
     if (ctx && ENGINE() !== engineNow) restartSmooth(); else applyMix();
     return name;
   }
-  const debug = () => ({ slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, meters: { rmsDb: [0, 1].map(c => +toDb(needle.pos[c]).toFixed(2)), pkHoldDb: needle.hold.map(d => +d.toFixed(2)), pkMaxDb: needle.pkMax.map(v => +toDb(v * makeupGain() * masterGain()).toFixed(2)), corr: +needle.corr.toFixed(3), limiterReductionDb: limiter ? limiter.reduction : null, masterDb: +toDb(masterGain()).toFixed(2) }, clamped, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
+  const debug = () => ({ slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, meters: { rmsDb: [0, 1].map(c => +toDb(needle.pos[c]).toFixed(2)), pkHoldDb: needle.hold.map(d => +d.toFixed(2)), pkMaxDb: needle.pkMax.map(v => +toDb(v * masterGain()).toFixed(2)), corr: +needle.corr.toFixed(3), guardReductionDb: +(20 * Math.log10(guardSeen.now ?? 1)).toFixed(2), guardTruePeakDb: guardSeen.tp > 0 ? +(20 * Math.log10(guardSeen.tp)).toFixed(2) : null, masterDb: +toDb(masterGain()).toFixed(2) }, clamped, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
     sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
   // How far ahead the game should start sounds it can see coming: the output's latency (Bluetooth
   // headphones report 150-250 ms here), so the sound reaches the ears with the picture. Where the
