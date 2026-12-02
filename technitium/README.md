@@ -111,7 +111,7 @@ Open `http://your-host:4673`.
 - **Login:** set `BLOCKER_TOKEN`, or `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` (plus `TECHNITIUM_TOTP` if the account uses two-factor codes), not both.
 - **Blocked, cached, or upstream:** Technitium tags each answer with a response type. `Blocked`, `UpstreamBlocked`, `UpstreamBlockedCached`, and `Dropped` become enemies the ship destroys, `Cached` a fast friendly, and everything else an upstream friendly.
 - **HUD:** **STATS** shows **no error** (Technitium's own dashboard count) in place of allowed, except in a 2-player pair with a different ad-blocker, where both sides show allowed. **BLOCK LIST** (in place of GRAVITY) shows the number of blocked zones (from block lists plus your own blocked zones), and its arrow forces a block-list update. The timed-disable menu offers 1, 5, and 30 min and 1 hr (from Technitium's own choices), plus a full disable. The settings link opens the Technitium web console.
-- **2-player:** the second side can be another Technitium (with its own Query Logs app) or any other supported ad-blocker. See [Local 2-Player Mode](../README.md#local-2-player-mode).
+- **2-player:** the second side can be another Technitium (with its own Query Logs app) or any other supported ad-blocker. See [Local 2-Player Mode](../docs/two-player.md).
 - **Settings from before 1.6** (`PROVIDER: technitium`, `TECHNITIUM_URL`, `TECHNITIUM_TOKEN`, `TECHNITIUM_USER`, `TECHNITIUM_PASSWORD`) still work exactly as before. See [Older settings](../README.md#older-settings).
 
 Configuration, troubleshooting, and privacy: see the [main README](../README.md#configuration).

@@ -1,6 +1,6 @@
 # Running ph-intercept on Incus
 
-For Incus 6.3 or newer. This keeps the compose file's hardening and limits, saves 2-player state on a storage volume, and reads the password from a file, so it stays out of `incus config show`. Set `BLOCKER_URL` as in the Quick Start:
+Tested on Incus 7.6; OCI images need Incus 6.3 or newer. This keeps the compose file's hardening and limits, saves 2-player state on a storage volume, and reads the password from a file, so it stays out of `incus config show`. Set `BLOCKER_URL` as in the Quick Start:
 
 ```bash
 incus remote add quay https://quay.io --protocol=oci

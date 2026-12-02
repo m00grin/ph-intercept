@@ -1,6 +1,6 @@
 # Running ph-intercept on NixOS
 
-For NixOS 26.05. Add this to your configuration. Point the second volume at a password file owned by UID 1000 with mode 0400, such as one from sops-nix or agenix. Don't put the password in `environment`, which ends up in the Nix store. Podman ignores the image's healthcheck, so it is repeated here, and `sdnotify = "healthy"` makes the service count as started once it passes.
+Tested on NixOS 26.05. Add this to your configuration. Point the second volume at a password file owned by UID 1000 with mode 0400, such as one from sops-nix or agenix. Don't put the password in `environment`, which ends up in the Nix store. Podman ignores the image's healthcheck, so it is repeated here, and `sdnotify = "healthy"` makes the service count as started once it passes.
 
 ```nix
 virtualisation.oci-containers.containers.ph-intercept = {

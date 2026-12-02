@@ -1,6 +1,6 @@
 # Running ph-intercept on Podman
 
-For Podman 6.2. Works rootless. The [Quick Start](../../README.md#quick-start) compose runs unchanged with `podman compose up -d`. Podman has no daemon, so to bring it back after a reboot, also run `systemctl --user enable podman-restart.service`.
+Tested on Podman 5.4 and 6.2. Works rootless. The [Quick Start](../../README.md#quick-start) compose runs unchanged with `podman compose up -d`. Podman has no daemon, so to bring it back after a reboot, also run `systemctl --user enable podman-restart.service`.
 
 To run it as a systemd service instead, with a healthcheck, use Quadlet. Store the password as a Podman secret:
 

@@ -96,7 +96,7 @@ Open `http://your-host:4663`.
 - **Versions:** AdGuard Home 0.107.52 or newer, including 1.0.
 - **Login:** ph-intercept logs in once and reuses the session, so it doesn't make AdGuard Home check your password on every request.
 - **HUD:** **BLOCKLIST** shows the number of rules in your blocklists, and the arrow runs **Check for updates**. The timed-disable menu offers AdGuard Home's own choices: 30 sec, 1 min, 10 min, 1 hr, and until tomorrow, plus a full disable.
-- **2-player:** the second side can be another AdGuard Home or any other supported ad-blocker. See [Local 2-Player Mode](../README.md#local-2-player-mode).
+- **2-player:** the second side can be another AdGuard Home or any other supported ad-blocker. See [Local 2-Player Mode](../docs/two-player.md).
 - **Settings from before 1.6** (`PROVIDER: adguard`, `ADGUARD_URL` ending in `/control`, `ADGUARD_USERNAME`, `ADGUARD_PASSWORD`) still work exactly as before. See [Older settings](../README.md#older-settings).
 
 Configuration, troubleshooting, and privacy: see the [main README](../README.md#configuration).

@@ -1,6 +1,6 @@
 # Running ph-intercept on Proxmox VE
 
-For Proxmox VE 9.1 or newer. Run this in the host's shell, as root. The first line is the same as **Pull from OCI Registry** on a storage's **CT Templates**. Pick a free container ID (120 here), use your own storage names if they aren't `local` and `local-lvm`, and set `BLOCKER_URL` as in the Quick Start:
+Tested on Proxmox VE 9.2; OCI containers need 9.1 or newer. Run this in the host's shell, as root. The first line is the same as **Pull from OCI Registry** on a storage's **CT Templates**. Pick a free container ID (120 here), use your own storage names if they aren't `local` and `local-lvm`, and set `BLOCKER_URL` as in the Quick Start:
 
 ```bash
 pvesh create /nodes/$(hostname)/storage/local/oci-registry-pull --reference ghcr.io/m00grin/ph-intercept:latest
