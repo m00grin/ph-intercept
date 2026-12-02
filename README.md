@@ -151,8 +151,8 @@ The [Quick Start](#quick-start) is for Docker. Each of these has its own page, t
 | Podman 5.4 and 6.2 (rootless, `podman compose` or Quadlet) | [Podman](docs/install/podman.md) |
 | Kubernetes 1.37 (kind, k3s, any cluster) | [Kubernetes](docs/install/kubernetes.md) |
 | TrueNAS 25.10 | [TrueNAS](docs/install/truenas.md) |
-| Proxmox VE 9.2 | [Proxmox VE](docs/install/proxmox.md) |
-| Incus 7.6 | [Incus](docs/install/incus.md) |
+| Proxmox VE 9.3 | [Proxmox VE](docs/install/proxmox.md) |
+| Incus 7.7 | [Incus](docs/install/incus.md) |
 | NixOS 26.05 | [NixOS](docs/install/nixos.md) |
 
 ### Build from source
