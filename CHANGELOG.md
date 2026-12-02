@@ -11,7 +11,8 @@ All notable changes to ph-intercept are documented here.
 ### Added
 
 - **Ship scans** -- click or tap a ship to see what your ad-blocker knows about its domain: how often it's asked for, which devices ask, and what blocked it. Works with all four ad-blockers and both sides of 2-player; off with `READ_ONLY`. See [Scanning a ship](docs/using.md#scanning-a-ship).
-- **Platform guides** -- Podman, Kubernetes, TrueNAS, Proxmox VE, Incus, and NixOS, in [docs/install](docs/install/podman.md).
+- **Platform guides** -- Podman, Kubernetes, TrueNAS, Proxmox VE, Incus, and NixOS, in [docs/install](docs/install/podman.md), each with Blocky and updating steps.
+- **A Blocky compose** -- on port 4683, next to AdGuard Home's 4663 and Technitium's 4673. See [Blocky setup](docs/setup/blocky.md). The main compose still works for Blocky on 4653.
 - **Kubernetes manifest** -- `kubernetes/ph-intercept.yaml`, with the compose file's hardening, usable as a Kustomize base. See [Kubernetes](docs/install/kubernetes.md).
 - **Signed build provenance** -- check a release image with `gh attestation verify`. See [Verifying a Release](.github/SECURITY.md#verifying-a-release).
 - **Quay mirror** -- releases are also on `quay.io/m00grin/ph-intercept`.

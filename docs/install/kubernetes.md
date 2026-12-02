@@ -12,7 +12,40 @@ kubectl apply -f ph-intercept.yaml
 
 - **Reaching it:** `kubectl -n ph-intercept port-forward svc/ph-intercept 4653`, put an Ingress in front, or make the Service `type: LoadBalancer`. Both are tested on k3s, with its Traefik and its built-in load balancer; the live event stream tells proxies not to buffer it, so it works through Traefik as is.
 - **More settings:** add them to `env` the same way. Each secret is another key in the same Secret plus a `_FILE` entry, such as `BLOCKER2_PASSWORD_FILE` set to `/run/secrets/ph-intercept/BLOCKER2_PASSWORD`.
-- **Blocky:** it has no login, so skip the Secret and delete the `BLOCKER_PASSWORD_FILE` entry. Mount the folder Blocky writes its CSV query log to at `/blocky-logs`, read-only. A folder on the node (`hostPath`) is only allowed at the `privileged` Pod Security level, so set the namespace's `pod-security.kubernetes.io/enforce` label to `privileged` for it.
+- **Blocky:** it has no login, so skip the Secret and delete the `BLOCKER_PASSWORD_FILE` entry. It reads the folder Blocky writes its CSV query log to, which sits on one node. A folder on the node in the pod itself (`hostPath`) would need the `privileged` Pod Security level, so hand it over as a volume instead, and the namespace stays `restricted`. Apply this with that node's name and the folder's path:
+
+  ```yaml
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata:
+    name: ph-intercept-blocky-logs
+  spec:
+    capacity: {storage: 1Gi}
+    accessModes: [ReadOnlyMany]
+    persistentVolumeReclaimPolicy: Retain
+    storageClassName: ""
+    claimRef: {namespace: ph-intercept, name: blocky-logs}
+    local: {path: /path/to/blocky/logs}
+    nodeAffinity:
+      required:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - {key: kubernetes.io/hostname, operator: In, values: [CHANGE.ME]}
+  ---
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata:
+    name: blocky-logs
+    namespace: ph-intercept
+  spec:
+    accessModes: [ReadOnlyMany]
+    storageClassName: ""
+    volumeName: ph-intercept-blocky-logs
+    resources:
+      requests: {storage: 1Gi}
+  ```
+
+  Then add `{name: blocky-logs, persistentVolumeClaim: {claimName: blocky-logs, readOnly: true}}` to the Deployment's `volumes` and `{name: blocky-logs, mountPath: /blocky-logs, readOnly: true}` to its `volumeMounts`. The pod then runs on that node, and Kubernetes leaves the folder's ownership alone.
 - **Kustomize:** the image is pinned to a release, so use the folder at that release's tag as a base:
 
   ```yaml
@@ -27,6 +60,7 @@ kubectl apply -f ph-intercept.yaml
   ```
 
 - **User namespaces:** on Kubernetes 1.36 or newer, with Linux 6.3 or newer and containerd 2.0 or newer, add `hostUsers: false` to the pod spec so the container's user maps to an unprivileged one on the node. It isn't on by default because pods won't start on nodes without that support, or with NFS volumes.
+- **Updating:** each release's manifest pins that release's image. Download the new one, set `BLOCKER_URL` again, and `kubectl apply -f ph-intercept.yaml`. With Kustomize, change `?ref=` to the new tag. The Secret and 2-player state carry over.
 - **Process limit:** Kubernetes has no per-pod setting for the compose file's 20-process cap; your cluster sets it for every pod (`podPidsLimit` in the kubelet config).
 
 ---

@@ -31,6 +31,8 @@ virtualisation.oci-containers.containers.ph-intercept = {
 };
 ```
 
+**Updating:** change the tag in `image` to the new release and run `nixos-rebuild switch`. 2-player state stays in the `ph-intercept-data` volume.
+
 ---
 
 Other platforms: [Podman](podman.md) · [Kubernetes](kubernetes.md) · [TrueNAS](truenas.md) · [Proxmox VE](proxmox.md) · [Incus](incus.md) · **NixOS** · [Back to the README](../../README.md#other-platforms)

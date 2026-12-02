@@ -4,11 +4,12 @@ Tested on Proxmox VE 9.3; OCI containers need 9.1 or newer. Run this in the host
 
 ```bash
 pvesh create /nodes/$(hostname)/storage/local/oci-registry-pull --reference ghcr.io/m00grin/ph-intercept:latest
+install -d -o 101000 -g 101000 -m 0700 /srv/ph-intercept-data
 install -d -o 101000 -g 101000 -m 0500 /srv/ph-intercept
 read -rsp 'Password: ' pw; printf '%s' "$pw" | install -o 101000 -g 101000 -m 0400 /dev/stdin /srv/ph-intercept/password; unset pw
 pct create 120 local:vztmpl/ph-intercept_latest.tar --hostname ph-intercept --unprivileged 1 \
   --memory 128 --swap 0 --cores 1 --cpulimit 1 --net0 name=eth0,bridge=vmbr0,ip=dhcp \
-  --rootfs local-lvm:1 --mp0 local-lvm:1,mp=/app/data --mp1 /srv/ph-intercept,mp=/mnt,ro=1
+  --rootfs local-lvm:1 --mp0 /srv/ph-intercept-data,mp=/app/data --mp1 /srv/ph-intercept,mp=/mnt,ro=1
 cat >> /etc/pve/lxc/120.conf <<'EOF'
 lxc.environment.runtime: BLOCKER_URL=http://CHANGE.ME
 lxc.environment.runtime: BLOCKER_PASSWORD_FILE=/mnt/password
@@ -18,13 +19,22 @@ EOF
 pct start 120
 ```
 
-It gets its own IP from DHCP, on port 4653. This keeps the compose file's limits, drops every capability, saves 2-player state on its own volume, and reads the password from a file, so it stays out of the container's config. Its root can't be read-only, because Proxmox writes the network settings into it on every start, and Proxmox's config refuses `lxc.no_new_privs`; the image has no setuid programs, so with no capabilities there is nothing for it to gain. Proxmox calls these containers a tech preview; Docker or Podman in a VM or LXC works too.
+It gets its own IP from DHCP, on port 4653. This keeps the compose file's limits, drops every capability, saves 2-player state in a folder on the host, and reads the password from a file, so it stays out of the container's config. Its root can't be read-only, because Proxmox writes the network settings into it on every start, and Proxmox's config refuses `lxc.no_new_privs`; the image has no setuid programs, so with no capabilities there is nothing for it to gain. Proxmox calls these containers a tech preview; Docker or Podman in a VM or LXC works too.
 
-**Blocky** has no login, and needs its query log instead (see [Blocky setup](../setup/blocky.md)). In the block above, leave out the `install` and `read` lines and the `BLOCKER_PASSWORD_FILE` line, and change `--mp1` to the folder Blocky writes its CSV query log to, read-only at `/blocky-logs`:
+**Blocky** has no login, and needs its query log instead (see [Blocky setup](../setup/blocky.md)). In the block above, leave out the password lines (the `install` for `/srv/ph-intercept` and the `read`) and the `BLOCKER_PASSWORD_FILE` line, and change `--mp1` to the folder Blocky writes its CSV query log to, read-only at `/blocky-logs`:
 
 ```text
 --mp1 /path/to/blocky/logs,mp=/blocky-logs,ro=1
 ```
+
+**Updating:** Proxmox can't update these containers in place, so remove the container and the old image, then run the block above again without the `read` line (the password file stays):
+
+```bash
+pct stop 120 && pct destroy 120
+pveam remove local:vztmpl/ph-intercept_latest.tar
+```
+
+2-player state is in `/srv/ph-intercept-data`, so it carries over. The new container gets a new MAC address, so if your router reserves its IP, update the reservation.
 
 ---
 

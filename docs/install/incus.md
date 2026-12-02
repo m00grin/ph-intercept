@@ -28,6 +28,21 @@ It gets its own IP, on port 4653; to use the host's port instead, add `incus con
 incus config device add ph-intercept blocky-logs disk source=/path/to/blocky/logs path=/blocky-logs readonly=true
 ```
 
+**Updating:** Incus keeps its own copy of the image, so refresh that first, then rebuild with the root writable for the first start, as when installing:
+
+```bash
+incus stop ph-intercept
+incus image refresh "$(incus config get ph-intercept volatile.base_image)"
+incus config set ph-intercept raw.lxc="$(printf 'lxc.cap.keep = none\nlxc.no_new_privs = 1')"
+incus rebuild quay:m00grin/ph-intercept:latest ph-intercept
+incus start ph-intercept
+incus stop ph-intercept
+incus config set ph-intercept raw.lxc="$(printf 'lxc.rootfs.options = idmap=container,ro\nlxc.cap.keep = none\nlxc.no_new_privs = 1')"
+incus start ph-intercept
+```
+
+Its settings, devices, and 2-player volume carry over.
+
 ---
 
 Other platforms: [Podman](podman.md) · [Kubernetes](kubernetes.md) · [TrueNAS](truenas.md) · [Proxmox VE](proxmox.md) · **Incus** · [NixOS](nixos.md) · [Back to the README](../../README.md#other-platforms)

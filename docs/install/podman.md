@@ -1,6 +1,6 @@
 # Running ph-intercept on Podman
 
-Tested on Podman 5.4 and 6.2. Works rootless. The [Quick Start](../../README.md#quick-start) compose runs unchanged with `podman compose up -d`. Podman has no daemon, so to bring it back after a reboot, also run `systemctl --user enable podman-restart.service`.
+Tested on Podman 5.4 and 6.2. Works rootless. The [Quick Start](../../README.md#quick-start) compose runs unchanged with `podman compose up -d`. Podman has no daemon, so to bring it back after a reboot, also run `systemctl --user enable podman-restart.service`. If Docker Compose is installed too, `podman compose` hands off to it, and that needs Podman's socket: run `systemctl --user enable --now podman.socket` once.
 
 To run it as a systemd service instead, with a healthcheck, use Quadlet. Store the password as a Podman secret:
 
@@ -39,6 +39,8 @@ WantedBy=default.target
 ```
 
 Then `systemctl --user daemon-reload && systemctl --user start ph-intercept`. On a server nobody logs in to, run `loginctl enable-linger` once so either way starts at boot.
+
+**Updating:** with compose, `podman compose pull && podman compose up -d --force-recreate`. With Quadlet, `podman pull quay.io/m00grin/ph-intercept:latest && systemctl --user restart ph-intercept`. 2-player state stays in its volume.
 
 ---
 
