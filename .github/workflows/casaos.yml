@@ -179,7 +179,8 @@ jobs:
           addr=$(docker compose -p "$PROJECT" -f "$RUNNER_TEMP/smoke/docker-compose.yml" port ph-intercept 4653)
           base="http://${addr}"
           curl -fsS --retry 5 --retry-all-errors -o /dev/null "$base/"
-          curl -fsS "$base/api/2p/status" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); assert "mode" in d, d'
+          curl -fsS -o "$RUNNER_TEMP/smoke/status.json" "$base/api/2p/status"
+          python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); assert "mode" in d, d' "$RUNNER_TEMP/smoke/status.json"
           python3 -I -c 'import base64,sys; open(sys.argv[1],"wb").write(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="))' "$RUNNER_TEMP/smoke/bg/ci.png"
           curl -fsS -o /dev/null "$base/bg/ci.png"
           docker exec "$PROJECT" sh -c 'touch /app/data/.ci && rm /app/data/.ci'
