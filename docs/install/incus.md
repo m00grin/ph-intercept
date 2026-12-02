@@ -20,7 +20,7 @@ incus config set ph-intercept raw.lxc="$(printf 'lxc.rootfs.options = idmap=cont
 incus start ph-intercept
 ```
 
-It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`. Blocky has no login: skip the two password lines, `BLOCKER_PASSWORD_FILE`, and the `secrets` device. Restricted Incus projects refuse `raw.lxc`; there, leave it out.
+It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`. Blocky has no login: skip the two password lines, `BLOCKER_PASSWORD_FILE`, and the `secrets` device.
 
 ---
 
