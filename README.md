@@ -155,7 +155,7 @@ The [Quick Start](#quick-start) is for Docker. Each of these has its own page, t
 | TrueNAS 25.10 | [TrueNAS](docs/install/truenas.md) |
 | Proxmox VE 9.3 | [Proxmox VE](docs/install/proxmox.md) |
 | Incus 7.7 | [Incus](docs/install/incus.md) |
-| NixOS 26.05 | [NixOS](docs/install/nixos.md) |
+| NixOS 26.11 | [NixOS](docs/install/nixos.md) |
 
 ### Build from source
 

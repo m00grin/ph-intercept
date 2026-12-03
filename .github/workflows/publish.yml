@@ -94,18 +94,6 @@ jobs:
           mkdir -p /opt/buildx-cache
           mv /opt/buildx-cache/ph-intercept-new /opt/buildx-cache/ph-intercept
 
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          notes=$(awk '/^## \[/{if(found) exit; found=1; next} found{print}' CHANGELOG.md)
-          if ! gh release view "$TAG" --json id -q .id > /dev/null 2>&1; then
-            gh release create "$TAG" \
-              --title "$TAG" \
-              --notes "$notes"
-          fi
-
       - name: Attest build provenance
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
@@ -113,11 +101,16 @@ jobs:
           subject-name: ghcr.io/m00grin/ph-intercept
           subject-digest: ${{ steps.build.outputs.digest }}
 
-      - name: Attach the attestation to the release
+      - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           TAG: ${{ github.ref_name }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
+          notes=$(awk '/^## \[/{if(found) exit; found=1; next} found{print}' CHANGELOG.md)
           cp "$BUNDLE" "$RUNNER_TEMP/ph-intercept-$TAG.sigstore.json"
-          gh release upload "$TAG" "$RUNNER_TEMP/ph-intercept-$TAG.sigstore.json" --clobber
+          if ! gh release view "$TAG" --json id -q .id > /dev/null 2>&1; then
+            gh release create "$TAG" "$RUNNER_TEMP/ph-intercept-$TAG.sigstore.json" \
+              --title "$TAG" \
+              --notes "$notes"
+          fi
