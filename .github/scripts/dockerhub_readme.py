@@ -34,6 +34,19 @@ PROVIDERS = [
 # Links to a dropped subsection go to it on GitHub.
 DROP = ["Other Ways to Get It", "Testing"]
 DROP_SUB = ["Older settings"]
+# The GitHub README names every container runtime. Docker Hub readers run Docker, so
+# the page keeps the Docker wording: (GitHub text, Docker Hub text), "" drops it.
+DOCKER_WORDING = [
+    ("runs as a single container on Docker, Podman, or any other OCI runtime.",
+     "runs as a standalone Docker container."),
+    ("On Podman, `podman compose up -d` runs the same file; see [Podman](docs/install/podman.md) for starting it at boot.\n\n", ""),
+    ("- A container runtime: Docker with Compose, Podman, or any other OCI runtime\n", "- Docker with Compose\n"),
+    ("On Podman, `podman logs ph-intercept`.\n\n", ""),
+    ("(`/run/secrets/...`) or any secret mounted as a file.", "(`/run/secrets/...`)."),
+    ("    # The image's own healthcheck, repeated because Podman ignores it\n    healthcheck:\n"
+     "      test: [\"CMD\", \"wget\", \"--spider\", \"-q\", \"-T\", \"2\", \"http://127.0.0.1:4653/api/2p/status\"]\n"
+     "      interval: 30s\n      timeout: 3s\n      start_period: 20s\n      retries: 3\n", ""),
+]
 BADGE_LINE = re.compile(r'^<a href="[^"]+"><img [^>]*src="https://img\.shields\.io/[^"]*"[^>]*></a>\n', re.MULTILINE)
 
 
@@ -187,6 +200,14 @@ def drop_subsections(body: str) -> str:
     return text
 
 
+def docker_wording(text: str) -> str:
+    for github, hub in DOCKER_WORDING:
+        if github not in text:
+            sys.exit(f"README.md no longer has this DOCKER_WORDING text: {github!r}")
+        text = text.replace(github, hub)
+    return text
+
+
 def strip_trailing_rule(body: str) -> str:
     return re.sub(r"\n---\s*$", "\n", body.rstrip() + "\n")
 
@@ -244,13 +265,36 @@ def fix_links(text: str) -> str:
     return "".join(out)
 
 
+def with_entities(sections):
+    """Docker Hub keeps the Entities tier tables, which live in docs/using.md on GitHub.
+    They go right after "What you'll see", without the images that section already shows."""
+    _, usecs = split_sections((ROOT / "docs" / "using.md").read_text())
+    found = {title_of(h): (h, b) for h, b in usecs}
+    if "Entities" not in found:
+        sys.exit("docs/using.md has no '## Entities' section for the Docker Hub page")
+    h, b = found["Entities"]
+    b = re.sub(r"^<img [^\n]*\n\n?", "", b, flags=re.M)
+    out, inserted = [], False
+    for sh, sb in sections:
+        if title_of(sh) == "What you'll see":
+            out.append((sh, sb.replace('<a id="entities"></a>', "")))
+            out.append((h, strip_trailing_rule(b) + "\n---\n\n"))
+            inserted = True
+        else:
+            out.append((sh, sb))
+    if not inserted:
+        sys.exit("README.md has no '## What you'll see' section to put Entities after")
+    return out
+
+
 def build() -> str:
-    main_text = (ROOT / "README.md").read_text()
+    main_text = docker_wording((ROOT / "README.md").read_text())
     shared = fenced_comments(main_text)
     pre, sections = split_sections(main_text)
     pre = re.sub(r"\n{3,}", "\n\n", BADGE_LINE.sub("", pre))
     sections = [(h, b) for h, b in sections if title_of(h) not in DROP]
     sections = [(h, drop_subsections(b)) for h, b in sections]
+    sections = with_entities(sections)
 
     blocks = []
     for folder, heading, wanted in PROVIDERS:

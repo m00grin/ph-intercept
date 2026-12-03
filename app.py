@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import sys
 import time
@@ -30,6 +31,7 @@ from core import settings as _settings
 from core.detect import identify
 from core.multiplayer import get_status as mp_status, set_mode as mp_set_mode
 from core.providers import Slot, p2_config_error, surface
+from core.scan import scan as run_scan
 
 logger = logging.getLogger("ph-intercept")
 _COLOR = _banner.COLOR
@@ -105,6 +107,16 @@ def _secret_state(provider: str, slot: int, fld: str) -> str:
 def _report_side(slot: int, status: str = "") -> None:
     side = SIDE1 if slot == 1 else SIDE2
     if slot == 2 and not TWO_PLAYER_LOCAL_CONFIGURED:
+        # The older player 2 settings follow player 1's ad-blocker, so another one's are never used.
+        p1 = _side_provider(1)
+        stray = [n for n in _config._LEGACY2_URLS
+                 if SIDE2.style == "legacy" and p1 and (RESOLVED.source.get(n) or "").strip()
+                 and n.split("2_")[0].lower() != p1]
+        if stray:
+            logger.warning(_banner.problem(2, f"not started: {stray[0]} is set, but player 1 uses {_settings.NAMES[p1]}. "
+                                              "Player 2's older settings only work with the same ad-blocker as player 1; "
+                                              "for a different one, use BLOCKER2_URL and BLOCKER2_TYPE", _COLOR))
+            return
         logger.info(_banner.side(2, "not configured", color=_COLOR))
         return
     provider = _side_provider(slot)
@@ -460,19 +472,26 @@ def _with_provider(target, payload: dict) -> JSONResponse:
     return JSONResponse(payload)
 
 
+_STAT_KEYS = ("percent", "queries", "blocked", "no_error", "gravity", "blocking", "block_timer")
+
+
+def _stats_payload(data: dict) -> dict:
+    """What the HUD draws: finite numbers or None, and blocking as true, false, or None.
+    Anything else an ad-blocker sends would break the HUD or the JSON reply, so it reads as unknown."""
+    def number(v):
+        if isinstance(v, bool):
+            return None
+        return v if isinstance(v, int) or (isinstance(v, float) and math.isfinite(v)) else None
+    blocking = data.get("blocking")
+    return {k: (blocking if isinstance(blocking, bool) else None) if k == "blocking" else number(data.get(k))
+            for k in _STAT_KEYS}
+
+
 async def pihole_stats(_request: Request) -> JSONResponse:
     data = await get_stats(_http_client)
     if not data:
         return _with_provider(_P1, {})
-    return _with_provider(_P1, {
-        "percent":     data.get("percent"),
-        "queries":     data.get("queries"),
-        "blocked":     data.get("blocked"),
-        "no_error":    data.get("no_error"),
-        "gravity":     data.get("gravity"),
-        "blocking":    data.get("blocking"),
-        "block_timer": data.get("block_timer"),
-    })
+    return _with_provider(_P1, _stats_payload(data))
 
 
 async def pihole_toggle(request: Request) -> JSONResponse:
@@ -521,15 +540,7 @@ async def pihole2_stats(_request: Request) -> JSONResponse:
     data = await get_p2_stats(_http_client2)
     if not data:
         return _with_provider(_P2, {})
-    return _with_provider(_P2, {
-        "percent":     data.get("percent"),
-        "queries":     data.get("queries"),
-        "blocked":     data.get("blocked"),
-        "no_error":    data.get("no_error"),
-        "gravity":     data.get("gravity"),
-        "blocking":    data.get("blocking"),
-        "block_timer": data.get("block_timer"),
-    })
+    return _with_provider(_P2, _stats_payload(data))
 
 
 _SSE_MAX = 100   # live-event connections per side; a tab holds one per side, and closed tabs are released
@@ -598,6 +609,24 @@ async def pihole2_gravity_update(_request: Request) -> JSONResponse:
     return JSONResponse(await trigger_p2_gravity_update(_http_client2))
 
 
+async def _scan_side(request: Request, target, client) -> JSONResponse:
+    if READ_ONLY:
+        return JSONResponse({"error": "scan is off in read-only mode"}, status_code=403)
+    if target is None or client is None:
+        return JSONResponse({"error": "not configured"}, status_code=400)
+    slot = 1 if target is _P1 else 2
+    result = await run_scan(slot, target.scan, client, request.query_params.get("domain", ""))
+    return JSONResponse(result, status_code=400 if result.get("error") == "bad domain" else 200)
+
+
+async def pihole_scan(request: Request) -> JSONResponse:
+    return await _scan_side(request, _P1, _http_client)
+
+
+async def pihole2_scan(request: Request) -> JSONResponse:
+    return await _scan_side(request, _P2 if TWO_PLAYER_LOCAL_CONFIGURED else None, _http_client2)
+
+
 async def pihole_events(request: Request) -> StreamingResponse:
     return _event_stream(1, add_ws_client, remove_ws_client, reset_watermark)
 
@@ -612,10 +641,12 @@ app = Starlette(
         Route("/api/2p/status", two_player_status),
         Route("/api/2p/mode", two_player_set_mode, methods=["POST"]),
         Route("/api/pihole/events", pihole_events),
+        Route("/api/pihole/scan", pihole_scan),
         Route("/api/pihole2/stats", pihole2_stats),
         Route("/api/pihole2/toggle", pihole2_toggle, methods=["POST"]),
         Route("/api/pihole2/gravity-update", pihole2_gravity_update, methods=["POST"]),
         Route("/api/pihole2/events", pihole2_events),
+        Route("/api/pihole2/scan", pihole2_scan),
         Mount("/static", StaticFiles(directory=_base / "static"), name="static"),
         Mount("/bg", _OptionalStaticFiles(directory=_base / "static" / "bg", check_dir=False), name="bg"),
     ],

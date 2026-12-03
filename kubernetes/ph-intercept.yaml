@@ -1,0 +1,139 @@
+# ph-intercept on Kubernetes: kubectl apply -f ph-intercept.yaml
+# Set BLOCKER_URL below and create the password Secret first; see https://github.com/m00grin/ph-intercept/blob/main/docs/install/kubernetes.md
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ph-intercept
+  labels:
+    app.kubernetes.io/name: ph-intercept
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+---
+# Persists 2-player mode state across restarts. It holds a few bytes; storage with a larger minimum rounds up.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ph-intercept-data
+  namespace: ph-intercept
+  labels:
+    app.kubernetes.io/name: ph-intercept
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 64Mi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ph-intercept
+  namespace: ph-intercept
+  labels:
+    app.kubernetes.io/name: ph-intercept
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  # One pod at a time: the data volume is ReadWriteOnce and 2-player state is per instance
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ph-intercept
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ph-intercept
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ph-intercept
+          image: ghcr.io/m00grin/ph-intercept:1.7.0
+          ports:
+            - name: http
+              containerPort: 4653
+          env:
+            # REQUIRED: the address you open in a browser to manage your ad-blocker.
+            # Pi-hole v6, AdGuard Home, Technitium DNS, or Blocky. Example: "http://192.168.1.2"
+            - name: BLOCKER_URL
+              value: "http://CHANGE.ME"
+            # Read from the ph-intercept Secret. Blocky has no login: skip the Secret.
+            - name: BLOCKER_PASSWORD_FILE
+              value: /run/secrets/ph-intercept/BLOCKER_PASSWORD
+            # Any other setting from the README goes here the same way, for example:
+            # - name: BG_MODE
+            #   value: nebula
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: "1"
+              memory: 128Mi
+          startupProbe:
+            httpGet:
+              path: /api/2p/status
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /api/2p/status
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/2p/status
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: secrets
+              mountPath: /run/secrets/ph-intercept
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: ph-intercept-data
+        - name: secrets
+          secret:
+            secretName: ph-intercept
+            defaultMode: 0440
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ph-intercept
+  namespace: ph-intercept
+  labels:
+    app.kubernetes.io/name: ph-intercept
+spec:
+  selector:
+    app.kubernetes.io/name: ph-intercept
+  ports:
+    - name: http
+      port: 4653
+      targetPort: http

@@ -14,7 +14,6 @@ LICENSE
 pytest.ini
 README.md
 scripts
-SECURITY.md
 tests
 **/__pycache__
 docs

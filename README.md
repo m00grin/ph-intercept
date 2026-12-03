@@ -5,17 +5,17 @@
 <a href="https://github.com/m00grin/ph-intercept/actions/workflows/codeql.yml"><img alt="CodeQL status" src="https://img.shields.io/github/actions/workflow/status/m00grin/ph-intercept/codeql.yml?style=for-the-badge&label=CodeQL&logo=github&logoColor=fff"></a>
 <a href="https://www.bestpractices.dev/projects/16750"><img alt="OpenSSF Best Practices" src="https://img.shields.io/cii/level/16750?style=for-the-badge&label=OpenSSF%20Best%20Practices&logo=linuxfoundation&logoColor=fff"></a>
 
-A Pi-hole, AdGuard Home, Technitium DNS, and Blocky visualizer and dashboard that runs as a standalone Docker container. Streams live DNS query events from your Pi-hole v6, AdGuard Home, Technitium DNS, or Blocky server and renders them as pixel-art friendlies and enemies. Blocked queries are destroyed by the ship, allowed queries fly through. Toggle blocking, set timed disables, update block lists, and switch ships from the HUD.
+A visualizer and dashboard for Pi-hole v6, AdGuard Home, Technitium DNS, and Blocky that runs as a single container on Docker, Podman, or any other OCI runtime. It streams live DNS queries from your server and renders them as pixel-art friendlies and enemies. Blocked queries are destroyed by the ship, allowed queries fly through. Toggle blocking, set timed disables, update block lists, and switch ships from the HUD.
 
-Designed to be dropped in alongside an existing DNS setup with no extra dependencies. Two ad-blockers, even different kinds, can run side by side in [local 2-player split-screen](#local-2-player-mode).
+Designed to be dropped in alongside an existing DNS setup with no extra dependencies. Two ad-blockers, even different kinds, can run side by side in [local 2-player split-screen](docs/two-player.md).
 
 Try the [live demo](https://ph-intercept.com/demo/) in your browser first, no install needed.
 
 <img alt="ph-intercept shooting down blocked DNS queries live" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/demo.gif" />
 
-| Starfield | Nebula | Outrun |
-|:---:|:---:|:---:|
-| <img alt="Starfield background" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/screenshot-starfield.png" /> | <img alt="Nebula background" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/screenshot-nebula.png" /> | <img alt="Outrun background" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/screenshot-outrun.png" /> |
+**Backgrounds:** Starfield (above), Nebula, Outrun, or [your own image](docs/using.md#the-background) with `BG_IMAGE`. You can switch live from **Background** in the settings menu.
+
+<img width="49%" alt="The Nebula background, with the Serenity ship" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/bg-nebula.jpg" /> <img width="49%" alt="The Outrun background, with the Planet Express Ship" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/bg-outrun.jpg" />
 
 ---
 
@@ -28,7 +28,7 @@ Try the [live demo](https://ph-intercept.com/demo/) in your browser first, no in
 - **Pi-hole:** an **app password** (not your web login password), from **Settings → Web interface / API → Configure app password**.
 - **AdGuard Home:** your username and password.
 - **Technitium DNS:** an API token (**Administration → Sessions → Create Token**), or your username and password.
-- **Blocky:** no login. It needs its query log shared instead: see [Blocky setup](#blocky-setup).
+- **Blocky:** no login. It needs its query log shared instead: see [Blocky setup](docs/setup/blocky.md).
 
 - **CLI users:** Create a `.env` file in the same directory as your `compose.yaml`:
 
@@ -36,9 +36,11 @@ Try the [live demo](https://ph-intercept.com/demo/) in your browser first, no in
   BLOCKER_PASSWORD=your_password
   ```
 
+  With a Technitium API token, put `BLOCKER_TOKEN=your_token` there instead. Blocky needs no `.env`.
+
 - **Portainer users:** Skip the `.env` file. Add `BLOCKER_PASSWORD` as an environment variable directly in the Portainer stack config.
 
-**2.** Create a `compose.yaml` (copy the example below or grab [`compose.yaml`](compose.yaml) from the repo) and set `BLOCKER_URL` to the address you open in a browser to manage your ad-blocker. For AdGuard Home, also uncomment `BLOCKER_USERNAME`; for Technitium, `BLOCKER_USERNAME` or `BLOCKER_TOKEN`:
+**2.** Create a `compose.yaml` (copy the example below or grab [`compose.yaml`](compose.yaml) from the repo) and set `BLOCKER_URL` to the address you open in a browser to manage your ad-blocker. For AdGuard Home, also uncomment `BLOCKER_USERNAME`. For Technitium, uncomment `BLOCKER_TOKEN` and delete the `BLOCKER_PASSWORD` line, or uncomment `BLOCKER_USERNAME`. For Blocky, delete the `BLOCKER_PASSWORD` line and uncomment its log volume:
 
 ```yaml
 services:
@@ -53,115 +55,51 @@ services:
           memory: 128m
           cpus: "1"
           pids: 20
-
     environment:
-      # REQUIRED: the address you open in a browser to manage your ad-blocker.
-      # Works with Pi-hole v6, AdGuard Home, Technitium DNS, and Blocky; ph-intercept
-      # detects which one it is. Example: "http://192.168.1.2"
+      # The address you open to manage your ad-blocker: Pi-hole v6, AdGuard Home, Technitium, or Blocky
       BLOCKER_URL: "http://CHANGE.ME"
-
-      # Pi-hole: an app password. AdGuard Home or Technitium: your login password.
-      # Blocky has no login: leave it out.
-      # CLI users: Create a .env file in the same dir as this compose file with:
-      #  BLOCKER_PASSWORD=your_password
-      # Portainer Web users: Add the environment variable: BLOCKER_PASSWORD=your_password
+      # Pi-hole: an app password. AdGuard Home or Technitium: your login password. Blocky: remove this line.
       BLOCKER_PASSWORD: ${BLOCKER_PASSWORD}
-
-      # AdGuard Home and Technitium only: your login username
+      # AdGuard Home and Technitium: your login username
       # BLOCKER_USERNAME: "admin"
-
-      # Technitium only: an API token instead of a username and password
+      # Technitium: an API token instead of a username and password
       # BLOCKER_TOKEN: ${BLOCKER_TOKEN}
-
-      # Optional: where ESC navigates to (like your homelab dashboard or homepage)
-      # Accepts http://, https://, protocol-relative (//), relative paths, and custom app schemes
-      # Leave blank ("") to disable ESC entirely
+      # Where ESC goes, like your dashboard. Blank turns ESC off.
       RETURN_URL: ""
-
-      # Background. These set the DEFAULT; each user can also switch the background live
-      # from the in-app settings menu, and their choice is remembered per-browser.
-      # Style: starfield | nebula | outrun | dark
+      # Default background (viewers can switch in the menu): starfield, nebula, outrun, or dark
       BG_MODE: starfield
-
-      # Sky region shown for the starfield:
-      #   summer_triangle | orion | scorpius | southern_cross
+      # Starfield sky: summer_triangle, orion, scorpius, or southern_cross
       SKY_PRESET: summer_triangle
-
-      # Optional custom background image: a URL, or /bg/your-filename.jpg (mounted volume).
-      # When set, it becomes the default and enables the in-app "CUSTOM" option so it can be
-      # picked any time. Leave blank to disable it (CUSTOM shows greyed out in the menu).
+      # Custom background: an image URL, or /bg/your-file.jpg from the bg folder
       BG_IMAGE: ""
-
-      # SSL certificate verification. Set to "false" if your ad-blocker uses HTTPS
-      #  with a self-signed certificate. Leave as "true" for HTTP or valid HTTPS.
+      # "false" if your ad-blocker uses HTTPS with a self-signed certificate
       BLOCKER_VERIFY_SSL: "true"
-
-      # Optional: comma-separated regex patterns. Matching domains spawn no ships. Case-insensitive.
-      # IGNORE_DOMAINS: .*\.local$,.*\.internal$
-
-      # Optional: "true" makes the page view-only. The server refuses the blocking
-      # toggle, list update, and 2-player mode switch; the HUD disables or hides them.
-      # READ_ONLY: "true"
-
-      # Optional: "true" drops the client name/IP from every query on the server,
-      # so it never reaches the browser. Also hides the in-app CLIENT toggle.
-      # HIDE_CLIENT: "true"
-
-      # Optional: comma-separated regex patterns matched against the client name or IP.
-      # Queries from matching clients spawn no ships. Case-insensitive.
-      # IGNORE_CLIENTS: ^uptime-kuma$,^192\.168\.1\.99$
-
-      # Optional: "true" replaces every domain with an opaque per-start token on the
-      # server. Repeat queries still group; domain labels and the DOMAIN toggle go away.
-      # HIDE_DOMAIN: "true"
-
-      # Optional: how much goes in the container log: info (default), debug, warning, or error
-      # LOG_LEVEL: info
-
-      # 2-player local mode: a second ad-blocker, any of the four, for a second ship on
-      # the right half. Same settings as above with BLOCKER2_.
-      # BLOCKER2_URL: "http://192.168.1.3"
-      # BLOCKER2_PASSWORD: ${BLOCKER2_PASSWORD}
-
+      # Every other setting, and 2-player mode: see Configuration in the README
     volumes:
-      # Portainer Web users: This will resolve to /data/compose/<stack-id>/bg/
       - ./bg:/app/static/bg
-      # Persists 2-player mode state across container restarts
       - data:/app/data
-      # Blocky only: the folder Blocky writes its CSV query log to, read-only
+      # Blocky only: the folder Blocky writes its CSV query log to
       # - /path/to/blocky/logs:/blocky-logs:ro
-
     cap_drop:
       - ALL
-
     security_opt:
       - "no-new-privileges:true"
-
     read_only: true
-
+    # The image's own healthcheck, repeated because Podman ignores it
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "-T", "2", "http://127.0.0.1:4653/api/2p/status"]
+      interval: 30s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
     logging:
       driver: "json-file"
       options:
         max-size: "10m"
         max-file: "3"
-
     ports:
-      # Host port : container port. Change the left side if 4653 is taken
+      # Change the left side if 4653 is taken
       - "4653:4653"
-
-    # Optional: point DNS at your Pi-hole (if used for DNS resolution) or resolver directly (like Unbound)
-    # dns:
-    #   - your.dns.dockernet.ip
-
-    # Optional: only needed if you use static IPs on a custom Docker network
-    # Uncomment both networks blocks if you need this
-    # networks:
-    #   intercept_net:
-    #     ipv4_address: this.container.dockernet.ip
-
-# networks:
-#   intercept_net:
-#     external: true
 
 volumes:
   data:
@@ -173,6 +111,8 @@ volumes:
 docker compose up -d
 ```
 
+On Podman, `podman compose up -d` runs the same file; see [Podman](docs/install/podman.md) for starting it at boot.
+
 Open `http://your-host:4653`.
 
 ---
@@ -182,7 +122,8 @@ Open `http://your-host:4653`.
 | Tag | What it is |
 |-----|------------|
 | `:latest` | Latest stable release. |
-| `:X.Y.Z` | Pinned release (e.g. `1.6.0`). |
+| `:X.Y.Z` | Pinned release (e.g. `1.7.0`). |
+| `:X.Y` | Newest patch of a release line (e.g. `1.7`). |
 | `:develop` | GHCR only. Built automatically on every push to the `develop` branch. May be unstable. Good for trying out what I'm working on. |
 
 ---
@@ -197,122 +138,70 @@ GitHub is where the work happens and where every image is built. Each release is
 |----------|-------|-------|
 | GitHub (GHCR) | `ghcr.io/m00grin/ph-intercept` | Home. Also carries `:develop`. |
 | [Docker Hub](https://hub.docker.com/r/m00grin/ph-intercept) | `docker.io/m00grin/ph-intercept` | Release tags. |
-| [Codeberg](https://codeberg.org/m00grin/-/packages/container/ph-intercept) | `codeberg.org/m00grin/ph-intercept` | `:latest` and the last few releases. |
+| [Codeberg](https://codeberg.org/m00grin/-/packages/container/ph-intercept) | `codeberg.org/m00grin/ph-intercept` | `:latest` and every release since the mirror started. |
 | [GitLab](https://gitlab.com/m00grin/ph-intercept/container_registry) | `registry.gitlab.com/m00grin/ph-intercept` | Release tags. |
 | [Quay](https://quay.io/repository/m00grin/ph-intercept) | `quay.io/m00grin/ph-intercept` | Release tags. |
 
 Use the tags from [Image Tags](#image-tags).
 
+### Other platforms
+
+The [Quick Start](#quick-start) is for Docker. Each of these has its own page, tested on the version named:
+
+| Platform | Guide |
+|----------|-------|
+| Podman 5.4 (rootless, `podman compose` or Quadlet) | [Podman](docs/install/podman.md) |
+| Kubernetes 1.37 (kind, k3s, any cluster) | [Kubernetes](docs/install/kubernetes.md) |
+| TrueNAS 25.10 | [TrueNAS](docs/install/truenas.md) |
+| Proxmox VE 9.3 | [Proxmox VE](docs/install/proxmox.md) |
+| Incus 7.7 | [Incus](docs/install/incus.md) |
+| NixOS 26.05 | [NixOS](docs/install/nixos.md) |
+
 ### Build from source
 
-Prefer to build it yourself? Clone a release tag, check that I signed it, and build. The image builds natively for whatever architecture your machine is, with no buildx needed.
+Prefer to build it yourself? Clone a release tag, check that I signed it, and build. The image builds natively for whatever architecture your machine is. It needs BuildKit, Docker's default builder since 23.0 (on some distributions that's the `docker-buildx` package).
 
 ```bash
-tag=$(git ls-remote --tags --refs --sort=-v:refname https://github.com/m00grin/ph-intercept.git 'v*' | head -n1 | sed 's|.*refs/tags/||')
-git clone --depth 1 --branch "$tag" https://github.com/m00grin/ph-intercept.git
-cd ph-intercept
+git clone https://github.com/m00grin/ph-intercept.git && cd ph-intercept
+tag=$(git tag -l 'v*' --sort=-v:refname | head -n1) && git checkout -q "$tag"
 
-echo '* ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMdnYVfo4t2Ag1LkmaQ5nKiN66g23hyHHfWRlsaV93tZ' > /tmp/ph-intercept-signers
-git -c gpg.ssh.allowedSignersFile=/tmp/ph-intercept-signers tag -v "$tag"
+echo '* ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMdnYVfo4t2Ag1LkmaQ5nKiN66g23hyHHfWRlsaV93tZ' > .git/allowed_signers
+git -c gpg.ssh.allowedSignersFile=.git/allowed_signers tag -v "$tag"
 
 docker build -t ph-intercept .
 ```
 
-`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The first line picks the newest release. To build a specific one, set `tag` yourself, for example `tag=v1.6.0`.
+`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.7.0 && git checkout -q "$tag"` instead.
 
-Then use the [Quick Start](#quick-start) compose file, replacing its `image:` line with `image: ph-intercept`. Compose uses the image you just built, so there is nothing to pull. Then run `docker compose up -d`.
+On Podman, use `podman build --format docker -t ph-intercept .` to keep the image's healthcheck.
+
+Then use the [Quick Start](#quick-start) compose file, replacing its `image:` line with `image: ph-intercept`. Compose uses the image you just built, so there is nothing to pull. Then run `docker compose up -d` (or `podman compose up -d`).
 
 ---
 
-## Entities
+## What you'll see
 
-Each DNS query spawns an entity. Tier scales with how many times that domain has queried while the entity is still on screen:
+<a id="entities"></a><a id="scanning-a-ship"></a><a id="the-ship"></a><a id="the-hud"></a><a id="the-background"></a><a id="local-2-player-mode"></a><a id="portainer-note-for-bg"></a>
 
-**Allowed queries:** friendly ships traveling across the screen. Cache-answered queries move faster than upstream-answered ones.
+**Allowed** queries fly past as friendlies. A domain that keeps coming back turns into a bigger ship.
 
 <img width="800" alt="Friendly ships for allowed queries, including a heavy transport and a capital ship" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/friendlies.png" />
 
-| Tier | Condition | Shape | Color |
-|------|-----------|-------|-------|
-| 1 | First query | Rounded shuttle · Delta wing · X-wing | Green · Blue · Lime |
-| 2 | Queried again while on screen | Heavy transport | Cyan |
-| 3+ | Three or more queries while on screen | Capital ship | Gold |
+**Blocked** queries are enemies your ship locks on to and shoots down.
 
-**Blocked queries:** enemies the ship targets and destroys. A domain blocked again while still on screen mutates its sprite to the next tier in place.
+<img width="800" alt="Enemies for blocked queries, each locked in a targeting reticle" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/enemies.png" />
 
-<img width="800" alt="Targeted enemies for blocked queries: crab (tier 1), heavy drone (tier 2), boss (tier 3)" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/enemies.png" />
+**Scan** any ship with a click or tap to see how often its domain was asked for, which devices asked, and what blocked it.
 
-| Tier | Condition | Shape | Color |
-|------|-----------|-------|-------|
-| 1 | First block | Crab invader · Squid | Red |
-| 2 | Blocked twice | Heavy drone | Orange |
-| 3+ | Three or more | Boss | Purple |
+<img width="800" alt="A scan of stats.wp.com, a blocked tracker: four queries from a phone, a tablet, and a laptop, and the block list that caught it, while the ship fires at the locked target" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/scan.png" />
 
-Ship weapon color tracks tier: green for tier 1, cyan for tier 2, gold for tier 3+.
-
----
-
-## The ship
-
-The ship targets and destroys blocked entities autonomously. At five on-screen threats a support drone launches and flanks; at ten a second drone deploys. Drones are recalled when the threat count drops.
-
-Seven ships are selectable from the HUD: **Protector** (NSEA Protector, default), **Falcon** (Millennium Falcon), **Swordfish** (Swordfish II), **Enterprise** (NCC-1701), **Serenity** (Firefly), **Normandy** (Mass Effect), and **PES** (Planet Express Ship). Switching ships triggers a warp-out/warp-in transition that pushes nearby entities aside.
-
-<img width="388" alt="Ship selector" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/ships.png" />
-
----
-
-## The HUD
-
-A strip across the bottom, divided into four panels:
-
-**INTERCEPT:** blocking status and toggle. Click to open a menu of timed disables (your ad-blocker's own choices) or a full disable. A countdown shows during a timed disable; it survives navigation and syncs if blocking changes remotely.
-
-**STATS:** total queries, blocked, allowed, and block percentage. Updated live. Technitium says **no error** for allowed.
-
-**Lists:** block list size, named the way your ad-blocker names it: GRAVITY (Pi-hole), BLOCKLIST (AdGuard Home), BLOCK LIST (Technitium), or DENYLIST (Blocky). A mixed pair reads LISTS. The arrow triggers a list update and confirms when done.
-
-**SHIPS:** active ship name. Click to open the ship selector.
+**The HUD** along the bottom: blocking on and off (with timers), your stats, your block list, and seven ships to pick from.
 
 <img width="100%" alt="HUD strip: intercept, stats, gravity, ship" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/hud.png" />
 
-A hamburger button at the left edge of the HUD opens the **Settings** panel, which includes:
+**2-player:** two ad-blockers, even different kinds, side by side. See [2-player mode](docs/two-player.md).
 
-- **Friendlies**, **Client**, **Domain**: show or hide friendly entities, the requesting client label, and the domain label
-- **CRT filter**: a scanline overlay
-- **Auto-hide**: slides the HUD away until you hover it
-- **Background**: switch style and sky region live
-- **Pi-hole** (or your ad-blocker's name): opens its web interface, one per player
-
-Display settings are saved to `localStorage` and restored on next load.
-
----
-
-## The background
-
-Four modes are available via `BG_MODE`:
-
-**`starfield` (default):** Renders a real section of the night sky from an accurate star catalog (~12,200 stars to magnitude 6.8, color-coded by spectral type). Positions use equatorial coordinates; what you see is where the stars actually are. The sky region is set by `SKY_PRESET`.
-
-<img width="800" alt="Starfield background (Orion preset)" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/starfield.png" />
-
-Star data is from the **HYG Database** by David Nash ([astronexus.com](https://astronexus.com)), combining Hipparcos (ESA) and the Yale Bright Star Catalogue, and is licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
-
-**Planets:** Mars, Jupiter, Saturn (with ring), and the Moon are computed from real orbital elements and appear at their actual sky positions, updated hourly.
-
-**Transients:** occasional satellite passes and meteors, including the ISS.
-
-**`nebula`:** A procedurally generated nebula. Overlapping color lobes with value noise, dust lanes, and a synthetic star layer. Fully GPU-rendered, no catalog data.
-
-**`outrun`:** A retro synthwave scene. A banded sun setting on the horizon over a scrolling neon perspective grid, with a starry sky. Pairs especially well with the CRT filter.
-
-**`dark`:** Plain black background. No canvas rendering overhead.
-
-**`BG_IMAGE`:** A custom image (URL or a `/bg/your-file.jpg` mounted into the container).
-
-The env vars set the **default** background. Each user can also switch it live from the in-app settings menu (**Background**), including sky presets and, when `BG_IMAGE` is set, a **CUSTOM** option. That choice is remembered per browser and never changes anyone else's default.
-
-**Portainer:** drop image files into `/data/compose/<stack-id>/bg/` on the Portainer host (where the `./bg` bind mount resolves).
+[The full tour](docs/using.md)
 
 ---
 
@@ -320,7 +209,7 @@ The env vars set the **default** background. Each user can also switch it live f
 
 All configuration is via environment variables in `compose.yaml`.
 
-> **Upgrading?** Your compose keeps working as it is: every setting from earlier releases (`PIHOLE_URL`, `ADGUARD_PASSWORD`, `PROVIDER`, and the rest) is still read, and wins if both an old and a new name are set. The new names below are the simpler way to set up from scratch. [Older settings](#older-settings) maps one to the other.
+> **Upgrading?** Your compose keeps working: every earlier setting (`PIHOLE_URL`, `PROVIDER`, and the rest) is still read, and wins over its new name. [Older settings](#older-settings) maps old to new.
 
 ### Required
 
@@ -333,41 +222,37 @@ All configuration is via environment variables in `compose.yaml`.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BLOCKER_USERNAME` | `""` | AdGuard Home or Technitium login username. |
+| `BLOCKER_USERNAME` | `""` | AdGuard Home or Technitium username. |
 | `BLOCKER_TOKEN` | `""` | Technitium API token, instead of a username and password. |
-| `BLOCKER_TYPE` | _(detected)_ | `pihole`, `adguard`, `technitium`, or `blocky`. Leave it out and ph-intercept identifies the server at startup. If set and the server turns out to be something else, ph-intercept says so and doesn't start that side. |
-| `BLOCKER_VERIFY_SSL` | `true` | Set to `false` if your ad-blocker uses HTTPS with a self-signed certificate. |
-| `BLOCKER_DASHBOARD` | _(derived)_ | Link for the settings menu. Defaults to the server's own web interface. |
-| `RETURN_URL` | `""` | URL that ESC navigates to. Accepts `http://`, `https://`, protocol-relative (`//`), relative paths, and custom app schemes. Leave blank to disable ESC. |
-| `BG_MODE` | `starfield` | Default background: `starfield` · `nebula` · `outrun` · `dark`. Switchable live in-app. |
-| `SKY_PRESET` | `summer_triangle` | Default sky region: `summer_triangle` · `orion` · `scorpius` · `southern_cross`. Switchable live in-app. |
-| `BG_IMAGE` | `""` | Custom image URL or `/bg/filename.jpg`. When set, it's the default and enables the in-app `CUSTOM` option; blank leaves `CUSTOM` disabled. |
-| `READ_ONLY` | `false` | Set to `true` for a wall display or a page others can open: the server refuses every request that changes something (blocking toggle, list update, 2-player mode) with HTTP 403, and the HUD disables or hides those controls. Status and stats stay visible. |
-| `HIDE_CLIENT` | `false` | Set to `true` to drop the client name or IP from every query before it is sent to the browser. The in-app `CLIENT` toggle is hidden. |
-| `HIDE_DOMAIN` | `false` | Set to `true` to replace every domain with an opaque token before it is sent to the browser (HMAC-SHA256 with a random key generated at each start, so tokens can't be looked up from a list of common domains). Repeat queries still group into tiers; domain labels, the letter fragments on a kill, and the in-app `DOMAIN` toggle are left out. |
-| `IGNORE_DOMAINS` | _(unset)_ | Comma-separated regex patterns. Domains that match spawn no ships, on both sides. Case-insensitive; escape literal dots (`\.local$`). Example: `.*\.local$,.*\.internal$` |
-| `IGNORE_CLIENTS` | _(unset)_ | Comma-separated regex patterns, matched against the client name and IP. Queries from matching clients spawn no ships, on both sides. Case-insensitive; escape literal dots (`^192\.168\.1\.99$`). Example: `^uptime-kuma$,^10\.0\.0\.5$` |
-| `BLOCKER_IGNORE_DOMAINS`, `BLOCKER_IGNORE_CLIENTS` | _(unset)_ | Same, for player 1's side only. `BLOCKER2_IGNORE_*` for player 2's. |
-| `BLOCKER_PASSWORD_FILE` | _(unset)_ | Read the password from a file, for Docker secrets (`/run/secrets/...`). Also `BLOCKER_TOKEN_FILE` and `BLOCKER_USERNAME_FILE`. |
-| `LOG_LEVEL` | `info` | How much goes in the container log. `info`: the startup banner, a line per player, and real events. `debug`: extra detail for troubleshooting. `warning`: problems only. `error`: errors only. |
-
-The startup log shows what each player found and which settings it used. It never prints a password or token.
+| `BLOCKER_TYPE` | _(detected)_ | `pihole`, `adguard`, `technitium`, or `blocky`. Detected when left out. If set and the server is something else, that side doesn't start and the log says why. |
+| `BLOCKER_VERIFY_SSL` | `true` | `false` for an ad-blocker on HTTPS with a self-signed certificate. |
+| `BLOCKER_DASHBOARD` | _(derived)_ | Where the settings-menu link goes. Defaults to the ad-blocker's own web interface. |
+| `RETURN_URL` | `""` | Where ESC goes, like your dashboard: `http(s)://`, `//`, a relative path, or an app scheme. Blank turns ESC off. |
+| `BG_MODE` | `starfield` | Default background: `starfield` · `nebula` · `outrun` · `dark`. Viewers can switch live. |
+| `SKY_PRESET` | `summer_triangle` | Default sky region: `summer_triangle` · `orion` · `scorpius` · `southern_cross`. Viewers can switch live. |
+| `BG_IMAGE` | `""` | An image URL or `/bg/filename.jpg`. Becomes the default and adds `CUSTOM` to the background menu. |
+| `READ_ONLY` | `false` | `true` for a wall display or a shared page: anything that changes your ad-blocker or 2-player mode is refused (HTTP 403), and those controls are disabled or hidden. Scans are off; status and stats stay. |
+| `HIDE_CLIENT` | `false` | `true` keeps client names and IPs out of the browser. Scans show only a device count. |
+| `HIDE_DOMAIN` | `false` | `true` swaps every domain for a token before it reaches the browser (a keyed hash with a new random key each start, so tokens can't be matched to known domains). Ships still group by domain; scans work without the domain, CNAMEs, and list patterns. |
+| `IGNORE_DOMAINS` | _(unset)_ | Comma-separated regex patterns; matching domains spawn no ships, on both sides. Case-insensitive; escape dots: `.*\.local$,.*\.internal$` |
+| `IGNORE_CLIENTS` | _(unset)_ | The same for client names and IPs: `^uptime-kuma$,^10\.0\.0\.5$` |
+| `BLOCKER_IGNORE_DOMAINS`, `BLOCKER_IGNORE_CLIENTS` | _(unset)_ | The same, for one side only (`BLOCKER2_IGNORE_*` for player 2). |
+| `BLOCKER_PASSWORD_FILE` | _(unset)_ | Read the password from a file: Docker secrets (`/run/secrets/...`) or any secret mounted as a file. Also `BLOCKER_TOKEN_FILE` and `BLOCKER_USERNAME_FILE`. |
+| `LOG_LEVEL` | `info` | `info`, `debug` for more detail, `warning` for problems only, or `error`. See [Troubleshooting](#troubleshooting). |
 
 ### Older settings
 
 The names from before 1.6 (each ad-blocker's own) still work, exactly as before. Blocky, new in 1.6, has its own names too. Use whichever you like; if both are set, the ad-blocker's own name wins.
 
-| New | Pi-hole | AdGuard Home | Technitium | Blocky |
-|-----|---------|--------------|------------|--------|
-| `BLOCKER_URL` | `PIHOLE_URL` (ends in `/api`) | `ADGUARD_URL` (ends in `/control`) | `TECHNITIUM_URL` | `BLOCKY_URL` |
-| `BLOCKER_USERNAME` | | `ADGUARD_USERNAME` | `TECHNITIUM_USER` | |
-| `BLOCKER_PASSWORD` | `PIHOLE_PASSWORD` | `ADGUARD_PASSWORD` | `TECHNITIUM_PASSWORD` | |
-| `BLOCKER_TOKEN` | | | `TECHNITIUM_TOKEN` | |
-| `BLOCKER_VERIFY_SSL` | `PIHOLE_VERIFY_SSL` | `ADGUARD_VERIFY_SSL` | `TECHNITIUM_VERIFY_SSL` | `BLOCKY_VERIFY_SSL` |
-| `BLOCKER_TYPE` | `PROVIDER` | `PROVIDER` | `PROVIDER` | `PROVIDER` |
-| `BLOCKER_DASHBOARD` | | | | `BLOCKY_DASHBOARD` |
+- **Pi-hole:** `PIHOLE_URL` (ends in `/api`), `PIHOLE_PASSWORD`, `PIHOLE_VERIFY_SSL`
+- **AdGuard Home:** `ADGUARD_URL` (ends in `/control`), `ADGUARD_USERNAME`, `ADGUARD_PASSWORD`, `ADGUARD_VERIFY_SSL`
+- **Technitium:** `TECHNITIUM_URL`, `TECHNITIUM_USER`, `TECHNITIUM_PASSWORD`, `TECHNITIUM_TOKEN`, `TECHNITIUM_VERIFY_SSL`
+- **Blocky:** `BLOCKY_URL`, `BLOCKY_VERIFY_SSL`, `BLOCKY_DASHBOARD`
+- **Any of them:** `PROVIDER`, the older name for `BLOCKER_TYPE`
 
-`BLOCKER2_*` maps to `PIHOLE2_*`, `ADGUARD2_*`, and so on. `BLOCKER2_TYPE` is new and has no older name: an older `*2_URL` on its own pairs with a second server of the same kind as player 1. The per-provider ignore lists (`PIHOLE_IGNORE_DOMAINS` and the rest) still apply to any side running that provider, together with `IGNORE_*`. Settings only one server has keep that server's name: `TECHNITIUM_TOTP`, `TECHNITIUM_QUERY_LOG_APP`, `TECHNITIUM_QUERY_LOG_CLASS`, and `BLOCKY_LOG_DIR`.
+Each one stands for the `BLOCKER_*` setting with the same ending (`TECHNITIUM_USER` is `BLOCKER_USERNAME`).
+
+`BLOCKER2_*` maps to `PIHOLE2_*`, `ADGUARD2_*`, and so on. `BLOCKER2_TYPE` is new and has no older name: an older `*2_URL` on its own pairs with a second server of the same kind as player 1. The per-provider ignore lists (`PIHOLE_IGNORE_DOMAINS` and the rest) still apply to any side running that provider, together with `IGNORE_*`. Settings only one server has keep that server's name: `TECHNITIUM_TOTP`, `TECHNITIUM_QUERY_LOG_APP`, `TECHNITIUM_QUERY_LOG_CLASS`, and `BLOCKY_LOG_DIR`, with `TECHNITIUM2_*` and `BLOCKY2_LOG_DIR` for player 2.
 
 ---
 
@@ -376,76 +261,22 @@ The names from before 1.6 (each ad-blocker's own) still work, exactly as before.
 | Server | `BLOCKER_URL` | Login | Also needed |
 |--------|---------------|-------|-------------|
 | Pi-hole v6 | Its web address, e.g. `http://192.168.1.2` | `BLOCKER_PASSWORD`: an app password | Nothing |
-| AdGuard Home | Its web address, e.g. `http://192.168.1.2:3000` | `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` | Nothing |
+| AdGuard Home | Its web address, e.g. `http://192.168.1.2:3000` | `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` | Its query log turned on (it is by default) |
 | Technitium DNS 13+ | Its web console, e.g. `http://192.168.1.2:5380` | `BLOCKER_TOKEN`, or `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` | The **Query Logs (Sqlite)** app from Technitium's App Store |
-| Blocky | Its HTTP port, e.g. `http://192.168.1.2:4000` | None | Its CSV query log, shared read-only, so the same machine: see below |
+| Blocky | Its HTTP port, e.g. `http://192.168.1.2:4000` | None | Its CSV query log, shared read-only, so the same machine |
 
-More on each: [AdGuard Home](adguard/README.md) · [Technitium DNS](technitium/README.md).
-
-## Blocky setup
-
-> **Same machine only, for now.** Blocky has no API for recent queries, so ph-intercept reads the CSV query log Blocky writes, through a read-only mount. That means ph-intercept has to run on the same machine as Blocky (or see Blocky's log folder over a network share). With Blocky on another machine, stats and the blocking controls still work, but no ships appear, and the log says it found no log files in the query log folder.
-
-Blocking control and stats use Blocky's REST API, which has no login.
-
-**1.** In Blocky's `config.yml`, turn on the CSV log and stats (and keep its HTTP port on), then restart Blocky:
-
-```yaml
-ports:
-  http: 4000
-queryLog:
-  type: csv          # not csv-client
-  target: /logs
-statistics:
-  enable: true       # optional: query counts and denylist size in the HUD
-```
-
-**2.** Give Blocky a host folder for that log, for example `- ./blocky-logs:/logs` in Blocky's compose.
-
-**3.** In the ph-intercept [compose](#quick-start), set `BLOCKER_URL` to Blocky's HTTP port (not DNS port 53), drop the `BLOCKER_PASSWORD` line, and uncomment the Blocky volume, pointing it at the same host folder: `- ./blocky-logs:/blocky-logs:ro`. ph-intercept needs to run on the same host as Blocky, or see that folder over a network share.
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `BLOCKY_LOG_DIR` | `/blocky-logs` | Where the query log folder is mounted in the container. |
-| `BLOCKY2_LOG_DIR` | `/blocky2-logs` | The same for a Blocky on player 2's side in [2-player mode](#local-2-player-mode). |
-
-Blocky has no dashboard of its own, but its HTTP port serves a small page with its API documentation and version, and the settings-menu link opens it. `BLOCKER_DASHBOARD` can point the link somewhere else, for example a Grafana dashboard.
-
-If Blocky's `log.privacy` is on, domains arrive starred out and ph-intercept shows them that way.
-
----
-
-## Local 2-Player Mode
-
-Two ad-blockers can run side by side in split-screen, and they don't have to be the same kind: a Pi-hole on the left and an AdGuard Home on the right works. Player 1's ship occupies the left half of the canvas, Player 2's ship the right. Each side streams its own events, stats, and controls.
-
-Add the second server to your `compose.yaml` environment block, with the same settings as the first under `BLOCKER2_`:
-
-```yaml
-BLOCKER2_URL: "http://192.168.1.3"
-BLOCKER2_PASSWORD: ${BLOCKER2_PASSWORD}
-```
-
-And add the password to your `.env` file:
-
-```env
-BLOCKER2_PASSWORD=your_second_password
-```
-
-The other `BLOCKER2_*` settings work like their player 1 versions. A Blocky on player 2's side mounts its log folder at `/blocky2-logs`. Setting a valid `BLOCKER2_URL` is all that is required to make the mode available; turn it on from **2-player mode** in the settings menu. On/off state is saved to the `data` volume, so it survives container restarts.
-
-> **Already using `PIHOLE2_URL`, `ADGUARD2_URL`, or `TECHNITIUM2_URL`?** Those keep working as before, pairing with a second server of the same kind. To pair a different kind with your existing setup, replace that line with `BLOCKER2_URL` (an older `*2_URL` wins if both are set); your player 1 settings stay as they are.
+<a id="blocky-setup"></a>More on each: [AdGuard Home](adguard/README.md) · [Technitium DNS](technitium/README.md) · [Blocky](docs/setup/blocky.md).
 
 ---
 
 ## Requirements
 
 - One of: Pi-hole v6 (v5 is not compatible), AdGuard Home 0.107.52 or newer (1.0 included), Technitium DNS 13 or newer, or Blocky 0.28 or newer
-- Docker with Compose
+- A container runtime: Docker with Compose, Podman, or any other OCI runtime
 - Network route from the container to your ad-blocker
 - **Architecture:** `linux/amd64` · `linux/arm64` · `linux/arm/v7` · `linux/arm/v6` · `linux/386` · `linux/riscv64` · `linux/ppc64le`
 
-The container listens on port 4653. The compose file includes an optional static IP block for existing Docker networks.
+The container listens on port 4653.
 
 Curious what everyone runs it on? I'm asking in a [quick poll](https://github.com/m00grin/ph-intercept/discussions/52) instead of collecting any data.
 
@@ -453,30 +284,41 @@ Curious what everyone runs it on? I'm asking in a [quick poll](https://github.co
 
 ## Troubleshooting
 
-If something's off, check the log first:
+Start with the log:
 
 ```bash
 docker logs ph-intercept
 ```
 
-It starts with the banner and a line per player. After that, ph-intercept logs one line when a problem starts and one when it clears, so a healthy setup stays quiet. For more detail, set `LOG_LEVEL: debug` and restart; set it back afterwards, since debug is chatty.
+On Podman, `podman logs ph-intercept`.
 
-| Log line | What to check |
-|----------|---------------|
-| `P1  waiting for ... to answer` | Normal on a first start while your ad-blocker boots. ph-intercept keeps checking, and logs `● detected after ...` when it answers. |
-| `P1  still no answer from ... after 1 min` | The URL and port, and that the container can reach your ad-blocker over the network. ph-intercept keeps trying. |
-| `P1  not started: could not tell which ad-blocker is at ...` | `BLOCKER_URL` should be the address you open in a browser to manage the server, with the web port. Or set `BLOCKER_TYPE`. |
-| `P1  not started: BLOCKER_TYPE says ..., but ... answers like ...` | `BLOCKER_TYPE` doesn't match the server at `BLOCKER_URL`. Fix either, or leave `BLOCKER_TYPE` out. |
-| `P1  not started: BLOCKER_URL points at port 53, the DNS port` | Use the web interface address instead. |
-| `P1  not started: ... has an HTTPS certificate this container doesn't trust` | Set `BLOCKER_VERIFY_SSL` to `false` for a self-signed certificate. |
-| `P1  not started: Technitium needs BLOCKER_TOKEN (an API token), or BLOCKER_USERNAME and BLOCKER_PASSWORD` | Set one of the two, not both. |
-| `P1  Pi-hole: login rejected (password incorrect). Check BLOCKER_PASSWORD` | Use an app password from **Settings → Web interface / API → Configure app password**. |
-| `P1  Pi-hole: login refused by rate limiting (...), retrying` | Pi-hole throttles logins after a few quick attempts. It clears on its own within a few seconds. |
-| `P1  AdGuard Home: login rejected (HTTP 401). Check BLOCKER_USERNAME and BLOCKER_PASSWORD` | Your AdGuard Home login. |
+**How the log works.** It opens with a banner and one line per ad-blocker. A healthy start looks like this:
 
-The same lines name `PIHOLE_URL`, `ADGUARD_PASSWORD`, and so on if you use the [older settings](#older-settings). In 2-player mode the second side logs as `P2`, pointing at the `BLOCKER2_*` settings.
+```text
+  version  1.7.0   log level  info
+  P1  Pi-hole       http://192.168.1.2/api   ● detected
+      BLOCKER_* settings, password set
+  P2  not configured
+```
 
-The compose's `logging:` block caps the log at 30 MB, so even `debug` left on can't fill the disk.
+`● detected` means it found your ad-blocker (`● confirmed` if you set `BLOCKER_TYPE`, `● detected after 6 s` if it had to wait for it to start). From then on it stays quiet: one line when a problem starts, one when it clears. ph-intercept only logs in to your ad-blocker while the page is open, so open it before checking for login problems. If nothing follows the report, it's working. For more detail, set `LOG_LEVEL: debug` and restart (it's chatty, so set it back after); the compose caps the log at 30 MB.
+
+| What you see | What to do |
+|--------------|------------|
+| The page at `http://your-host:4653` won't open | Use the IP of the machine running ph-intercept, and the port your compose publishes (4653, or 4663, 4673, or 4683 with the AdGuard Home, Technitium, or Blocky compose). Check the container is running (`docker ps`) and nothing else uses that port (change the left side of `ports:`). |
+| `still no answer from ... after 1 min`, or `could not reach ...` | ph-intercept can't reach `BLOCKER_URL`. If it says `localhost` or `127.0.0.1`: inside the container that's ph-intercept itself, so use your ad-blocker's IP, even on the same machine. |
+| `Pi-hole: login rejected (password incorrect)` | Use an app password, not your web login: **Settings → Web interface / API → Configure app password**. Make a fresh one and paste it as is. |
+| `AdGuard Home: login rejected (HTTP 401)` or `(HTTP 403)` | Check `BLOCKER_USERNAME` and `BLOCKER_PASSWORD`. After 5 wrong tries AdGuard Home locks the login for 15 minutes, so once fixed, wait that out or restart AdGuard Home. |
+| `not started: Technitium needs BLOCKER_TOKEN ...` | Set an API token, or a username and password. |
+| `not started: Technitium: set BLOCKER_TOKEN, or ... not both` | With a token, remove `BLOCKER_PASSWORD` from the compose and `.env`. |
+| Stats work, but no ships fly | AdGuard Home: turn its query log on. Technitium: install the **Query Logs (Sqlite)** app from its App Store. Blocky: share its log folder, writable by Blocky ([Blocky setup](docs/setup/blocky.md)). Either way the log names the problem. Otherwise, check your devices really use this ad-blocker for DNS. |
+| `not started: ... has an HTTPS certificate this container doesn't trust`, or `the HTTPS certificate at ... isn't trusted` | For a self-signed certificate, set `BLOCKER_VERIFY_SSL: "false"`. |
+| `not started: could not tell which ad-blocker is at ...`, or `points at port 53` | Use the address you open to manage your ad-blocker, with its web port (not DNS port 53). |
+| `not started: BLOCKER_TYPE says ..., but ... answers like ...` | Fix `BLOCKER_TYPE`, or leave it out. |
+| `Pi-hole: login refused by rate limiting` | Pi-hole slows down quick repeat logins. It clears on its own. |
+| `waiting for ... to answer` | Normal while your ad-blocker is still starting. |
+
+Lines start with `P1` or `P2` for the side, and name the settings you actually used, older ones like `PIHOLE_URL` included. Still stuck? Ask in [Discussions](https://github.com/m00grin/ph-intercept/discussions) or [open an issue](https://github.com/m00grin/ph-intercept/issues/new/choose) with the first lines of the log; it never prints passwords or tokens.
 
 ---
 
@@ -490,19 +332,8 @@ ph-intercept only talks to your own ad-blocker(s). It never phones home, has no 
 
 ## Testing
 
-I may have gone a little overboard.
+I may have gone a little overboard: [how it's tested](docs/testing.md).
 
-ph-intercept is developed against a suite of about 1,500 tests that I run locally before every release: about 1,400 unit and integration tests, and about 150 browser tests run in Chromium, Firefox, and WebKit. CI builds the images and scans them (CodeQL and Trivy). The suite lives on my machine for now; I'm working on bringing it into this repository with CI in a future release.
+---
 
-- **Ad-blockers:** every one (Pi-hole, AdGuard Home, Technitium, Blocky) on both sides of 2-player mode, run against fake servers that misbehave on purpose: wrong passwords, rate limits, timeouts, errors, HTML where JSON should be, and truncated replies. Each failure is checked against a request budget, so no failure can make ph-intercept hammer your ad-blocker, and real servers back these up: Pi-hole 2026.11, AdGuard Home 0.107 and 1.0, Technitium 11 to 15, and Blocky 0.28 to 0.37
-- **Secrets:** marker values in every password, token, and secret file, then every log line (at debug, tracebacks included), API reply, and live event is searched for them
-- **Hostile input:** every route and method, cross-site requests, oversized and malformed bodies, path traversal, and every setting given values nobody should set
-- **Limits:** reply sizes, live connections, slow and closed tabs, a runaway query log, memory over a busy network, and many screens open at once
-- **API and config:** every route, security headers, input validation, environment parsing, the `READ_ONLY`, `HIDE_CLIENT`, and `HIDE_DOMAIN` modes, and a gate that resolves every example compose from earlier releases and checks the result is unchanged
-- **2-player mode:** routes, state persistence, and the races between two sides
-- **Browser:** Playwright tests for page load, canvas sizing, live updates and reconnects, settings persistence, blocked storage, sprite recovery, back-forward cache, and hostile domains and messages reaching the page
-- **Architectures:** the image run on emulated architectures, and on a real Raspberry Pi Zero 2 W and Raspberry Pi Zero W
-- **Devices:** emulated device profiles and viewports, including Raspberry Pi touchscreens, Fire tablets, iPads, Android tablets, HiDPI displays, 4K, ultrawides, and orientation changes
-- **Pixels:** a canvas baseline that hashes rendered scenes, so a drawing regression can't hide behind passing behavior tests
-- **Mutation testing:** [mutmut](https://github.com/boxed/mutmut) makes deliberate small bugs in the settings, provider-detection, and provider layers and checks that a test catches each one
-- **Docs and listings:** checks that the READMEs, example composes, and the Unraid template stay in step
+[All docs](docs/README.md) · [Changelog](CHANGELOG.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md)

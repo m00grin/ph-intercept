@@ -6,6 +6,7 @@ query log", ...); they are reshaped to the startup report's form, for example
 """
 import logging
 import re
+import ssl
 
 from . import banner
 
@@ -25,6 +26,31 @@ def shape(message: str, style: str = "problem") -> str:
     if style == "info":
         return banner.side(slot, text, color=banner.COLOR)
     return (banner.ok if style == "ok" else banner.problem)(slot, text, banner.COLOR)
+
+
+def certificate_problem(exc: BaseException | None) -> str | None:
+    """Why HTTPS certificate verification failed ("self-signed certificate", "certificate has
+    expired", ...) when exc or anything it wraps is that failure; None for any other error."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc, ssl.SSLCertVerificationError):
+            return exc.verify_message or "not trusted"
+        if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+            m = re.search(r"CERTIFICATE_VERIFY_FAILED\]\s*certificate verify failed:\s*([^(]+)", str(exc))
+            return m.group(1).strip() if m else "not trusted"
+        exc = exc.__cause__ or exc.__context__
+    return None
+
+
+def unreachable(label: str, url: str, env: str, exc: BaseException | None, hint: str = "") -> str:
+    """The "could not reach" message, or, when the real cause is an untrusted HTTPS certificate,
+    one that names the certificate and {env}_VERIFY_SSL instead of sending people to the URL."""
+    reason = certificate_problem(exc)
+    if reason:
+        return (f"{label}: the HTTPS certificate at {url} isn't trusted ({reason}). "
+                f"If it's self-signed, set {env}_VERIFY_SSL to false")
+    return f"{label}: could not reach {url}. Check {env}_URL{hint}"
 
 
 def warn_once(key: str, message: str) -> None:

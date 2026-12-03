@@ -3928,8 +3928,41 @@
     if (!window.READ_ONLY && _isP2Active && P2.gravityState === 'idle' && _inBox(mx, my, P2.arrowHitbox)) {
       e.stopPropagation();
       triggerGravityUpdate(P2);
+      return;
+    }
+
+    const _scanHit = _scanTargetAt(mx, my, _lastPtrType === 'touch' ? 48 : 34);
+    if (_scanHit && window.Scan) {
+      e.stopPropagation();
+      const { ent: _se, P: _sp } = _scanHit;
+      window.Scan.open(_se, mx, my, { api: _sp.api, source: _scanSource(_sp), alive: () => _sp.entities.includes(_se) });
     }
   });
+
+  // Which ad-blocker a scanned ship came from, named the way the HUD names it.
+  // Only shown in 2-player mode, where there are two to tell apart.
+  function _scanSource(P) {
+    if (twoPlayerMode === 'off') return null;
+    const two = P === P2;
+    const name = two ? P2_PROVIDER_NAME : PROVIDER_NAME;
+    const icon = two ? P2_PROVIDER_ICON : PROVIDER_ICON;
+    return { name: P2_PROVIDER === PROVIDER ? `${name} ${two ? 2 : 1}` : name, icon };
+  }
+
+  // Nearest live ship within reach of a click or tap, on either side.
+  function _scanTargetAt(mx, my, reach) {
+    if (window.READ_ONLY) return null;
+    let best = null, bestD = reach;
+    const sides = twoPlayerMode !== 'off' ? [P1, P2] : [P1];
+    for (const P of sides) {
+      for (const ent of P.entities) {
+        if (ent.state === 'shot') continue;
+        const d = Math.hypot(ent.x - mx, ent.y - my);
+        if (d < bestD) { best = { ent, P }; bestD = d; }
+      }
+    }
+    return best;
+  }
 
   canvas.addEventListener('mousemove', e => {
     if (!active) { P1.arrowHovered = false; P1.shieldHovered = false; P1.shipMenuHovered = false; P2.arrowHovered = false; P2.shieldHovered = false; P2.shipMenuHovered = false; canvas.style.cursor = ''; return; }
@@ -3950,7 +3983,7 @@
                           || (bgSkyOpen && HUD.bgSkyItems.some(item => _inBox(mouseX, mouseY, item.hitbox)));
     const overP2ShieldMenu = P2.shieldMenuOpen && P2.shieldMenuItems.some(item => _inBox(mouseX, mouseY, item.hitbox));
     const overP2ShipMenu   = P2.shipMenuOpen   && P2.shipMenuItems.some(item => !item.active && !item.locked && _inBox(mouseX, mouseY, item.hitbox));
-    canvas.style.cursor = (P1.arrowHovered || P1.shieldHovered || overShieldMenu || P1.shipMenuHovered || overShipMenu || overSettingsMenu || overBgFlyout || P2.arrowHovered || P2.shieldHovered || overP2ShieldMenu || P2.shipMenuHovered || overP2ShipMenu) ? 'pointer' : '';
+    canvas.style.cursor = (_scanTargetAt(mouseX, mouseY, 34) || P1.arrowHovered || P1.shieldHovered || overShieldMenu || P1.shipMenuHovered || overShipMenu || overSettingsMenu || overBgFlyout || P2.arrowHovered || P2.shieldHovered || overP2ShieldMenu || P2.shipMenuHovered || overP2ShipMenu) ? 'pointer' : '';
   });
 
   // HUD auto-hide: any pointer activity in the bottom reveal zone re-arms the idle
@@ -3999,9 +4032,10 @@
   }
 
   // Escape: navigates back to return_url with a fade transition when one is configured.
-  // Does nothing if return_url is not set.
+  // Does nothing if return_url is not set. An open scan takes the first Escape (scan.js closes it).
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
+    if (window.Scan && window.Scan.isOpen()) return;
     const ret = (window.BG_CONFIG || {}).return_url;
     if (!ret || /^(javascript|vbscript|data|blob):/i.test(ret.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+/, ''))) return;
     const veil = document.createElement('div');
@@ -4062,6 +4096,9 @@
         shieldItems: (P1.shieldMenuItems || []).map(i => i.hitbox),
         p2ShieldItems: (P2.shieldMenuItems || []).map(i => i.hitbox),
       }),
+      // Live ships on one side, for tests that click or tap them (ship scans).
+      ships: side => (side === 2 ? P2 : P1).entities.filter(e => e.state !== 'shot')
+        .map(e => ({ x: e.x, y: e.y, domain: e.domain, type: e.type })),
       setBlocking: (e, t = null) => setBlocking(e, t),
       openShieldMenu: (side = 1) => { (side === 2 ? P2 : P1).shieldMenuOpen = true; },
       setP2Blocking: (e, t = null) => setP2Blocking(e, t),

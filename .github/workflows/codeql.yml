@@ -61,7 +61,7 @@ jobs:
         env:
           TRIVY_IMAGE_SRC: remote
         with:
-          version: v0.76.2
+          version: v0.77.0
           scan-ref: ghcr.io/m00grin/ph-intercept:latest
           scanners: vuln,secret
           ignore-unfixed: true

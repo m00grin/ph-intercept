@@ -1,7 +1,9 @@
 import asyncio
+import calendar
 import csv
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -13,7 +15,7 @@ from .config import (
     BLOCKY_BASE, BLOCKY_LOG_DIR, BLOCKY2_BASE, BLOCKY2_LOG_DIR,
     HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
-from .notice import clear, warn_once
+from .notice import clear, unreachable, warn_once
 from .settings import display_url
 from .redact import public_domain
 
@@ -285,11 +287,9 @@ def _fetch_events(inst: _Instance) -> list[dict]:
 
 # ── REST API (stats, blocking control, list refresh) ─────────────────────────
 
-def _api_problem(inst: _Instance) -> None:
-    warn_once(inst.label, (
-        f"{inst.label}: could not reach {display_url(inst.base)}/api. Check {inst.env}_URL points at "
-        f"Blocky's HTTP port (ports.http), not its DNS port"
-    ))
+def _api_problem(inst: _Instance, exc: BaseException | None = None) -> None:
+    warn_once(inst.label, unreachable(inst.label, f"{display_url(inst.base)}/api", inst.env, exc,
+                                      " points at Blocky's HTTP port (ports.http), not its DNS port"))
 
 
 async def _get_json(http_client: httpx.AsyncClient, inst: _Instance, path: str, timeout: float) -> tuple[int, dict | None]:
@@ -309,9 +309,9 @@ async def _fetch_stats(http_client: httpx.AsyncClient, inst: _Instance) -> dict 
             _get_json(http_client, inst, "blocking/status", _STATS_TIMEOUT),
             _get_json(http_client, inst, "stats", _STATS_TIMEOUT),
         )
-    except Exception:
+    except Exception as exc:
         logger.debug("Blocky stats failed", exc_info=True)
-        _api_problem(inst)
+        _api_problem(inst, exc)
         return None
     if st_code != 200 or status is None:
         _api_problem(inst)
@@ -321,20 +321,24 @@ async def _fetch_stats(http_client: httpx.AsyncClient, inst: _Instance) -> dict 
     enabled = status.get("enabled")
     blocking = enabled if isinstance(enabled, bool) else None
     remaining = status.get("autoEnableInSec")
-    block_timer = int(remaining) if blocking is False and isinstance(remaining, (int, float)) and remaining > 0 else None
+    finite = isinstance(remaining, int) or (isinstance(remaining, float) and math.isfinite(remaining))
+    block_timer = int(remaining) if blocking is False and finite and not isinstance(remaining, bool) and remaining > 0 else None
 
     queries = blocked = gravity = None
     stats_key = f"{inst.label} stats"
     if stats_code == 200 and stats is not None:
         clear(stats_key)
-        summary = stats.get("summary") or {}
-        if isinstance(summary.get("queries"), int):
+        summary = stats.get("summary")
+        summary = summary if isinstance(summary, dict) else {}
+        count = lambda v: isinstance(v, int) and not isinstance(v, bool)
+        if count(summary.get("queries")):
             queries = summary["queries"]
-        if isinstance(summary.get("blocked"), int):
+        if count(summary.get("blocked")):
             blocked = summary["blocked"]
-        deny = (stats.get("lists") or {}).get("denylist")
+        lists = stats.get("lists")
+        deny = lists.get("denylist") if isinstance(lists, dict) else None
         if isinstance(deny, dict):
-            gravity = sum(v for v in deny.values() if isinstance(v, int))
+            gravity = sum(v for v in deny.values() if count(v))
     elif stats_code == 503:
         warn_once(stats_key, (
             f"{inst.label}: query counts need statistics.enable: true in Blocky's config "
@@ -359,9 +363,9 @@ async def _set_blocking(http_client: httpx.AsyncClient, inst: _Instance, enable:
         path, params = "blocking/disable", ({"duration": f"{int(timer)}s"} if timer and timer > 0 else None)
     try:
         resp = await http_client.get(f"{inst.base}/api/{path}", params=params, timeout=5.0)
-    except Exception:
+    except Exception as exc:
         logger.debug("Blocky blocking toggle failed", exc_info=True)
-        _api_problem(inst)
+        _api_problem(inst, exc)
         return {"error": "api request failed"}
     if resp.status_code != 200:
         return {"error": "api request failed"}
@@ -502,3 +506,121 @@ async def p2_config_error(http_client: httpx.AsyncClient | None) -> str | None:
     if not os.path.isdir(_p2.log_dir):
         return f"{p2_name_cap('blocky', 'Blocky')} query log not found at {_p2.log_dir}. Mount its queryLog.target there read-only"
     return None
+
+
+# ── Scan: what Blocky's query log says about one domain (shaped for core.scan) ─
+
+# Blocky has no per-domain API, so a scan searches the newest part of the log.
+_SCAN_BUDGET = 4 * 1024 * 1024
+_REASON_RE = re.compile(r"^BLOCKED(?: [A-Z]+)? \(([^:)]+)")
+_UPSTREAM_RE = re.compile(r"^RESOLVED \((?:[a-z+-]+:)?([^)]+)\)")
+
+
+def _naive_time(s: str) -> float | None:
+    try:
+        return calendar.timegm(time.strptime(s.strip()[:19], "%Y-%m-%d %H:%M:%S"))
+    except (ValueError, OverflowError):
+        return None
+
+
+def _read_tail(path: str, budget: int) -> bytes:
+    """Up to budget bytes from the end of path, starting on a line boundary."""
+    with open(path, "rb") as f:
+        size = f.seek(0, os.SEEK_END)
+        start = max(0, size - budget)
+        f.seek(start)
+        data = f.read(size - start)
+    if start:
+        data = data[data.find(b"\n") + 1:]
+    return data
+
+
+def _scan_files(inst: _Instance, domain: str) -> dict:
+    from .scan import SAMPLE
+    sizes = _scan_logs(inst)
+    if not sizes:
+        return {"error": "Blocky query log not readable"}
+    by_mtime = []
+    for p in sizes:
+        try:
+            by_mtime.append((os.stat(p).st_mtime, p))
+        except OSError:
+            pass
+    by_mtime.sort(reverse=True)
+    needle = b"\t" + domain.lower().encode() + b".\t"
+    lines: list[bytes] = []   # newest file first, each file's lines oldest first
+    budget, since = _SCAN_BUDGET, None
+    for mtime, path in by_mtime[:2]:
+        if budget <= 0:
+            break
+        try:
+            data = _read_tail(path, budget)
+        except OSError:
+            continue
+        budget -= len(data)
+        # Log times carry no zone. The file's last line was written at its mtime,
+        # so that gap (rounded to 15 min) is the zone offset.
+        last = data.rstrip(b"\n").rsplit(b"\n", 1)[-1].split(b"\t", 1)[0].decode("utf-8", "replace")
+        lt = _naive_time(last)
+        offset = round((mtime - lt) / 900) * 900 if lt is not None else 0
+        first = _naive_time(data[:19].decode("utf-8", "replace"))
+        if first is not None:
+            since = first + offset
+        found = []
+        low = data.lower()
+        pos = low.find(needle)
+        while pos != -1:
+            a = data.rfind(b"\n", 0, pos) + 1
+            b = data.find(b"\n", pos)
+            b = len(data) if b == -1 else b
+            found.append((data[a:b], offset))
+            pos = low.find(needle, b)
+        lines = found + lines
+    total = len(lines)
+    records, groups, rows_seen = [], {}, 0
+    for line, offset in reversed(lines):
+        row = _row(line)
+        if row is None:
+            continue
+        rows_seen += 1
+        if rows_seen > SAMPLE:
+            break
+        rtype = row[_COL_TYPE].strip().upper()
+        kind = "blocked" if rtype in _BLOCKED_TYPES else ("cache" if rtype == "CACHED" else "upstream")
+        reason = row[4].strip()
+        m = _REASON_RE.match(reason)
+        if m and kind == "blocked":
+            for g in m.group(1).split(","):
+                g = g.strip()
+                if g and "." not in g:   # never echo a domain out of the reason text
+                    groups[g] = groups.get(g, 0) + 1
+        up = _UPSTREAM_RE.match(reason)
+        ip = row[_COL_CLIENT_IP].strip()
+        name = row[_COL_CLIENT_NAMES].split(";", 1)[0].strip()
+        try:
+            ms = float(row[3])
+        except ValueError:
+            ms = None
+        t = _naive_time(row[0])
+        records.append({
+            "t": t + offset if t is not None else None,
+            "kind": kind,
+            "client": (name if name not in _NO_CLIENT else "") or (ip if ip not in _NO_CLIENT else ""),
+            "upstream": up.group(1) if up and kind == "upstream" else "",
+            "ms": ms if kind == "upstream" else None,
+        })
+    matches = [{"label": f"Denylist group: {g}"} for g in groups]
+    return {
+        "records": records,
+        "total": total,
+        "since": since,
+        "matches": matches,
+    }
+
+
+async def scan(_http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await asyncio.to_thread(_scan_files, _p1, domain)
+
+
+async def scan_p2(_http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await asyncio.to_thread(_scan_files, _p2, domain)

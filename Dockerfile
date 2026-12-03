@@ -11,12 +11,12 @@ RUN --mount=type=bind,source=requirements.txt,target=requirements.txt \
     && rm -rf "$PYLIB"/ensurepip "$PYLIB"/idlelib "$PYLIB"/tkinter \
               "$PYLIB"/turtledemo "$PYLIB"/turtle.py "$PYLIB"/pydoc_data \
               "$PYLIB"/config-*-* "$PYLIB"/lib-dynload/_tkinter*.so \
-    && rm -rf /sbin/apk /etc/apk /lib/apk /var/cache/apk /usr/share/apk
+    && rm -rf /sbin/apk /etc/apk /lib/apk/exec /var/cache/apk /usr/share/apk
 RUN adduser -u 1000 -D -H -s /sbin/nologin app && mkdir -p /app/data && chown app:app /app/data
-COPY --chown=app:app core/      core/
-COPY --chown=app:app static/    static/
-COPY --chown=app:app templates/ templates/
-COPY --chown=app:app app.py     .
+COPY --chmod=755 core/      core/
+COPY --chmod=755 static/    static/
+COPY --chmod=755 templates/ templates/
+COPY --chmod=755 app.py     .
 USER 1000
 EXPOSE 4653
 HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \

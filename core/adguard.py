@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import re
 import time
 from datetime import datetime
 
@@ -11,7 +12,7 @@ from .config import (
     ADGUARD_BASE, ADGUARD_USERNAME, ADGUARD_PASSWORD, ADGUARD2_BASE,
     ADGUARD2_USERNAME, ADGUARD2_PASSWORD, HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
-from .notice import clear, warn_once
+from .notice import clear, unreachable, warn_once
 from .settings import display_url
 from .redact import public_domain
 
@@ -101,7 +102,8 @@ class _SessionAuth(httpx.Auth):
         if now < self._basic_until:
             self._check_basic(request, (yield self._basic(request)))
             return
-        if now < self._retry_at:
+        # A login in progress also sets _retry_at; wait for it rather than going out bare.
+        if now < self._retry_at and not self._lock.locked():
             yield self._without_credentials(request)
             return
         async with self._lock:
@@ -167,9 +169,9 @@ def _env(base: str) -> str:
     return _E2 if _label(base) == "AdGuard 2" else _E1
 
 
-def _report(key: str, base: str, resp: httpx.Response | None) -> bool:
+def _report(key: str, base: str, resp: httpx.Response | None, exc: BaseException | None = None) -> bool:
     if resp is None:
-        warn_once(key, f"{key}: could not reach {display_url(base)}. Check {_env(base)}_URL")
+        warn_once(key, unreachable(key, display_url(base), _env(base), exc))
         return False
     if resp.status_code in (401, 403):
         warn_once(key, f"{key}: login rejected (HTTP {resp.status_code}). Check {_env(base)}_USERNAME and {_env(base)}_PASSWORD")
@@ -183,16 +185,21 @@ def _report(key: str, base: str, resp: httpx.Response | None) -> bool:
     return True
 
 
+_ZONE_RE = re.compile(r"(Z|[+-]\d{2}:\d{2})$")
+
+
 def _parse_time(s: str) -> float:
-    """Convert AdGuard's ISO 8601 timestamp (with nanoseconds) to a Unix float."""
+    """Convert AdGuard's ISO 8601 timestamp (with nanoseconds) to a Unix float.
+    AdGuard writes its own time zone (2026-12-01T21:04:24.32-08:00 with TZ set), so the offset is kept."""
     try:
-        s = s.rstrip("Z")
+        m = _ZONE_RE.search(s)
+        zone = "+00:00" if m is None or m.group(1) == "Z" else m.group(1)
+        if m:
+            s = s[:m.start()]
         if "." in s:
             base, frac = s.split(".", 1)
-            s = f"{base}.{frac[:6]}+00:00"
-        else:
-            s = s + "+00:00"
-        return datetime.fromisoformat(s).timestamp()
+            s = f"{base}.{frac[:6]}"
+        return datetime.fromisoformat(s + zone).timestamp()
     except Exception:
         return 0.0
 
@@ -205,8 +212,8 @@ async def _fetch_stats(http_client: httpx.AsyncClient, base: str, auth: httpx.Au
                 http_client.get(f"{base}/status", auth=auth),
                 http_client.get(f"{base}/filtering/status", auth=auth),
             )
-        except httpx.TransportError:
-            _report(_label(base), base, None)
+        except httpx.TransportError as exc:
+            _report(_label(base), base, None, exc)
             return None
         if stats_resp.status_code == 401:
             _report(_label(base), base, stats_resp)
@@ -417,8 +424,8 @@ async def _poll_tick(
     key = f"{_label(base)} query log"
     try:
         resp = await http_client.get(f"{base}/querylog?limit=50", auth=auth, timeout=1.5)
-    except httpx.TransportError:
-        _report(key, base, None)
+    except httpx.TransportError as exc:
+        _report(key, base, None, exc)
         raise
     if resp.status_code == 401:
         logger.debug("query_poller: 401 from AdGuard; check credentials")
@@ -447,14 +454,19 @@ async def _poll_tick(
     ignore_domains, ignore_clients = _IGNORE[2 if _label(base) == "AdGuard 2" else 1]
     events: list[dict] = []
     for q, _ in new_timed_qs[:20]:
-        domain = q.get("question", {}).get("name", "unknown")
+        question = q.get("question")
+        domain = question.get("name") if isinstance(question, dict) else None
+        domain = domain if isinstance(domain, str) and domain else "unknown"
         if ignore_domains and any(p.search(domain) for p in ignore_domains):
             continue
         reason = q.get("reason", "")
         is_blocked = reason in _BLOCKED_REASONS
         is_cached = q.get("cached", False)
-        client_name = q.get("client_info", {}).get("name") or ""
+        info = q.get("client_info")
+        client_name = info.get("name") if isinstance(info, dict) else ""
+        client_name = client_name if isinstance(client_name, str) else ""
         client_ip = q.get("client", "")
+        client_ip = client_ip if isinstance(client_ip, str) else ""
         if ignore_clients and any(
             p.search(c) for p in ignore_clients for c in (client_name, client_ip) if c
         ):
@@ -536,3 +548,105 @@ async def p2_config_error(http_client: httpx.AsyncClient | None) -> str | None:
         except Exception:
             return f"Could not reach {p2_name('adguard', 'AdGuard')}. Check {_E2}_URL"
     return None
+
+
+# ── Scan: what this AdGuard Home knows about one domain (shaped for core.scan) ─
+
+_SPECIAL_REASONS = {
+    "FilteredSafeBrowsing": "Safe browsing",
+    "FilteredParental": "Parental control",
+    "FilteredSafeSearch": "Safe search",
+}
+
+
+async def _scan(http_client: httpx.AsyncClient, base: str, auth: httpx.Auth, domain: str) -> dict:
+    from .scan import SAMPLE
+    try:
+        log_resp, check_resp, lists_resp = await asyncio.gather(
+            http_client.get(f"{base}/querylog", params={"search": domain, "limit": SAMPLE}, auth=auth, timeout=5.0),
+            http_client.get(f"{base}/filtering/check_host", params={"name": domain}, auth=auth, timeout=5.0),
+            http_client.get(f"{base}/filtering/status", auth=auth, timeout=5.0),
+        )
+    except httpx.HTTPError:
+        return {"error": "AdGuard Home unreachable"}
+    if log_resp.status_code == 401:
+        return {"error": "not signed in to AdGuard Home"}
+    rows = log_resp.json().get("data") or []
+    want = domain.lower()
+    records = []
+    for q in rows:
+        if (q.get("question") or {}).get("name", "").lower().rstrip(".") != want:
+            continue
+        reason = q.get("reason", "")
+        kind = "blocked" if reason in _BLOCKED_REASONS else ("cache" if q.get("cached") else "upstream")
+        try:
+            ms = float(q.get("elapsedMs"))
+        except (TypeError, ValueError):
+            ms = None
+        records.append({
+            "t": _parse_time(q.get("time", "")),
+            "kind": kind,
+            "client": (q.get("client_info") or {}).get("name") or q.get("client") or "",
+            "upstream": q.get("upstream") or "" if kind == "upstream" else "",
+            "ms": ms,
+        })
+    # A search returning fewer rows than asked for holds every match the log has;
+    # a full page means older ones exist beyond it.
+    exhaustive = len(rows) < SAMPLE
+    oldest = [t for t in (_parse_time((q or {}).get("time", "")) for q in rows) if t]
+    since = min(oldest) if oldest else None
+
+    matches = []
+    check = check_resp.json() if check_resp.status_code == 200 else {}
+    names = {}
+    if lists_resp.status_code == 200:
+        st = lists_resp.json() or {}
+        for f in (st.get("filters") or []) + (st.get("whitelist_filters") or []):
+            names[f.get("id")] = (f.get("name") or "", f.get("url") or "")
+    reason = check.get("reason", "")
+    if reason == "FilteredBlockedService":
+        matches.append({"label": "Blocked service: " + (check.get("service_name") or "?")})
+    elif reason in _SPECIAL_REASONS:
+        matches.append({"label": _SPECIAL_REASONS[reason]})
+    rules = check.get("rules") or []
+    if not rules and reason not in _BLOCKED_REASONS:
+        # check_host judges the name alone; a block through a CNAME target only shows
+        # in the log, so fall back to the rules recorded on blocked rows.
+        seen = set()
+        for q in rows:
+            if (q.get("question") or {}).get("name", "").lower().rstrip(".") != want:
+                continue
+            if q.get("reason") not in _BLOCKED_REASONS:
+                continue
+            for r in q.get("rules") or []:
+                key = (r.get("filter_list_id"), r.get("text"))
+                if key not in seen:
+                    seen.add(key)
+                    rules.append(r)
+        if rules:
+            reason = "FilteredBlackList"
+    for r in rules:
+        text = r.get("text") or ""
+        allow = text.startswith("@@") or reason == "NotFilteredWhiteList"
+        lid = r.get("filter_list_id")
+        if lid == 0:
+            matches.append({"allow": allow, "mine": True, "pattern": text,
+                            "label": "Your custom rule" + (" (allow)" if allow else "")})
+        else:
+            name, url = names.get(lid, ("", ""))
+            matches.append({"allow": allow, "label": name, "url": "" if name else url, "pattern": text})
+    return {
+        "records": records,
+        "total": len(records) if exhaustive else None,
+        "more": not exhaustive,
+        "since": since,
+        "matches": matches,
+    }
+
+
+async def scan(http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await _scan(http_client, ADGUARD_BASE, _p1_auth(), domain)
+
+
+async def scan_p2(http_client: httpx.AsyncClient, domain: str) -> dict:
+    return await _scan(http_client, ADGUARD2_BASE, _p2_auth(), domain)

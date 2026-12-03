@@ -41,6 +41,12 @@ ESSENTIAL = {"BLOCKER_URL", "BLOCKER_PASSWORD", "BLOCKER_USERNAME", "BLOCKER_TOK
 MIB = 1024 * 1024
 
 
+def anchors(md: str) -> set[str]:
+    """Heading anchors, plus the <a id> ones kept so old links still land."""
+    heads = {re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.+)$", md, re.M)}
+    return heads | set(re.findall(r'<a id="([^"]+)"></a>', md))
+
+
 def load_yaml(text: str) -> dict:
     from ruamel.yaml import YAML
     return YAML(typ="safe").load(text)
@@ -293,8 +299,8 @@ def check() -> list[str]:
         target = ROOT / file if file else ROOT / "README.md"
         if file and not target.exists():
             errors.append(f"description: links to {file}, which does not exist")
-        elif anchor and anchor not in {re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.+)$", target.read_text(), re.M)}:
-            errors.append(f"description: links to #{anchor}, which is not a heading in {target.name}")
+        elif anchor and anchor not in anchors(target.read_text()):
+            errors.append(f"description: links to #{anchor}, which is not a heading or anchor in {target.name}")
     if "#configuration" in prose["description"] and "## Configuration" not in readme:
         errors.append("description: README.md lost its Configuration section")
 
