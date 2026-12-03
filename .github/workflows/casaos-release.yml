@@ -64,8 +64,8 @@ jobs:
           code=$(curl -sS --retry 3 -o "$RUNNER_TEMP/live.yml" -w '%{http_code}' \
             "https://raw.githubusercontent.com/${STORE_REPO}/main/${APP_PATH}/docker-compose.yml")
           if [ "$code" = "404" ]; then
-            pr=$(curl -fsS --retry 3 "https://api.github.com/repos/${STORE_REPO}/pulls?state=open&head=${FORK_REPO%%/*}:${FIRST_BRANCH}" \
-              | python3 -I -c 'import json,sys; p=json.load(sys.stdin); print(p[0]["number"] if p else "")')
+            curl -fsS --retry 3 -o "$RUNNER_TEMP/pulls.json" "https://api.github.com/repos/${STORE_REPO}/pulls?state=open&head=${FORK_REPO%%/*}:${FIRST_BRANCH}"
+            pr=$(python3 -I -c 'import json,sys; p=json.load(open(sys.argv[1])); print(p[0]["number"] if p else "")' "$RUNNER_TEMP/pulls.json")
             if [ -z "$pr" ]; then
               echo "ph-intercept is not in ${STORE_REPO} yet and there is no open PR from ${FORK_REPO}:${FIRST_BRANCH}, so there is nothing to update. This workflow takes over once the first PR merges." | tee -a "$GITHUB_STEP_SUMMARY"
               echo "skip=true" >> "$GITHUB_OUTPUT"
@@ -95,8 +95,8 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          last=$(curl -fsS --retry 3 "https://api.github.com/repos/${STORE_REPO}/commits?path=${APP_PATH}&per_page=1" \
-            | python3 -I -c 'import json,sys; c=json.load(sys.stdin)[0]; print((c.get("author") or {}).get("login",""), c["sha"][:7])')
+          curl -fsS --retry 3 -o "$RUNNER_TEMP/commits.json" "https://api.github.com/repos/${STORE_REPO}/commits?path=${APP_PATH}&per_page=1"
+          last=$(python3 -I -c 'import json,sys; c=json.load(open(sys.argv[1]))[0]; print((c.get("author") or {}).get("login",""), c["sha"][:7])' "$RUNNER_TEMP/commits.json")
           {
             echo "mode=update"
             echo "branch=ph-intercept-${VERSION}"

@@ -3,6 +3,7 @@ import calendar
 import csv
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -320,20 +321,24 @@ async def _fetch_stats(http_client: httpx.AsyncClient, inst: _Instance) -> dict 
     enabled = status.get("enabled")
     blocking = enabled if isinstance(enabled, bool) else None
     remaining = status.get("autoEnableInSec")
-    block_timer = int(remaining) if blocking is False and isinstance(remaining, (int, float)) and remaining > 0 else None
+    finite = isinstance(remaining, int) or (isinstance(remaining, float) and math.isfinite(remaining))
+    block_timer = int(remaining) if blocking is False and finite and not isinstance(remaining, bool) and remaining > 0 else None
 
     queries = blocked = gravity = None
     stats_key = f"{inst.label} stats"
     if stats_code == 200 and stats is not None:
         clear(stats_key)
-        summary = stats.get("summary") or {}
-        if isinstance(summary.get("queries"), int):
+        summary = stats.get("summary")
+        summary = summary if isinstance(summary, dict) else {}
+        count = lambda v: isinstance(v, int) and not isinstance(v, bool)
+        if count(summary.get("queries")):
             queries = summary["queries"]
-        if isinstance(summary.get("blocked"), int):
+        if count(summary.get("blocked")):
             blocked = summary["blocked"]
-        deny = (stats.get("lists") or {}).get("denylist")
+        lists = stats.get("lists")
+        deny = lists.get("denylist") if isinstance(lists, dict) else None
         if isinstance(deny, dict):
-            gravity = sum(v for v in deny.values() if isinstance(v, int))
+            gravity = sum(v for v in deny.values() if count(v))
     elif stats_code == 503:
         warn_once(stats_key, (
             f"{inst.label}: query counts need statistics.enable: true in Blocky's config "

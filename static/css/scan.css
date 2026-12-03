@@ -1,4 +1,4 @@
-/* Target scan (2.0 experiment). Colors follow the HUD in hud.js. */
+/* Target scan. Colors follow the HUD in hud.js. */
 .scan-root {
   --c: 175, 200, 238;
   --txt: rgba(215, 225, 248, 0.95);

@@ -41,6 +41,12 @@ ESSENTIAL = {"BLOCKER_URL", "BLOCKER_PASSWORD", "BLOCKER_USERNAME", "BLOCKER_TOK
 MIB = 1024 * 1024
 
 
+def anchors(md: str) -> set[str]:
+    """Heading anchors, plus the <a id> ones kept so old links still land."""
+    heads = {re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.+)$", md, re.M)}
+    return heads | set(re.findall(r'<a id="([^"]+)"></a>', md))
+
+
 def load_yaml(text: str) -> dict:
     from ruamel.yaml import YAML
     return YAML(typ="safe").load(text)
@@ -293,8 +299,8 @@ def check() -> list[str]:
         target = ROOT / file if file else ROOT / "README.md"
         if file and not target.exists():
             errors.append(f"description: links to {file}, which does not exist")
-        elif anchor and anchor not in {re.sub(r"[^a-z0-9 -]", "", h.lower()).replace(" ", "-") for h in re.findall(r"^#+ (.+)$", target.read_text(), re.M)}:
-            errors.append(f"description: links to #{anchor}, which is not a heading in {target.name}")
+        elif anchor and anchor not in anchors(target.read_text()):
+            errors.append(f"description: links to #{anchor}, which is not a heading or anchor in {target.name}")
     if "#configuration" in prose["description"] and "## Configuration" not in readme:
         errors.append("description: README.md lost its Configuration section")
 
@@ -318,7 +324,7 @@ def check() -> list[str]:
     return errors
 
 
-def verify_dist(dist: Path) -> list[str]:
+def verify_dist(dist: Path, published: bool = True) -> list[str]:
     errors: list[str] = []
     doc = load_yaml(COMPOSE.read_text())
     version = str(doc["x-casaos"]["version"])
@@ -349,8 +355,10 @@ def verify_dist(dist: Path) -> list[str]:
         f = app / f"docker-compose.{arch}.yml"
         if not f.exists():
             errors.append(f"missing built compose for {arch}")
-        elif not re.search(rf"image: {re.escape(IMAGE)}:{re.escape(version)}@sha256:[0-9a-f]{{64}}", f.read_text()):
+        elif published and not re.search(rf"image: {re.escape(IMAGE)}:{re.escape(version)}@sha256:[0-9a-f]{{64}}", f.read_text()):
             errors.append(f"docker-compose.{arch}.yml: image is not pinned to {version} by digest (is {version} on Docker Hub?)")
+        elif not published and not re.search(rf"image: {re.escape(IMAGE)}:{re.escape(version)}(@sha256:[0-9a-f]{{64}})?\s*$", f.read_text(), re.M):
+            errors.append(f"docker-compose.{arch}.yml: image is not {IMAGE}:{version}")
     return errors
 
 
@@ -387,6 +395,7 @@ def main() -> None:
     c.add_argument("--name", required=True)
     v = sub.add_parser("verify-dist")
     v.add_argument("dist", type=Path)
+    v.add_argument("--unpublished", action="store_true", help="the version isn't on Docker Hub yet, so skip the digest pin")
     sub.add_parser("platforms")
     a = p.parse_args()
 
@@ -401,7 +410,7 @@ def main() -> None:
     elif a.cmd == "ci-compose":
         ci_compose(a.out, a.image, a.name)
     elif a.cmd == "verify-dist":
-        report(verify_dist(a.dist), "The built store listing looks right.", "The built store listing has problems:")
+        report(verify_dist(a.dist, not a.unpublished), "The built store listing looks right.", "The built store listing has problems:")
     elif a.cmd == "platforms":
         print("\n".join(platforms()))
 
