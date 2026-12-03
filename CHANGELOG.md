@@ -4,6 +4,15 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
+## [1.7.1] - 2026-12-03
+
+### Fixed
+
+- **Attestation file on the GitHub release** -- 1.7.0's release couldn't take it once published. From 1.7.1 each release carries it; for 1.7.0, see [Verifying a Release](.github/SECURITY.md#verifying-a-release).
+- **Docs** -- the NixOS guide is tested on NixOS 26.11, and 2-player state on new Unraid installs lasts until a restart, like on CasaOS.
+
+---
+
 ## [1.7.0] - 2026-12-03
 
 1.7 adds ship scans, and guides for running on Podman, Kubernetes, TrueNAS, Proxmox VE, Incus, and NixOS.

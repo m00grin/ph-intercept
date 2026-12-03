@@ -50,7 +50,7 @@ kubectl apply -f ph-intercept.yaml
 
   ```yaml
   resources:
-    - https://github.com/m00grin/ph-intercept//kubernetes?ref=v1.7.0
+    - https://github.com/m00grin/ph-intercept//kubernetes?ref=v1.7.1
   patches:
     - target: {kind: Deployment, name: ph-intercept}
       patch: |

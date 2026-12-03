@@ -36,7 +36,7 @@ From 1.7.0, each release image also has a signed build attestation, made by GitH
 gh attestation verify oci://ghcr.io/m00grin/ph-intercept:1.7.0 -R m00grin/ph-intercept
 ```
 
-The same attestation is attached to each GitHub release as `ph-intercept-vX.Y.Z.sigstore.json`, for checking without GitHub's API (`--bundle`). The images are built on my own runner (below), so `--deny-self-hosted-runners` fails by design.
+From 1.7.1, the same attestation is attached to each GitHub release as `ph-intercept-vX.Y.Z.sigstore.json`, for checking without GitHub's API (`--bundle`). The 1.7.0 release doesn't have that file; `gh attestation download oci://ghcr.io/m00grin/ph-intercept:1.7.0 -R m00grin/ph-intercept` saves the same attestation as `sha256:<digest>.jsonl`, which `--bundle` takes too. The images are built on my own runner (below), so `--deny-self-hosted-runners` fails by design.
 
 ## Build and Release Infrastructure
 
