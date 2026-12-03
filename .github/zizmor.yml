@@ -1,0 +1,5 @@
+# The project keeps comments out of workflow files, so permissions aren't annotated; each job
+# already asks for the fewest permissions it needs.
+rules:
+  undocumented-permissions:
+    disable: true

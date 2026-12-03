@@ -4,36 +4,55 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
-## [Unreleased]
-
-Planned as 1.7.0. Click or tap any ship to scan it and see what your ad-blocker knows about that domain. Plus the fixes from the 1.6.1 list.
-
-### Added
-
-- **Ship scans** -- click or tap a ship and a reticle locks on while a panel shows its domain's recent activity (how often it was queried, the share blocked, when it was last seen, and for answered queries the upstream server, reply time, and CNAME), the devices asking for it, and what blocked or allowed it: lists by name, your own rules, and blocks through a CNAME. Works with all four ad-blockers and on both sides of 2-player, where the panel names the ad-blocker the ship came from. A scan only reads, costs one request to the ad-blocker, and is shared between open screens for 5 seconds. With `READ_ONLY` scans are off; `HIDE_DOMAIN` and `HIDE_CLIENT` still allow them, without the domain or device names. See [Scanning a ship](README.md#scanning-a-ship).
-- **Quay mirror** -- since 2026-11-23, releases are also published, unchanged, to `quay.io/m00grin/ph-intercept`, next to Codeberg and GitLab. 1.6.0 is already there; this is the first release to go to Quay as it ships.
-- **Podman, TrueNAS, Proxmox, Incus, and NixOS docs** -- the README now covers any OCI runtime, not only Docker. On Podman, the Quick Start compose runs unchanged with `podman compose`, and there is a Quadlet file for running it under systemd. New "Other platforms" notes cover TrueNAS 25.10 (Install via YAML), Proxmox VE 9.1 or newer (OCI containers, a tech preview there) and Incus 6.3 or newer (both with the compose file's limits, no capabilities, a data volume, and the password from a file), and NixOS 26.05 (a `virtualisation.oci-containers` snippet with the compose file's hardening and healthcheck). See [Podman](README.md#podman).
-- **Kubernetes manifest** -- `kubernetes/ph-intercept.yaml` runs it on any cluster: a namespace that enforces the `restricted` Pod Security Standard, the compose file's hardening and limits, the password read from a Secret as a file, and a small volume for 2-player state. The image is pinned to the release, and the folder works as a Kustomize base. Tested on Kubernetes 1.37 with kind and k3s, and with user namespaces on k3s. See [Kubernetes](README.md#kubernetes).
-- **Healthcheck in the compose files** -- `compose.yaml` and the AdGuard Home and Technitium composes repeat the image's healthcheck with the same values, because Podman ignores the one in the image. Nothing changes on Docker.
-
-### Changed
-
-- **Read-only and a CPU limit on CasaOS and Unraid** -- the CasaOS app and the Unraid template now run ph-intercept with a read-only file system and cap it at one CPU, like the compose files. On Unraid, existing installs keep their own settings.
+## [1.7.1] - 2026-12-03
 
 ### Fixed
 
-- **2-player switch failed on a read-only container** -- with a read-only file system and no writable `/app/data` (or a host folder there that the app user can't write), turning 2-player on or off gave a server error. The choice now works and lasts until the next restart, and the log says once how to keep it: mount a volume UID 1000 can write at `/app/data`.
-- **AdGuard Home: empty stats right after a login** -- the stats poll sends three requests at once, and the two that arrived while the first was logging in went out without credentials, so the first stats after startup and after every session expiry came back empty. They now wait for the login and use its session. Found running the unchanged 1.5.8 AdGuard Home compose on 1.6.0.
-- **Player 2's older settings for a different ad-blocker were ignored without a word** -- for example `TECHNITIUM2_URL` next to an AdGuard Home player 1. The older player 2 settings only work with player 1's ad-blocker, so 2-player stayed off and the log only said "not configured". It now names the setting and says to use `BLOCKER2_URL` and `BLOCKER2_TYPE` for a different ad-blocker.
-- **Ships with no name** -- a Pi-hole or AdGuard Home query log entry with an empty domain showed a ship with a blank label; it now reads "unknown", as it already did when the domain was missing. A Technitium entry whose domain or client wasn't text is shown as "unknown" with no client instead of being passed to the browser as is.
-- **A space before a trailing slash stayed in `BLOCKER_URL`** -- for example `http://pihole/admin /`. It's now trimmed with the slash.
-- **An untrusted HTTPS certificate was reported as a wrong address** -- with a self-signed or expired certificate, every ad-blocker's log said "could not reach ... Check BLOCKER_URL". It now says the certificate isn't trusted, gives the reason (for example "self-signed certificate"), and points to `BLOCKER_VERIFY_SSL` (or the older `*_VERIFY_SSL` setting you use). Other connection problems keep the old message.
-- **`BLOCKER_URL` without `BLOCKER_TYPE` ignored an older `*_VERIFY_SSL`** -- for example `ADGUARD_VERIFY_SSL: "false"` next to `BLOCKER_URL`. Any older verify setting for that side set to false now turns certificate checks off from the start, like `BLOCKER_VERIFY_SSL`.
+- **Attestation file on the GitHub release** -- 1.7.0's release couldn't take it once published. From 1.7.1 each release carries it; for 1.7.0, see [Verifying a Release](.github/SECURITY.md#verifying-a-release).
+- **Docs** -- the NixOS guide is tested on NixOS 26.11, and 2-player state on new Unraid installs lasts until a restart, like on CasaOS.
+
+---
+
+## [1.7.0] - 2026-12-03
+
+1.7 adds ship scans, and guides for running on Podman, Kubernetes, TrueNAS, Proxmox VE, Incus, and NixOS.
+
+### Added
+
+- **Ship scans** -- click or tap a ship to see what your ad-blocker knows about its domain: how often it's asked for, which devices ask, and what blocked it. Works with all four ad-blockers and both sides of 2-player; off with `READ_ONLY`. See [Scanning a ship](docs/using.md#scanning-a-ship).
+- **Platform guides** -- Podman, Kubernetes, TrueNAS, Proxmox VE, Incus, and NixOS, in [docs/install](docs/install/podman.md), each with Blocky and updating steps.
+- **A Blocky compose** -- on port 4683, next to AdGuard Home's 4663 and Technitium's 4673. See [Blocky setup](docs/setup/blocky.md). The main compose still works for Blocky on 4653.
+- **Kubernetes manifest** -- `kubernetes/ph-intercept.yaml`, with the compose file's hardening, usable as a Kustomize base. See [Kubernetes](docs/install/kubernetes.md).
+- **Signed build provenance** -- check a release image with `gh attestation verify`. See [Verifying a Release](.github/SECURITY.md#verifying-a-release).
+- **Quay mirror** -- releases are also on `quay.io/m00grin/ph-intercept`.
+- **Healthcheck in the compose files** -- for Podman, which ignores the one in the image. Nothing changes on Docker.
+
+### Changed
+
+- **Shorter README** -- the longer docs moved to [docs/](docs/README.md). Old links to README sections still work.
+- **Read-only and one CPU on CasaOS and Unraid** -- like the compose files. Existing Unraid installs keep their own settings.
+- **httpx 0.29.0 and uvicorn 0.55.0**
+
+### Fixed
+
+Most of these came up in deeper rounds of testing. Every release now runs against real Pi-hole, AdGuard Home, Technitium, and Blocky servers, and for this one each install guide was also run as written in a virtual machine of its platform, and the tests ran inside the image on all seven architectures. Hypothesis property tests and an Atheris fuzzer throw odd settings and replies at the code, and mutation testing plants small bugs to check the tests catch them.
+
+- **AdGuard Home: empty stats right after a login** -- a 1.6.0 bug. Requests sent during a login now wait for it.
+- **AdGuard Home: live feed could stop for an hour when daylight saving time ended** -- with `TZ` set, its times were read as UTC.
+- **2-player switch on a read-only container** -- gave a server error. It now works until the next restart.
+- **Untrusted HTTPS certificates blamed `BLOCKER_URL`** -- the log now says the certificate isn't trusted and points to `BLOCKER_VERIFY_SSL`.
+- **Older `*_VERIFY_SSL` ignored next to `BLOCKER_URL`** -- it now applies from the start.
+- **Player 2's older settings for a different ad-blocker ignored without a word** -- the log now says to use `BLOCKER2_URL`.
+- **A `[` or `]` in a URL setting stopped startup** -- the setting is now named in an error or warning.
+- **Setup docs** -- Blocky's `statistics` setting needs Blocky 0.32 or newer, and its log folder has to belong to Blocky's user. Technitium token users leave out the password, and Technitium's MySQL, PostgreSQL, and SQL Server log apps need their own settings.
+- **Smaller fixes** -- blank ship labels, a stray space in `BLOCKER_URL`, and odd replies from ad-blockers, found by fuzzing.
 
 ### Security
 
-- **The app can't change its own code** -- the code in the image now belongs to root and the app can only read it; only `/app/data` belongs to the app's user. On platforms where the file system can't be read-only, such as Proxmox, the app could otherwise have rewritten itself. Building from source still works whatever the file permissions in your checkout.
-- **The SBOM lists Alpine's system packages** -- the image now keeps Alpine's installed-package list (72 KB), so the SBOM and scanners see musl, OpenSSL, zlib, CA certificates, and the rest, not only the Python packages. The `apk` tool itself is still removed. See [SECURITY.md](SECURITY.md#verifying-a-release).
+- **Password in a URL without `http://` showed in the settings-menu link** -- it's now left out.
+- **The app can't change its own code** -- the code belongs to root and is read-only to the app.
+- **The SBOM lists Alpine's system packages** -- not only the Python ones.
+- **CI** -- workflows checked with zizmor, and no git credentials left behind after checkout.
 
 ---
 
@@ -45,14 +64,14 @@ This is also the most tested release yet: about 1,500 tests, with the browser te
 
 ### Added
 
-- **Blocky support** -- Blocky has no API for recent queries, so ph-intercept reads its CSV query log (`queryLog.type: csv`) from a read-only mount; stats and controls use Blocky's REST API, and the settings-menu link opens Blocky's own page. For now ph-intercept has to run on the same machine as Blocky: with Blocky elsewhere, stats and controls work, but no ships appear. See [Blocky setup](README.md#blocky-setup).
-- **2-player with two different ad-blockers** -- for example, Pi-hole on the left and AdGuard Home on the right, each with its own name, icon, timed-disable choices, and settings-menu row. Labels the two sides share use a word that fits both, such as LISTS. Set up the second one with `BLOCKER2_URL` and its login. See [Local 2-Player Mode](README.md#local-2-player-mode).
+- **Blocky support** -- Blocky has no API for recent queries, so ph-intercept reads its CSV query log (`queryLog.type: csv`) from a read-only mount; stats and controls use Blocky's REST API, and the settings-menu link opens Blocky's own page. For now ph-intercept has to run on the same machine as Blocky: with Blocky elsewhere, stats and controls work, but no ships appear. See [Blocky setup](docs/setup/blocky.md).
+- **2-player with two different ad-blockers** -- for example, Pi-hole on the left and AdGuard Home on the right, each with its own name, icon, timed-disable choices, and settings-menu row. Labels the two sides share use a word that fits both, such as LISTS. Set up the second one with `BLOCKER2_URL` and its login. See [Local 2-Player Mode](docs/two-player.md).
 - **One set of settings for every ad-blocker** -- `BLOCKER_URL` (the address you open in a browser), `BLOCKER_PASSWORD`, and `BLOCKER_USERNAME` or `BLOCKER_TOKEN` where needed. ph-intercept detects which ad-blocker is at that address; if none matches, or `BLOCKER_TYPE` names a different one, that side doesn't start and the log says why. See [Configuration](README.md#configuration).
 - **Ignore lists for both sides or one** -- `IGNORE_DOMAINS` and `IGNORE_CLIENTS` for both sides, `BLOCKER_IGNORE_*` and `BLOCKER2_IGNORE_*` for one.
 - **Docker secrets** -- passwords, tokens, and usernames can be read from a file with `*_FILE`, for example `BLOCKER_PASSWORD_FILE=/run/secrets/blocker_password`, with the older setting names too.
 - **Startup banner and report** -- the log opens with the ph-intercept ship drawn in text, the version, and the log level, then a line per player: the ad-blocker it found, its address (passwords removed), and the settings it used. A side that can't start says why. Passwords and tokens are never printed.
 - **`LOG_LEVEL`** -- `info` (the default), `debug` for troubleshooting, `warning` for problems only, or `error`.
-- **SBOM** -- release images now carry a list of the packages inside them: the Python packages and runtime. Alpine's own system libraries aren't listed yet. See [SECURITY.md](SECURITY.md#verifying-a-release).
+- **SBOM** -- release images now carry a list of the packages inside them: the Python packages and runtime. Alpine's own system libraries aren't listed yet. See [SECURITY.md](.github/SECURITY.md#verifying-a-release).
 - **More places to get the image** -- releases are also published, unchanged, to Codeberg and GitLab. The README shows how to build from a signed release tag.
 
 ### Changed
@@ -65,7 +84,7 @@ This is also the most tested release yet: about 1,500 tests, with the browser te
 - **Technitium's own timed-disable choices** -- 1, 5, and 30 minutes, 1 hour, and off, from Technitium's own menu, in place of Pi-hole's 10 seconds, 30 seconds, and 5 minutes. On very short screens, a long menu shrinks its rows or overlaps the HUD instead of running off the screen.
 - **Reproducible image builds** -- every Python package, indirect ones included, is installed from a lock file with exact versions and checksums, and the base image is pinned by digest. Before, two builds of the same release could differ.
 - **Official ad-blocker icons** -- each one is drawn exactly from its project's own artwork.
-- **Docs** -- the README lists the tested versions (AdGuard Home 0.107.52 and newer, Technitium 13 and newer, with 11 and 12 partly, and Blocky 0.28 and newer) and the new log lines, and [SECURITY.md](SECURITY.md) explains how to verify a release and how the build machine is locked down. The CasaOS app, awaiting review in its store, uses the new settings.
+- **Docs** -- the README lists the tested versions (AdGuard Home 0.107.52 and newer, Technitium 13 and newer, with 11 and 12 partly, and Blocky 0.28 and newer) and the new log lines, and [SECURITY.md](.github/SECURITY.md) explains how to verify a release and how the build machine is locked down. The CasaOS app, awaiting review in its store, uses the new settings.
 
 ### Security
 
