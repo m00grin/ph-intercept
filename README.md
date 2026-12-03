@@ -122,7 +122,7 @@ Open `http://your-host:4653`.
 | Tag | What it is |
 |-----|------------|
 | `:latest` | Latest stable release. |
-| `:X.Y.Z` | Pinned release (e.g. `1.7.0`). |
+| `:X.Y.Z` | Pinned release (e.g. `1.7.1`). |
 | `:X.Y` | Newest patch of a release line (e.g. `1.7`). |
 | `:develop` | GHCR only. Built automatically on every push to the `develop` branch. May be unstable. Good for trying out what I'm working on. |
 
@@ -171,7 +171,7 @@ git -c gpg.ssh.allowedSignersFile=.git/allowed_signers tag -v "$tag"
 docker build -t ph-intercept .
 ```
 
-`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.7.0 && git checkout -q "$tag"` instead.
+`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.7.1 && git checkout -q "$tag"` instead.
 
 On Podman, use `podman build --format docker -t ph-intercept .` to keep the image's healthcheck.
 
@@ -295,7 +295,7 @@ On Podman, `podman logs ph-intercept`.
 **How the log works.** It opens with a banner and one line per ad-blocker. A healthy start looks like this:
 
 ```text
-  version  1.7.0   log level  info
+  version  1.7.1   log level  info
   P1  Pi-hole       http://192.168.1.2/api   ● detected
       BLOCKER_* settings, password set
   P2  not configured

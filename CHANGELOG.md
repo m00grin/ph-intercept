@@ -4,7 +4,7 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
-## [Unreleased]
+## [1.7.1] - 2026-12-03
 
 ### Fixed
 
