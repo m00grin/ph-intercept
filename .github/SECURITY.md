@@ -49,6 +49,6 @@ Release images are built by GitHub Actions on a self-hosted runner, a persistent
 
 The guardrails:
 
-- **Who can run code on it:** only workflows triggered by my pushes to `develop` and `main`, release tags, schedules, and manual runs. Pull requests from forks never run on it. The one workflow that also runs for pull requests only does so for branches in this repository, and the repository requires approval for all outside contributors' workflows.
+- **Who can run code on it:** only workflows triggered by my pushes to `develop` and `main`, release tags (and the release and mirror runs they start), schedules, and manual runs. Pull requests from forks never run on it. The one workflow that also runs for pull requests only does so for branches in this repository, and the repository requires approval for all outside contributors' workflows.
 - **Credentials:** Docker Hub and GitHub tokens used by the release workflows. Workflows default to no permissions (or read-only repository contents), and each job asks only for what it needs.
 - **Supply chain:** every action is pinned to a full commit SHA.

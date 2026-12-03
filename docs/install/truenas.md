@@ -1,8 +1,8 @@
 # Running ph-intercept on TrueNAS
 
-Tested on TrueNAS 25.10. Go to **Apps → Discover → ⋮ → Install via YAML** and paste the [Quick Start](../../README.md#quick-start) compose with your `BLOCKER_URL`, and replace `${BLOCKER_PASSWORD}` with the password itself, since there is no `.env` file.
+Tested on TrueNAS 25.10. Go to **Apps → Discover → ⋮ → Install via YAML** and paste the [Quick Start](../../README.md#quick-start) compose with your `BLOCKER_URL`, and replace `${BLOCKER_PASSWORD}` with the password itself in quotes, since there is no `.env` file (write any `$` in it as `$$`). For Blocky, delete that line instead and fill in the Blocky volume line (see [Blocky setup](../setup/blocky.md)), with a folder on one of your pools.
 
-**Updating:** in **Apps → Installed**, select ph-intercept and click **Restart App**. TrueNAS pulls the newest image as it restarts, and 2-player state stays in its volume.
+**Updating:** TrueNAS checks for newer images on its own. When it finds one, ph-intercept shows **Update** in **Apps → Installed**: click it to pull the new image and restart. **Restart App** alone keeps the image you have. 2-player state stays in its volume.
 
 ---
 

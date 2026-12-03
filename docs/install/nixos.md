@@ -1,6 +1,6 @@
 # Running ph-intercept on NixOS
 
-Tested on NixOS 26.05. Add this to your configuration. Point the second volume at a password file owned by UID 1000 with mode 0400, such as one from sops-nix or agenix. Don't put the password in `environment`, which ends up in the Nix store. Podman ignores the image's healthcheck, so it is repeated here, and `sdnotify = "healthy"` makes the service count as started once it passes.
+Tested on NixOS 26.05, with the Podman backend (the default since NixOS 22.05; on an older `system.stateVersion`, set `virtualisation.oci-containers.backend = "podman";`). Add this to your configuration. Point the second volume at a password file owned by UID 1000 with mode 0400, such as one from sops-nix or agenix. Don't put the password in `environment`, which ends up in the Nix store. Podman ignores the image's healthcheck, so it is repeated here, and `sdnotify = "healthy"` makes the service count as started once it passes.
 
 ```nix
 virtualisation.oci-containers.containers.ph-intercept = {
@@ -29,6 +29,12 @@ virtualisation.oci-containers.containers.ph-intercept = {
     "--health-retries=3"
   ];
 };
+```
+
+**Blocky** has no login, and needs its query log instead (see [Blocky setup](../setup/blocky.md)). Leave out the `BLOCKER_PASSWORD_FILE` line and the password volume, and add the folder Blocky writes its CSV query log to, to `volumes`:
+
+```nix
+"/path/to/blocky/logs:/blocky-logs:ro"
 ```
 
 **Updating:** change the tag in `image` to the new release and run `nixos-rebuild switch`. 2-player state stays in the `ph-intercept-data` volume.

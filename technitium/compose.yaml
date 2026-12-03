@@ -18,7 +18,6 @@ services:
       BLOCKER_TOKEN: ${BLOCKER_TOKEN}
       # BLOCKER_USERNAME: "admin"
       # BLOCKER_PASSWORD: ${BLOCKER_PASSWORD}
-      # TECHNITIUM_TOTP: ""
       # Where ESC goes, like your dashboard. Blank turns ESC off.
       RETURN_URL: ""
       # Default background (viewers can switch in the menu): starfield, nebula, outrun, or dark

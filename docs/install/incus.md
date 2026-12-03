@@ -1,6 +1,6 @@
 # Running ph-intercept on Incus
 
-Tested on Incus 7.7; OCI images need Incus 6.3 or newer. This keeps the compose file's hardening and limits, saves 2-player state on a storage volume, and reads the password from a file, so it stays out of `incus config show`. Set `BLOCKER_URL` as in the Quick Start:
+Tested on Incus 7.7 with a `dir` storage pool; this needs Incus 6.8 or newer (OCI images, and a volume's starting owner), with `skopeo` on the host, which Incus uses to pull OCI images. Replace `default` with your storage pool's name if it's different. This keeps the compose file's hardening and limits, saves 2-player state on a storage volume, and reads the password from a file, so it stays out of `incus config show`. Set `BLOCKER_URL` as in the Quick Start:
 
 ```bash
 incus remote add quay https://quay.io --protocol=oci
@@ -22,7 +22,7 @@ incus start ph-intercept
 
 It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`.
 
-**Blocky** has no login, and needs its query log instead (see [Blocky setup](../setup/blocky.md)). In the block above, leave out the `install` and `read` lines, `BLOCKER_PASSWORD_FILE`, and the `secrets` device, and add the folder Blocky writes its CSV query log to, read-only at `/blocky-logs`:
+**Blocky** has no login, and needs its query log instead (see [Blocky setup](../setup/blocky.md)). In the block above, leave out the `install` and `read` lines, `BLOCKER_PASSWORD_FILE`, and the `secrets` device, and add the folder Blocky writes its CSV query log to, read-only at `/blocky-logs`, before the first `incus start`:
 
 ```bash
 incus config device add ph-intercept blocky-logs disk source=/path/to/blocky/logs path=/blocky-logs readonly=true

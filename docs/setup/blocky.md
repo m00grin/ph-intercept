@@ -4,7 +4,7 @@
 
 Blocking control and stats use Blocky's REST API, which has no login.
 
-**1.** In Blocky's `config.yml`, turn on the CSV log and stats (and keep its HTTP port on), then restart Blocky:
+**1.** In Blocky's `config.yml`, set an HTTP port and turn on the CSV log, then restart Blocky:
 
 ```yaml
 ports:
@@ -13,10 +13,12 @@ queryLog:
   type: csv          # not csv-client
   target: /logs
 statistics:
-  enable: true       # optional: query counts and denylist size in the HUD
+  enable: true       # optional, Blocky 0.32 or newer: query counts and denylist size in the HUD
 ```
 
-**2.** Give Blocky a host folder for that log, for example `- ./blocky-logs:/logs` in Blocky's compose.
+Leave out `statistics` on Blocky 0.31 or older: it doesn't know that setting and won't start.
+
+**2.** Give Blocky a host folder for that log, for example `- ./blocky-logs:/logs` in Blocky's compose. Blocky runs as user 100, so create the folder first and hand it over, or Blocky can't write to it: `mkdir blocky-logs && sudo chown 100 blocky-logs`.
 
 **3.** Save this as `compose.yaml` (or grab [`blocky-compose.yaml`](blocky-compose.yaml)), set `BLOCKER_URL` to Blocky's HTTP port, and point the Blocky volume at the same host folder, such as `./blocky-logs`. Then `docker compose up -d`, and open port 4683. There's no password, so no `.env` file. The [main compose](../../README.md#quick-start) works too, on port 4653, with its Blocky lines filled in.
 

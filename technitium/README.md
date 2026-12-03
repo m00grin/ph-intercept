@@ -12,9 +12,9 @@ This guide assumes Technitium is already serving DNS for your network, with your
 
 ph-intercept reads two things from Technitium: the dashboard stats (built in, nothing to do) and the live query log. Technitium serves its query log through a **DNS app** rather than a built-in endpoint, so there is one setup step and one credential to create.
 
-**1. Install the query-log app.** In the Technitium console, go to **Apps -> App Store** and install **Query Logs (Sqlite)**. Despite the name there is no database to run: SQLite is embedded, so the app just writes to a file inside Technitium. This is the standard, zero-dependency choice; Technitium also offers MySQL / PostgreSQL / SQL Server variants if you already run one of those, and any of them works.
+**1. Install the query-log app.** In the Technitium console, go to **Apps -> App Store** and install **Query Logs (Sqlite)**. Despite the name there is no database to run: SQLite is embedded, so the app just writes to a file inside Technitium. This is the standard, zero-dependency choice. Technitium also offers MySQL, PostgreSQL, and SQL Server variants; those come with logging off and a different class, so turn logging on in the app's config and set `TECHNITIUM_QUERY_LOG_APP` and `TECHNITIUM_QUERY_LOG_CLASS` to match (for example `Query Logs (MySQL)` and `QueryLogsMySql.App`).
 
-**2. Create a login for ph-intercept.** In the console, go to **Administration -> Sessions -> Create Token** and copy the token. (A username and password works too, but a token is cleaner and never expires from inactivity.)
+**2. Create a login for ph-intercept.** In the console, go to **Administration -> Sessions -> Create Token** and copy the token. Make it for an admin account: ph-intercept reads the dashboard, settings, and logs, and changes blocking. (A username and password works too, but a token is cleaner and never expires from inactivity.)
 
 That is the entire Technitium-side setup. If the query-log app is missing, the HUD still works (stats and the blocking toggle) but no ships spawn. If you installed the app under a custom name, set `TECHNITIUM_QUERY_LOG_APP` / `TECHNITIUM_QUERY_LOG_CLASS` to match; the defaults are `Query Logs (Sqlite)` and `QueryLogsSqlite.App`.
 
@@ -55,7 +55,6 @@ services:
       BLOCKER_TOKEN: ${BLOCKER_TOKEN}
       # BLOCKER_USERNAME: "admin"
       # BLOCKER_PASSWORD: ${BLOCKER_PASSWORD}
-      # TECHNITIUM_TOTP: ""
       # Where ESC goes, like your dashboard. Blank turns ESC off.
       RETURN_URL: ""
       # Default background (viewers can switch in the menu): starfield, nebula, outrun, or dark
@@ -107,8 +106,8 @@ Open `http://your-host:4673`.
 
 ## Technitium DNS notes
 
-- **Version:** Technitium DNS Server 13 or newer is fully tested. On 11 and 12, stats and the controls are tested too; live queries need the same Query Logs app, which couldn't be installed in the test setup.
-- **Login:** set `BLOCKER_TOKEN`, or `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` (plus `TECHNITIUM_TOTP` if the account uses two-factor codes), not both.
+- **Version:** Technitium DNS Server 13 or newer is tested against real servers every release. 11 and 12 had their stats and controls checked once, in 1.5.
+- **Login:** set `BLOCKER_TOKEN`, or `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` not both. If the account uses two-factor codes, use a token: a code set in `TECHNITIUM_TOTP` goes stale within a minute, and later logins fail.
 - **Blocked, cached, or upstream:** Technitium tags each answer with a response type. `Blocked`, `UpstreamBlocked`, `UpstreamBlockedCached`, and `Dropped` become enemies the ship destroys, `Cached` a fast friendly, and everything else an upstream friendly.
 - **HUD:** **STATS** shows **no error** (Technitium's own dashboard count) in place of allowed, except in a 2-player pair with a different ad-blocker, where both sides show allowed. **BLOCK LIST** (in place of GRAVITY) shows the number of blocked zones (from block lists plus your own blocked zones), and its arrow forces a block-list update. The timed-disable menu offers 1, 5, and 30 min and 1 hr (from Technitium's own choices), plus a full disable. The settings link opens the Technitium web console.
 - **2-player:** the second side can be another Technitium (with its own Query Logs app) or any other supported ad-blocker. See [Local 2-Player Mode](../docs/two-player.md).

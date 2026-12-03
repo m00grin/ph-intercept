@@ -24,6 +24,8 @@ The main README and compose cover every ad-blocker, and AdGuard Home and Technit
 - [README.md](../README.md) and [compose.yaml](../compose.yaml) (every ad-blocker)
 - [adguard/README.md](../adguard/README.md) and [adguard/compose.yaml](../adguard/compose.yaml)
 - [technitium/README.md](../technitium/README.md) and [technitium/compose.yaml](../technitium/compose.yaml)
+- [docs/setup/blocky.md](../docs/setup/blocky.md) and [docs/setup/blocky-compose.yaml](../docs/setup/blocky-compose.yaml)
+- The platform guides in [docs/install](../docs/install/podman.md), the [Kubernetes manifest](../kubernetes/ph-intercept.yaml), and the [CasaOS app](../casaos/docker-compose.yml), if they set it
 
 Don't edit [CHANGELOG.md](../CHANGELOG.md). I write it when cutting a release, and contributors are credited there. Just describe the user-facing change in the PR description.
 
@@ -45,7 +47,7 @@ Open http://127.0.0.1:8000. Add `LOG_LEVEL=debug` to see what it's doing.
 
 ## Review and CI
 
-- Workflows in this repo don't run on pull requests, and runs from outside contributors need approval, which isn't given. Your PR won't show any checks; that's expected.
+- Workflows in this repo don't run on pull requests from forks, and runs from outside contributors need approval, which isn't given. Your PR won't show any checks; that's expected.
 - I review every PR myself and run the full test suite locally before merging. CI runs after the merge, on `develop`.
 - I'm the only person who merges. I may push small fixups to your branch or ask for changes; either way you keep the credit.
 

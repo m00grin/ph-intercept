@@ -94,8 +94,9 @@ Open `http://your-host:4663`.
 
 - **Address:** `BLOCKER_URL` is the address of the AdGuard Home web interface, the one you log in at, for example `http://192.168.1.2:3000` or `http://192.168.1.2` if it runs on port 80. A pasted `/#/dashboard` on the end is fine.
 - **Versions:** AdGuard Home 0.107.52 or newer, including 1.0.
-- **Login:** ph-intercept logs in once and reuses the session, so it doesn't make AdGuard Home check your password on every request.
-- **HUD:** **BLOCKLIST** shows the number of rules in your blocklists, and the arrow runs **Check for updates**. The timed-disable menu offers AdGuard Home's own choices: 30 sec, 1 min, 10 min, 1 hr, and until tomorrow, plus a full disable.
+- **Login:** ph-intercept logs in once and reuses the session, so it doesn't make AdGuard Home check your password on every request. After 5 wrong passwords AdGuard Home locks the login for 15 minutes; once you fix it, wait that out or restart AdGuard Home.
+- **Query log:** ships come from AdGuard Home's query log, so keep it on (**Settings → General settings → Logs configuration**; it's on by default). Clients or domains you've set it to ignore won't fly.
+- **HUD:** **BLOCKLIST** shows the number of rules in your blocklists, and the arrow runs **Check for updates**. The timed-disable menu offers AdGuard Home's own choices: 30 sec, 1 min, 10 min, 1 hr, and until tomorrow (here: until midnight, by your browser's clock), plus a full disable.
 - **2-player:** the second side can be another AdGuard Home or any other supported ad-blocker. See [Local 2-Player Mode](../docs/two-player.md).
 - **Settings from before 1.6** (`PROVIDER: adguard`, `ADGUARD_URL` ending in `/control`, `ADGUARD_USERNAME`, `ADGUARD_PASSWORD`) still work exactly as before. See [Older settings](../README.md#older-settings).
 

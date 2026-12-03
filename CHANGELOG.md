@@ -35,6 +35,7 @@ Most of these came up in deeper rounds of testing. Every release now runs agains
 - **Older `*_VERIFY_SSL` ignored next to `BLOCKER_URL`** -- it now applies from the start.
 - **Player 2's older settings for a different ad-blocker ignored without a word** -- the log now says to use `BLOCKER2_URL`.
 - **A `[` or `]` in a URL setting stopped startup** -- the setting is now named in an error or warning.
+- **Setup docs** -- Blocky's `statistics` setting needs Blocky 0.32 or newer, and its log folder has to belong to Blocky's user. Technitium token users leave out the password, and Technitium's MySQL, PostgreSQL, and SQL Server log apps need their own settings.
 - **Smaller fixes** -- blank ship labels, a stray space in `BLOCKER_URL`, and odd replies from ad-blockers, found by fuzzing.
 
 ### Security

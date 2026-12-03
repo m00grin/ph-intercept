@@ -97,6 +97,7 @@ x-casaos:
 
       **Key Features:**
       - Live view of every DNS query, streamed from your ad-blocker's API
+      - Click or tap a ship to scan it: how often it's asked for, which devices ask, and what blocked it
       - HUD with total, blocked, and allowed counts plus your block rate
       - Pause blocking, with an optional timer, and refresh your blocklists from the HUD
       - Starfield with real stars and planets, plus nebula, outrun, and dark backgrounds

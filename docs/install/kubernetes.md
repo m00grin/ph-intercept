@@ -59,8 +59,8 @@ kubectl apply -f ph-intercept.yaml
           value: http://192.168.1.2
   ```
 
-- **User namespaces:** on Kubernetes 1.36 or newer, with Linux 6.3 or newer and containerd 2.0 or newer, add `hostUsers: false` to the pod spec so the container's user maps to an unprivileged one on the node. It isn't on by default because pods won't start on nodes without that support, or with NFS volumes.
-- **Updating:** each release's manifest pins that release's image. Download the new one, set `BLOCKER_URL` again, and `kubectl apply -f ph-intercept.yaml`. With Kustomize, change `?ref=` to the new tag. The Secret and 2-player state carry over.
+- **User namespaces:** on Kubernetes 1.36 or newer, with Linux 6.3 or newer and containerd 2.0 or newer, add `hostUsers: false` to the pod spec so the container's user maps to an unprivileged one on the node. It also needs runc 1.2 or crun 1.9 or newer, and volumes on filesystems that support idmapped mounts (ext4, xfs, btrfs, tmpfs, and others, but not NFS). It isn't on by default because pods won't start on nodes without that support.
+- **Updating:** each release's manifest pins that release's image. With Kustomize, change `?ref=` to the new tag and apply again; your patches carry over. Without it, download the new manifest, make your edits again (`BLOCKER_URL`, and for Blocky the volume and the removed password entry), and `kubectl apply -f ph-intercept.yaml`. The Secret and 2-player state carry over.
 - **Process limit:** Kubernetes has no per-pod setting for the compose file's 20-process cap; your cluster sets it for every pod (`podPidsLimit` in the kubelet config).
 
 ---

@@ -62,7 +62,7 @@ A strip across the bottom, divided into four panels:
 
 **Lists:** block list size, named the way your ad-blocker names it: GRAVITY (Pi-hole), BLOCKLIST (AdGuard Home), BLOCK LIST (Technitium), or DENYLIST (Blocky). A mixed pair reads LISTS. The arrow triggers a list update and confirms when done.
 
-**SHIPS:** active ship name. Click to open the ship selector.
+**SHIP:** active ship name. Click to open the ship selector.
 
 <img width="100%" alt="HUD strip: intercept, stats, gravity, ship" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/hud.png" />
 

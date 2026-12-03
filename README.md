@@ -36,9 +36,11 @@ Try the [live demo](https://ph-intercept.com/demo/) in your browser first, no in
   BLOCKER_PASSWORD=your_password
   ```
 
+  With a Technitium API token, put `BLOCKER_TOKEN=your_token` there instead. Blocky needs no `.env`.
+
 - **Portainer users:** Skip the `.env` file. Add `BLOCKER_PASSWORD` as an environment variable directly in the Portainer stack config.
 
-**2.** Create a `compose.yaml` (copy the example below or grab [`compose.yaml`](compose.yaml) from the repo) and set `BLOCKER_URL` to the address you open in a browser to manage your ad-blocker. For AdGuard Home, also uncomment `BLOCKER_USERNAME`; for Technitium, `BLOCKER_USERNAME` or `BLOCKER_TOKEN`:
+**2.** Create a `compose.yaml` (copy the example below or grab [`compose.yaml`](compose.yaml) from the repo) and set `BLOCKER_URL` to the address you open in a browser to manage your ad-blocker. For AdGuard Home, also uncomment `BLOCKER_USERNAME`. For Technitium, uncomment `BLOCKER_TOKEN` and delete the `BLOCKER_PASSWORD` line, or uncomment `BLOCKER_USERNAME`. For Blocky, delete the `BLOCKER_PASSWORD` line and uncomment its log volume:
 
 ```yaml
 services:
@@ -136,7 +138,7 @@ GitHub is where the work happens and where every image is built. Each release is
 |----------|-------|-------|
 | GitHub (GHCR) | `ghcr.io/m00grin/ph-intercept` | Home. Also carries `:develop`. |
 | [Docker Hub](https://hub.docker.com/r/m00grin/ph-intercept) | `docker.io/m00grin/ph-intercept` | Release tags. |
-| [Codeberg](https://codeberg.org/m00grin/-/packages/container/ph-intercept) | `codeberg.org/m00grin/ph-intercept` | `:latest` and the last few releases. |
+| [Codeberg](https://codeberg.org/m00grin/-/packages/container/ph-intercept) | `codeberg.org/m00grin/ph-intercept` | `:latest` and every release since the mirror started. |
 | [GitLab](https://gitlab.com/m00grin/ph-intercept/container_registry) | `registry.gitlab.com/m00grin/ph-intercept` | Release tags. |
 | [Quay](https://quay.io/repository/m00grin/ph-intercept) | `quay.io/m00grin/ph-intercept` | Release tags. |
 
@@ -148,7 +150,7 @@ The [Quick Start](#quick-start) is for Docker. Each of these has its own page, t
 
 | Platform | Guide |
 |----------|-------|
-| Podman 5.4 and 6.2 (rootless, `podman compose` or Quadlet) | [Podman](docs/install/podman.md) |
+| Podman 5.4 (rootless, `podman compose` or Quadlet) | [Podman](docs/install/podman.md) |
 | Kubernetes 1.37 (kind, k3s, any cluster) | [Kubernetes](docs/install/kubernetes.md) |
 | TrueNAS 25.10 | [TrueNAS](docs/install/truenas.md) |
 | Proxmox VE 9.3 | [Proxmox VE](docs/install/proxmox.md) |
@@ -157,7 +159,7 @@ The [Quick Start](#quick-start) is for Docker. Each of these has its own page, t
 
 ### Build from source
 
-Prefer to build it yourself? Clone a release tag, check that I signed it, and build. The image builds natively for whatever architecture your machine is, with no buildx needed.
+Prefer to build it yourself? Clone a release tag, check that I signed it, and build. The image builds natively for whatever architecture your machine is. It needs BuildKit, Docker's default builder since 23.0 (on some distributions that's the `docker-buildx` package).
 
 ```bash
 git clone https://github.com/m00grin/ph-intercept.git && cd ph-intercept
@@ -246,11 +248,11 @@ The names from before 1.6 (each ad-blocker's own) still work, exactly as before.
 - **AdGuard Home:** `ADGUARD_URL` (ends in `/control`), `ADGUARD_USERNAME`, `ADGUARD_PASSWORD`, `ADGUARD_VERIFY_SSL`
 - **Technitium:** `TECHNITIUM_URL`, `TECHNITIUM_USER`, `TECHNITIUM_PASSWORD`, `TECHNITIUM_TOKEN`, `TECHNITIUM_VERIFY_SSL`
 - **Blocky:** `BLOCKY_URL`, `BLOCKY_VERIFY_SSL`, `BLOCKY_DASHBOARD`
-- **Any of them:** `PROVIDER`, the older `BLOCKER_TYPE`
+- **Any of them:** `PROVIDER`, the older name for `BLOCKER_TYPE`
 
 Each one stands for the `BLOCKER_*` setting with the same ending (`TECHNITIUM_USER` is `BLOCKER_USERNAME`).
 
-`BLOCKER2_*` maps to `PIHOLE2_*`, `ADGUARD2_*`, and so on. `BLOCKER2_TYPE` is new and has no older name: an older `*2_URL` on its own pairs with a second server of the same kind as player 1. The per-provider ignore lists (`PIHOLE_IGNORE_DOMAINS` and the rest) still apply to any side running that provider, together with `IGNORE_*`. Settings only one server has keep that server's name: `TECHNITIUM_TOTP`, `TECHNITIUM_QUERY_LOG_APP`, `TECHNITIUM_QUERY_LOG_CLASS`, and `BLOCKY_LOG_DIR`.
+`BLOCKER2_*` maps to `PIHOLE2_*`, `ADGUARD2_*`, and so on. `BLOCKER2_TYPE` is new and has no older name: an older `*2_URL` on its own pairs with a second server of the same kind as player 1. The per-provider ignore lists (`PIHOLE_IGNORE_DOMAINS` and the rest) still apply to any side running that provider, together with `IGNORE_*`. Settings only one server has keep that server's name: `TECHNITIUM_TOTP`, `TECHNITIUM_QUERY_LOG_APP`, `TECHNITIUM_QUERY_LOG_CLASS`, and `BLOCKY_LOG_DIR`, with `TECHNITIUM2_*` and `BLOCKY2_LOG_DIR` for player 2.
 
 ---
 
@@ -259,7 +261,7 @@ Each one stands for the `BLOCKER_*` setting with the same ending (`TECHNITIUM_US
 | Server | `BLOCKER_URL` | Login | Also needed |
 |--------|---------------|-------|-------------|
 | Pi-hole v6 | Its web address, e.g. `http://192.168.1.2` | `BLOCKER_PASSWORD`: an app password | Nothing |
-| AdGuard Home | Its web address, e.g. `http://192.168.1.2:3000` | `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` | Nothing |
+| AdGuard Home | Its web address, e.g. `http://192.168.1.2:3000` | `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` | Its query log turned on (it is by default) |
 | Technitium DNS 13+ | Its web console, e.g. `http://192.168.1.2:5380` | `BLOCKER_TOKEN`, or `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` | The **Query Logs (Sqlite)** app from Technitium's App Store |
 | Blocky | Its HTTP port, e.g. `http://192.168.1.2:4000` | None | Its CSV query log, shared read-only, so the same machine |
 
@@ -303,13 +305,14 @@ On Podman, `podman logs ph-intercept`.
 
 | What you see | What to do |
 |--------------|------------|
-| The page at `http://your-host:4653` won't open | Use the IP of the machine running ph-intercept. Check the container is running (`docker ps`) and nothing else uses port 4653 (change the left side of `ports:`). |
-| `still no answer from ... after 1 min` | ph-intercept can't reach `BLOCKER_URL`. If it says `localhost` or `127.0.0.1`: inside the container that's ph-intercept itself, so use your ad-blocker's IP, even on the same machine. |
+| The page at `http://your-host:4653` won't open | Use the IP of the machine running ph-intercept, and the port your compose publishes (4653, or 4663, 4673, or 4683 with the AdGuard Home, Technitium, or Blocky compose). Check the container is running (`docker ps`) and nothing else uses that port (change the left side of `ports:`). |
+| `still no answer from ... after 1 min`, or `could not reach ...` | ph-intercept can't reach `BLOCKER_URL`. If it says `localhost` or `127.0.0.1`: inside the container that's ph-intercept itself, so use your ad-blocker's IP, even on the same machine. |
 | `Pi-hole: login rejected (password incorrect)` | Use an app password, not your web login: **Settings → Web interface / API → Configure app password**. Make a fresh one and paste it as is. |
-| `AdGuard Home: login rejected (HTTP 401)` | Check `BLOCKER_USERNAME` and `BLOCKER_PASSWORD`. |
+| `AdGuard Home: login rejected (HTTP 401)` or `(HTTP 403)` | Check `BLOCKER_USERNAME` and `BLOCKER_PASSWORD`. After 5 wrong tries AdGuard Home locks the login for 15 minutes, so once fixed, wait that out or restart AdGuard Home. |
 | `not started: Technitium needs BLOCKER_TOKEN ...` | Set an API token, or a username and password. |
-| Stats work, but no ships fly | Technitium: install the **Query Logs (Sqlite)** app from its App Store. Blocky: share its log folder ([Blocky setup](docs/setup/blocky.md)). Either way the log names the problem. Otherwise, check your devices really use this ad-blocker for DNS. |
-| `not started: ... has an HTTPS certificate this container doesn't trust` | For a self-signed certificate, set `BLOCKER_VERIFY_SSL: "false"`. |
+| `not started: Technitium: set BLOCKER_TOKEN, or ... not both` | With a token, remove `BLOCKER_PASSWORD` from the compose and `.env`. |
+| Stats work, but no ships fly | AdGuard Home: turn its query log on. Technitium: install the **Query Logs (Sqlite)** app from its App Store. Blocky: share its log folder, writable by Blocky ([Blocky setup](docs/setup/blocky.md)). Either way the log names the problem. Otherwise, check your devices really use this ad-blocker for DNS. |
+| `not started: ... has an HTTPS certificate this container doesn't trust`, or `the HTTPS certificate at ... isn't trusted` | For a self-signed certificate, set `BLOCKER_VERIFY_SSL: "false"`. |
 | `not started: could not tell which ad-blocker is at ...`, or `points at port 53` | Use the address you open to manage your ad-blocker, with its web port (not DNS port 53). |
 | `not started: BLOCKER_TYPE says ..., but ... answers like ...` | Fix `BLOCKER_TYPE`, or leave it out. |
 | `Pi-hole: login refused by rate limiting` | Pi-hole slows down quick repeat logins. It clears on its own. |
