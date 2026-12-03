@@ -4,7 +4,7 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
-## [Unreleased]
+## [1.7.0] - 2026-12-03
 
 1.7 adds ship scans, and guides for running on Podman, Kubernetes, TrueNAS, Proxmox VE, Incus, and NixOS.
 
