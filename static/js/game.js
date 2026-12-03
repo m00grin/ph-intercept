@@ -4032,9 +4032,10 @@
   }
 
   // Escape: navigates back to return_url with a fade transition when one is configured.
-  // Does nothing if return_url is not set.
+  // Does nothing if return_url is not set. An open scan takes the first Escape (scan.js closes it).
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
+    if (window.Scan && window.Scan.isOpen()) return;
     const ret = (window.BG_CONFIG || {}).return_url;
     if (!ret || /^(javascript|vbscript|data|blob):/i.test(ret.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+/, ''))) return;
     const veil = document.createElement('div');
