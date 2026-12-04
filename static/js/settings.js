@@ -146,10 +146,10 @@
     const r2 = h('div', 'set-row'); r2.append(h('span', null, 'FRIENDLIES'), pill(friendlies, 'Friendlies', v => { friendlies = v; plays(); }));
     body.append(r1, r2, h('div', 'set-hr'));
 
-    // Under the hood: one light per hardware voice, lit by its real envelope level and colored by
+    // Hardware: one light per hardware voice, lit by its real envelope level and colored by
     // what it's playing right now.
     const head = h('div', 'set-row set-head'); const count = h('span', 'set-strong');
-    head.append(h('span', null, 'UNDER THE HOOD'), count);
+    head.append(h('span', null, 'HARDWARE'), count);
     const rows = [0, 1].map(() => {
       const row = h('div', 'set-chip'), name = h('span', 'set-chip-name'), leds = h('div', 'set-leds');
       const cells = Array.from({ length: 24 }, () => leds.appendChild(h('span', 'set-led')));
