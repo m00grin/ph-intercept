@@ -1369,10 +1369,10 @@
   let fadingIn = false, switchQueue = Promise.resolve();
   const fadingOut = new Set();
   const curve = (from, to, shape) => Float32Array.from({ length: 64 }, (_, i) => from + (to - from) * shape(i / 63));
-  function glideTo(g, c, shape, to) {
+  function glideTo(g, c, shape, to, secs = XFADE_S) {
     const t = c.currentTime, v = g.value;
     g.cancelScheduledValues(t); g.setValueAtTime(v, t);
-    g.setValueCurveAtTime(curve(v, to, shape), t + 0.005, XFADE_S);
+    g.setValueCurveAtTime(curve(v, to, shape), t + 0.005, secs);
   }
   function restartSmooth() {
     switchQueue = switchQueue.then(async () => {
@@ -1406,16 +1406,32 @@
 
   // On or off. Starting needs a click or tap somewhere in the page's history (the browser's rule);
   // without one the audio waits, and the next tap anywhere starts it (see revive above).
-  let starting = false, failed = '';
+  // Turning sound on or off fades (in 0.8 s, out 0.6 s) instead of cutting. Flipping it again mid-fade
+  // turns the fade around from wherever it is.
+  const FADE_ON_S = 0.8, FADE_OFF_S = 0.6;
+  let starting = false, failed = '', onSeq = 0;
   async function setOn(v) {
+    const seq = ++onSeq;
     try {
       if (v) {
+        fadingIn = true;
         if (!ctx) { starting = true; await start(); }
+        else if (ctx.state !== 'running') master.gain.value = 0;
         on = true; failed = failed === 'stale' ? failed : '';
         await Promise.resolve(ctx.resume()).catch(() => {});
-      } else if (ctx) { on = false; for (const c of fadingOut) c.suspend().catch(() => {}); await ctx.suspend(); }
+        if (seq !== onSeq) return;
+        glideTo(master.gain, ctx, x => Math.sin(x * Math.PI / 2), masterTarget(), FADE_ON_S);
+        setTimeout(() => { if (seq === onSeq) { fadingIn = false; applyMix('master'); } }, FADE_ON_S * 1000 + 50);
+      } else if (ctx) {
+        on = false; fadingIn = true;
+        glideTo(master.gain, ctx, x => 1 - Math.cos(x * Math.PI / 2), 0, FADE_OFF_S);
+        await new Promise(r => setTimeout(r, FADE_OFF_S * 1000 + 40));
+        if (seq !== onSeq) return;
+        for (const c of fadingOut) c.suspend().catch(() => {});
+        await ctx.suspend();
+      }
     } catch (err) { failed = 'error'; console.warn('Sound could not start:', err); }
-    starting = false;
+    if (seq === onSeq) starting = false;
   }
   const state = () => failed ? failed : starting ? 'starting' : !on ? 'off' : ctx && ctx.state === 'running' ? 'on' : 'waiting';
   // Volume only ever cuts: 0 dB is the measured level, lower is quieter, nothing goes above it.
