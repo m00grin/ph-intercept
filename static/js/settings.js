@@ -95,7 +95,13 @@
   function soundTab() {
     const top = h('div', 'set-row');
     const state = h('span', 'set-state');
-    top.append(h('span', 'set-strong', 'SOUND'), state, pill(pref.on, 'Sound', v => { soundOn(v); paintState(); }));
+    // The chip view dims with the sound, on the audio's own fade times (sound.js FADE_ON_S / FADE_OFF_S).
+    let lightsUntil = 0;
+    top.append(h('span', 'set-strong', 'SOUND'), state, pill(pref.on, 'Sound', v => {
+      soundOn(v); paintState();
+      chip.classList.toggle('off', !v);
+      if (!v) lightsUntil = performance.now() + 650;
+    }));
     body.append(top, h('div', 'set-hr'));
 
     body.append(h('div', 'set-head', 'MOOD'));
@@ -144,7 +150,9 @@
     const legend = h('div', 'set-legend');
     for (const [k, label] of ROLE_KEYS) { const it = h('span', null, label); it.prepend(h('i', 'set-led')); it.firstChild.style.background = `rgb(${ROLE_RGB[k]})`; legend.append(it); }
     const facts = h('div', 'set-note'); facts.style.marginTop = '8px';
-    body.append(head, ...rows.map(r => r.row), legend, facts);
+    const chip = h('div', 'set-chip-live' + (pref.on ? '' : ' off'));
+    chip.append(head, ...rows.map(r => r.row), legend, facts);
+    body.append(chip);
 
     function paintState() {
       const s = !pref.on ? 'off' : window.PhSound.loaded ? window.PhSound.state() : 'starting';
@@ -155,11 +163,13 @@
     const lit = (v, role) => v <= 0.03 ? '' : `rgba(${ROLE_RGB[role] || ROLE_RGB[3]},${v > 0.66 ? 0.95 : v > 0.33 ? 0.6 : 0.3})`;
     function paint() {
       paintState();
-      const S = window.PhSound, running = pref.on && S.loaded && S.state() === 'on';
+      // Lights follow the real chip while it plays, including its fade-out after sound is switched off.
+      const S = window.PhSound, running = S.loaded && (pref.on ? S.state() === 'on' : performance.now() < lightsUntil);
       const view = running ? S.chipView() : null;
+      const info = view || (S.loaded && S.chipView().facts ? S.chipView() : null);
       let n = 0;
       rows.forEach((r, c) => {
-        r.name.textContent = view ? view.rows[c] : '';
+        r.name.textContent = info ? info.rows[c] : '';
         r.cells.forEach((cell, k) => {
           const i = c * 24 + k, v = view ? view.env[i] / 0x7FFF : 0;
           if (v > 0.03) n++;
@@ -168,7 +178,7 @@
         });
       });
       count.textContent = view ? `${n} / 48` : '';
-      const f = view ? (view.chord ? view.chord + ' \u00b7 ' : '') + view.facts : pref.on ? '' : 'Sound is off.';
+      const f = info ? (info.chord ? info.chord + ' \u00b7 ' : '') + info.facts : pref.on ? '' : 'Sound is off.';
       if (facts.textContent !== f) facts.textContent = f;
     }
     paint();

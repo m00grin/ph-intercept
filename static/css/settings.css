@@ -132,6 +132,9 @@
 .set-vol { flex: 1; min-width: 100px; accent-color: rgb(50, 215, 120); }
 .set-db { min-width: 62px; text-align: right; color: rgba(215, 225, 248, 0.95); }
 
+/* Dimmed while sound is off; fades with the audio (0.8 s in, 0.6 s out, the same as sound.js). */
+.set-chip-live { transition: opacity 0.8s ease-in-out; }
+.set-chip-live.off { opacity: 0.35; transition-duration: 0.6s; }
 .set-chip { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
 .set-chip-name { width: 52px; flex: none; color: rgba(175, 200, 238, 0.45); font-size: 8px; }
 .set-leds { display: grid; grid-template-columns: repeat(24, minmax(0, 9px)); gap: 3px; }
