@@ -904,8 +904,9 @@
     // is a real breath: without it, a slow fade outlasting the rest carried the same tone on for minutes.
     // Only while at least two other voices above 100 Hz are holding the chord, so it never thins to nothing.
     const holding = slots.filter(sl => sl.key && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
-    // Only on a scape that asks for it (Crystal): Nebula and Deep space keep the long, slow build (Michael).
-    const fading = new Set(); if (scape().restGap && holding >= 2) for (const sl of slots) if (sl.key && sl.resting && !sl.key.includes('#') && sl.level >= 0.003) fading.add(sl.key);
+    // Every mood (Michael, 2026-12-03: single notes droned on too long in all three; one voice measured holding
+    // for over 3 minutes, its rest never reaching silence before its owner came back).
+    const fading = new Set(); if (holding >= 2) for (const sl of slots) if (sl.key && sl.resting && !sl.key.includes('#') && sl.level >= 0.003) fading.add(sl.key);
     const ranked = !mix.friendlies ? [] : [...energy].filter(([k, x]) => x.e > 0.15 && now >= x.restUntil && !fading.has(k)).sort((a, b) => b[1].e - a[1].e).slice(0, chord === 'home' ? 5 : 4);
     const want = new Map();
     // An owner's chord voice takes the current scape's timbre for that owner (as its notes do), not the one it was
@@ -1067,7 +1068,7 @@
     for (const sl of slots) {
       const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
       // Friendlies switched off: a quick fade (0.9 dB steps, about 1.2 s to silence, still no ticks).
-      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? 6000 : 10000;
+      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? 3000 : 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
       else next = Math.max(sl.level / maxStep, Math.min(sl.level * maxStep, next));
