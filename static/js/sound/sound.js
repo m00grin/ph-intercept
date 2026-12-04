@@ -462,7 +462,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', bend: { after: 25000, dir: -1, ms: 2200, gap: 20000 }, bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', bend: { after: 25000, dir: -1, ms: 2200, gap: 20000 }, bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -474,13 +474,13 @@
     // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
     // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
     // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
-    deep: { name: 'Deep space', hw: 'ps2', bend: { after: 20000, octave: [36, 110], chance: 0.6, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 20, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4,
+    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bend: { after: 20000, octave: [36, 110], chance: 0.6, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 20, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4,
             arp: 1, noteEvery: 1, blockedShift: -12, fallback: 'E',
             mix: { ambienceRoom: 'space_echo', ambienceWash: 0.58, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -873,6 +873,18 @@
   const noteName = hz => { const m = Math.round(69 + 12 * Math.log2(hz / 440)); return ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); };
   const chordSub = name => { let hz = 55 * Math.pow(2, CHORDS[name] / 12); while (hz >= 80) hz /= 2; while (hz < 40) hz *= 2; return hz; };
   const devices = new Map();
+  // Each mood starts on its own chord, so switching to it is heard at once (Michael, 2026-12-03, to test):
+  // Nebula on Am7(11), Deep space on Em7b6(11), Crystal on Fmaj13. A mood switch carries the chord that was
+  // playing over to the new chip, then changes to the new mood's chord the usual gentle way.
+  const startChordOf = () => scape().startChord || 'home';
+  const holdFor = (c, nowMs) => (c === 'home' ? 300000 : 240000) + fnv1a(String(Math.floor(nowMs))) % 180000;
+  let carryChord = null, chordMoveSeq = 0;
+  function moveToStartChord() {
+    const c = startChordOf(), now = performance.now();
+    if (c === chord) return;
+    chord = c; chordSince = now; chordHold = holdFor(c, now); tapEv({ kind: 'chord', chord, mood: true });
+    if (bedRunning) chooseChord();
+  }
   let chord = 'home', chordSince = 0, chordHold = 300000, lead = '', lastQueryAt = 0, lastAllowedAt = 0, sinceRetire = 0, bedStartedAt = 0;
   function feedDevice(client, owner) {
     const key = client || ('owner:' + owner);
@@ -1283,7 +1295,7 @@
     eon[AMB] |= (1 << BED_VOICES) - 1;
     for (let n = 0; n < BED_VOICES; n++) voiceRole[n] = 1;
     regs(AMB, list.concat([...sendList(AMB), [A.KON0, (1 << BED_VOICES) - 1]]));
-    bedStartedAt = chordSince = performance.now(); chord = 'home'; chordHold = 300000;
+    bedStartedAt = chordSince = performance.now(); chord = carryChord || startChordOf(); carryChord = null; chordHold = holdFor(chord, chordSince);
     if (energy.size) { bedQuickUntil = performance.now() + 4000; sinceChord = 1000; } // a restart: re-place the chord on the first tick
     bedRunning = true; // from now on bedTick runs on every status message from the audio thread
   }
@@ -1514,6 +1526,7 @@
       if (!ctx || !on || ctx.state !== 'running') return restart();
       if (ENGINE() === engineNow) { applyMix(); return; } // switched back meanwhile: nothing to swap
       const old = { ctx, node, master };
+      carryChord = chord; // the new chip starts on the chord that's playing
       switching = true;
       old.node.port.onmessage = null; // the new chip's status drives the bed and the lights from here
       fadingIn = true;
@@ -1528,6 +1541,9 @@
       glideTo(old.master.gain, old.ctx, x => 1 - Math.cos(x * Math.PI / 2), 0);
       fadingOut.add(old.ctx);
       setTimeout(() => { fadingIn = false; applyMix('master'); }, XFADE_S * 1000 + 50);
+      // Then the chord moves to the new mood's own, a moment after the chips have crossed over.
+      const seq = ++chordMoveSeq;
+      setTimeout(() => { if (seq === chordMoveSeq && on && bedRunning) moveToStartChord(); }, XFADE_S * 1000 + 800);
       setTimeout(() => { fadingOut.delete(old.ctx); old.ctx.close().catch(() => {}); }, XFADE_S * 1000 + 300);
     }).catch(err => console.warn('SPU: scape switch failed', err));
     return switchQueue;
