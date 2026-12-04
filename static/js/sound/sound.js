@@ -455,10 +455,10 @@
     // brighter (Em7b6(11) gives way to D9sus4).
     crystal: { name: 'Crystal', hw: 'n64', game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
-               // Baddies and shots +2 dB, booms +1 dB, and more of the action room (0.12 -> 0.20): they sat flat
-               // under Crystal's bright chord (Michael, 2026-12-03: "livened up a little bit").
-               mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.2, tilt: -0.5,
-                      blocked: 1.26, shots: 1.26, explosions: 1.12 } },
+               // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
+               // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
+               sparkle: { gain: 0.35, lenMs: 260 },
+               mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.12, tilt: -0.5 } },
   };
   const MIX_BASE = { master: 1, ambience: 1, blocked: 1, shots: 1, explosions: 1, grit: 1, width: 1, rate: 'auto', v: 2,
                  scape: 'nebula', enemies: true, friendlies: true };
@@ -705,6 +705,14 @@
     return n;
   }
 
+  // A mood's sparkle: the same note an octave up, quieter and shorter, at the lowest priority, so on a
+  // full chip it's the first thing left out and never takes a voice from a real note.
+  function sparkle(o) {
+    const sp = scape().sparkle;
+    if (!sp) return;
+    play({ ...o, hz: o.hz * 2, vol: o.vol * sp.gain, lenMs: Math.min(o.lenMs, sp.lenMs), prio: 0, follow: undefined });
+  }
+
   // Per-kind rate limits, so heavy traffic stays musical.
   const recent = { ship: [], shot: [], boom: [], spark: [] };
   function allow(kind, perSecond) {
@@ -750,7 +758,8 @@
       if (recentBlocked.length > 8) recentBlocked.shift();
       // A blocked note is at least 150 ms with a ~20 ms attack: a short note, never a pop.
       const adsr1 = (1 << 15) | ((9 + v.fl.attack) << 10) | (10 << 4) | 6, adsr2 = (1 << 15) | (1 << 14) | (16 << 8) | (1 << 5) | 13;
-      play({ core: ACT, inst: v.inst, hz: v.hz, x: xFrac, lenMs: v.lenMs, vol: 2650 * mix.blocked, reverb: true, adsr1, adsr2, prio: 1, tilt: true });
+      const note = { core: ACT, inst: v.inst, hz: v.hz, x: xFrac, lenMs: v.lenMs, vol: 2650 * mix.blocked, reverb: true, adsr1, adsr2, prio: 1, tilt: true };
+      play(note); sparkle(note);
     } else {
       // An allowed query feeds the ambience chord, then plays as a soft note on top of it: its
       // owner's signature (one of three soft timbres, and its note in the home scale, an octave
@@ -1170,8 +1179,11 @@
     const o = info || {}, v = familyVoice(domain, true, o.side || 1);
     const ship = bank[ACT]['ping_' + o.ship] ? o.ship : 'protector', inst = 'ping_' + ship;
     const shipTune = Math.pow(2, recFor(ship).cents / 1200);
-    const fire = (delay, hz, x, scale) => play({ core: ACT, inst, hz: hz * shipTune * jitterTune(), x, lenMs: 750, delayMs: delay,
-      vol: 1200 * mix.shots * scale * jitterLevel(), reverb: true, prio: 2, tilt: true, ...HOLD });
+    const fire = (delay, hz, x, scale) => {
+      const note = { core: ACT, inst, hz: hz * shipTune * jitterTune(), x, lenMs: 750, delayMs: delay,
+        vol: 1200 * mix.shots * scale * jitterLevel(), reverb: true, prio: 2, tilt: true, ...HOLD };
+      play(note); sparkle(note);
+    };
     if (o.kind === 'double') { fire(0, v.hz, xFrac, 0.8); fire(14, v.hz, xFrac, 0.8); }
     // The beam's three notes sit in the same register as the scape's other shots: stepHz works from the unshifted
     // scale, so it takes the scape's enemy shift too (Deep space plays enemies an octave down; without it the
@@ -1399,7 +1411,7 @@
       if (v) {
         if (!ctx) { starting = true; await start(); }
         on = true; failed = failed === 'stale' ? failed : '';
-        await ctx.resume().catch(() => {});
+        await Promise.resolve(ctx.resume()).catch(() => {});
       } else if (ctx) { on = false; for (const c of fadingOut) c.suspend().catch(() => {}); await ctx.suspend(); }
     } catch (err) { failed = 'error'; console.warn('Sound could not start:', err); }
     starting = false;
@@ -1444,7 +1456,7 @@
     if (ctx && ENGINE() !== engineNow) restartSmooth(); else applyMix();
     return name;
   }
-  const debug = () => ({ slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, meters: { rmsDb: [0, 1].map(c => +toDb(needle.pos[c]).toFixed(2)), pkHoldDb: needle.hold.map(d => +d.toFixed(2)), pkMaxDb: needle.pkMax.map(v => +toDb(v * masterGain()).toFixed(2)), corr: +needle.corr.toFixed(3), guardReductionDb: +(20 * Math.log10(guardSeen.now ?? 1)).toFixed(2), guardTruePeakDb: guardSeen.tp > 0 ? +(20 * Math.log10(guardSeen.tp)).toFixed(2) : null, masterDb: +toDb(masterGain()).toFixed(2) }, clamped, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
+  const debug = () => ({ slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, guard: { reductionDb: +(20 * Math.log10(guardSeen.now ?? 1)).toFixed(2), truePeakDb: guardSeen.tp > 0 ? +(20 * Math.log10(guardSeen.tp)).toFixed(2) : null }, clamped, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
     sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
   // How far ahead the game should start sounds it can see coming: the output's latency (Bluetooth
   // headphones report 150-250 ms here), so the sound reaches the ears with the picture. Where the
