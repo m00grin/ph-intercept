@@ -292,11 +292,18 @@
     const h = SOFT_RECIPES[name].flatMap(([k, g]) => { const m = BREATH[k - 1] || 2; return [[k * N - m, g * 0.45], [k * N, g], [k * N + m, g * 0.45]]; });
     return { data: (enc || window.PhSpu.encodeAdpcm)(additive(L, h), { loop: true }), hz: RATE * N / L };
   }
-  // Gives the page a turn (a frame can draw) without the 1 s clamp hidden tabs put on chained timers.
+  // Gives the page a turn so a frame can draw, without the 1 s clamp hidden tabs put on chained timers.
   const yieldChan = new MessageChannel(), yieldWaiters = [];
   yieldChan.port1.onmessage = () => { const r = yieldWaiters.shift(); if (r) r(); };
   if (yieldChan.port1.unref) yieldChan.port1.unref(); // (offline checks in Node: an open port would keep the process alive)
-  const yieldTask = () => globalThis.scheduler && scheduler.yield ? scheduler.yield() : new Promise(r => { yieldWaiters.push(r); yieldChan.port2.postMessage(0); });
+  // In a visible page it waits for the next drawn frame (scheduler.yield would put this work ahead of the
+  // game's frames and starve them, measured 0.84 s). Hidden, or where there are no frames, a plain task turn.
+  const yieldTask = () => new Promise(r => {
+    const turn = () => { yieldWaiters.push(r); yieldChan.port2.postMessage(0); };
+    if (typeof document === 'undefined' || document.hidden || typeof requestAnimationFrame !== 'function') return turn();
+    let done = false; const go = () => { if (!done) { done = true; turn(); } };
+    requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 100);
+  });
   // The long ensembles encode in a background worker (same encoder, same files); its result is awaited between
   // frames. Where there's no worker (or it fails) they encode here, as before.
   let encWorker = null, encSeq = 0; const encWaits = new Map();
@@ -545,7 +552,15 @@
     // the audio thread, and the reverb as below.
     const chained = scape().hw === 'ps2' && engineNow !== 'n64';
     // (A side switched on or off glides to its level over about half a second, under the chord's own fade.)
-    if (fadingIn) { /* a scape crossfade owns the master level until it lands (restartSmooth) */ }
+    // A fade in (sound on, or a mood crossfade) owns the master level until it lands; a volume change
+    // meanwhile takes over from wherever the fade is, gliding to the new level.
+    if (fadingIn) {
+      if (what === 'master' && master && ctx && !switching) {
+        const g = master.gain, t = ctx.currentTime;
+        if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { const v = g.value; g.cancelScheduledValues(t); g.setValueAtTime(v, t); }
+        g.setTargetAtTime(masterTarget(), t + 0.005, 0.15);
+      }
+    }
     else if (!what || what === 'master' || what === 'chain' || what === 'mode') master.gain.setTargetAtTime(masterTarget(), ctx.currentTime, what === 'mode' ? 0.5 : 0.05);
     // (Chaining is a PS2 feature; the N64 path has its own reverb per game.)
     // Switching into a chained scape, the chain waits for the new rooms to settle (the reverbs restart at
@@ -1202,7 +1217,38 @@
     });
     if (list.length) regs(AMB, list);
   }
-  const instCache = new Map();
+  const instCache = new Map(), instPending = new Map();
+  // An engine's instruments, built a few at a time between frames so the game keeps moving (in one go the
+  // N64 set froze it for about 1 s, the PS2 set for about 2 s), then kept for the page's life. A mood switch
+  // builds the new set while the old chip plays on as normal, and only then swaps (so the old bed doesn't
+  // freeze mid-switch and the volume keeps working). The engine's clock and cycle are set around each
+  // recipe only, so the chip that's playing never sees another engine's values.
+  const CHIP_RATE_OF = { n64: 25600, ps2: 48000, ps1: 44100 };
+  function buildInstruments(engine) {
+    const rate = CHIP_RATE_OF[engine], ikey = `${engine}|${rate}`;
+    if (instCache.has(ikey)) return Promise.resolve(instCache.get(ikey));
+    if (instPending.has(ikey)) return instPending.get(ikey);
+    const job = (async () => {
+      await loadScript(url('spu-tables.js'));
+      await loadScript(url('spu-core.js'));
+      if (engine === 'n64') await loadScript(url('n64-core.js'));
+      const keep = () => ({ engineNow, RATE, CYCLE }), put = v => { engineNow = v.engineNow; RATE = v.RATE; CYCLE = v.CYCLE; };
+      const was = keep(); put({ engineNow: engine, RATE: rate, CYCLE });
+      const recipes = instruments(engine === 'n64' ? (src, o) => window.PhN64.encodeVadpcm(src, { ...o, rate: RATE }) : window.PhSpu.encodeAdpcm);
+      const mine = keep(); put(was);
+      const set = {}; let t = performance.now();
+      for (const [k, make] of Object.entries(recipes)) {
+        const back = keep(); put(mine);
+        try { set[k] = make(); } finally { put(back); }
+        if (set[k].data && set[k].data.then) set[k].data = await set[k].data;
+        if (performance.now() - t > 6) { await yieldTask(); t = performance.now(); }
+      }
+      const built = { set, cycle: mine.CYCLE }; instCache.set(ikey, built);
+      return built;
+    })();
+    instPending.set(ikey, job);
+    return job.finally(() => instPending.delete(ikey));
+  }
   // Crystal's chord arpeggio: every 2.5 to 5 s, one of the chord's own sounding notes (above 100 Hz), raised
   // an octave or two into the 300-900 Hz range, plays as a soft glass pluck from where that voice sits,
   // walking up and down through the chord's notes. The chord itself holds as before; this makes it melodic,
@@ -1393,21 +1439,8 @@
     };
     // Encoded instruments are kept per engine and rate: encoding the N64 set took about 0.9 s on the main
     // thread, so switching back to an engine already used skips it.
-    const ikey = `${engineNow}|${RATE}`;
-    let built = instCache.get(ikey);
-    // Built a few at a time, yielding whenever 8 ms have gone by, so the game keeps moving while a new mood's
-    // chip is made (in one go the N64 set froze the game for about 1 s, the PS2 set for about 2 s).
-    if (!built) {
-      const recipes = instruments(engineNow === 'n64' ? (src, o) => window.PhN64.encodeVadpcm(src, { ...o, rate: RATE }) : window.PhSpu.encodeAdpcm);
-      const set = {}; let t = performance.now();
-      for (const [k, make] of Object.entries(recipes)) {
-        set[k] = make();
-        if (set[k].data && set[k].data.then) set[k].data = await set[k].data;
-        if (performance.now() - t > 8) { await yieldTask(); t = performance.now(); }
-      }
-      built = { set, cycle: CYCLE }; instCache.set(ikey, built);
-    }
-    else CYCLE = built.cycle;
+    const built = await buildInstruments(engineNow);
+    CYCLE = built.cycle;
     const set = built.set;
     // A fresh chip: forget the last one's instruments (their addresses were in its memory, and some don't exist here).
     bank[AMB] = {}; bank[ACT] = {};
@@ -1476,6 +1509,10 @@
   function restartSmooth() {
     switchQueue = switchQueue.then(async () => {
       if (!ctx || !on || ctx.state !== 'running') return restart();
+      // The new mood's instruments first, with the old mood still playing as normal.
+      try { await buildInstruments(ENGINE()); } catch (err) { console.warn('SPU: instruments', err); }
+      if (!ctx || !on || ctx.state !== 'running') return restart();
+      if (ENGINE() === engineNow) { applyMix(); return; } // switched back meanwhile: nothing to swap
       const old = { ctx, node, master };
       switching = true;
       old.node.port.onmessage = null; // the new chip's status drives the bed and the lights from here
