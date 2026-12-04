@@ -462,7 +462,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', bend: { after: 25000, dir: -1, ms: 2200, gap: 20000 }, bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, bend: { after: 25000, dir: -1, ms: 2200, gap: 20000 }, bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -480,7 +480,7 @@
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -877,7 +877,9 @@
   // Nebula on Am7(11), Deep space on Em7b6(11), Crystal on Fmaj13. A mood switch carries the chord that was
   // playing over to the new chip, then changes to the new mood's chord the usual gentle way.
   const startChordOf = () => scape().startChord || 'home';
-  const holdFor = (c, nowMs) => (c === 'home' ? 300000 : 240000) + fnv1a(String(Math.floor(nowMs))) % 180000;
+  // Chord holds: away 4-7 min, home 5-8, each mood shortening both by its chordSooner (Michael, 2026-12-03:
+  // Nebula a minute sooner, Crystal two).
+  const holdFor = (c, nowMs) => (c === 'home' ? 300000 : 240000) - (scape().chordSooner || 0) + fnv1a(String(Math.floor(nowMs))) % 180000;
   let carryChord = null, chordMoveSeq = 0;
   function moveToStartChord() {
     const c = startChordOf(), now = performance.now();
@@ -917,7 +919,7 @@
     if (!target || target === chord) return;
     if (nowMs - lastQueryAt < 1500 && held < chordHold + 60000) return; // wait for a lull
     chord = target; chordSince = nowMs;
-    chordHold = (target === 'home' ? 300000 : 240000) + fnv1a(String(Math.floor(nowMs))) % 180000;
+    chordHold = holdFor(target, nowMs);
     tapEv({ kind: 'chord', chord, lead });
   }
   // Each owner remembers which of its notes it has been playing (decaying counts), so when
