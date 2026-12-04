@@ -706,11 +706,31 @@
   }, 250);
 
   // ── Game tick ─────────────────────────────────────────────────────
-  function tick(t) {
+  // A hidden tab (or a covered window) gets no animation frames, so the game would freeze and the
+  // sound with it. While sound is playing, a timer watches for frames stopping and keeps the game
+  // going without drawing, so what you hear stays live until it's turned off. With sound off the
+  // game pauses out of sight as it always has.
+  let _bgTimer = null, _lastFrameAt = 0;
+  const _soundLive = () => !!(window.PhSound.loaded && window.PhSound.state() === 'on');
+  function _bgStep() {
+    if (!active || !_soundLive()) { clearInterval(_bgTimer); _bgTimer = null; return; }
+    const now = performance.now();
+    if (now - _lastFrameAt < 250) return;
+    // Background timers can be held back to once a second; catch up in steps tick won't clamp.
+    for (let n = 0; now - lastT > 50 && n < 40; n++) tick(lastT + 50, true);
+    if (now > lastT) tick(now, true);
+  }
+
+  function tick(t, offscreen) {
+    if (_rafId !== null) cancelAnimationFrame(_rafId);
     _rafId = null;
     if (!active) return;
     _rafId = requestAnimationFrame(tick);
-    const dt = Math.min(t - lastT, 80);
+    if (!offscreen) {
+      _lastFrameAt = performance.now();
+      if (!_bgTimer && _soundLive()) _bgTimer = setInterval(_bgStep, 50);
+    }
+    const dt = Math.max(0, Math.min(t - lastT, 80));
     lastT = t;
 
     const spawnRate = P1.queue.length > 10 ? 70 : 130;
@@ -1361,6 +1381,7 @@
       }
     }
 
+    if (offscreen) return;
     try {
       render(t);
     } catch (e) {
@@ -3867,10 +3888,10 @@
           else if (item.key === 'autohide')    { hudAutoHide     = !hudAutoHide; HUD.revealAt = performance.now(); _saveDisplaySettings(); }
           else if (item.key === 'bg-mode')     { bgMenuOpen = !bgMenuOpen; if (!bgMenuOpen) bgSkyOpen = false; }
           else if (item.key === 'read-time')   { readLevel = item.level != null ? item.level : (readLevel + 1) % READ_LEVELS.length; _saveDisplaySettings(); }
-          else if (item.key === '2p-mode') {
+          else if (item.key === 'settings') {
             settingsMenuOpen = false;
             _closeSettingsBtnAnimated();
-            if (window.open2PModal) window.open2PModal();
+            if (window.PhSettings) window.PhSettings.open();
           }
           else if (item.key === 'pihole-link') {
             const url = phLinkEl ? phLinkEl.dataset.href : null;
@@ -4161,10 +4182,11 @@
   }
 
   // Escape: navigates back to return_url with a fade transition when one is configured.
-  // Does nothing if return_url is not set. An open scan takes the first Escape (scan.js closes it).
+  // Does nothing if return_url is not set. An open scan or settings window takes the first Escape.
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (window.Scan && window.Scan.isOpen()) return;
+    if (window.PhSettings && window.PhSettings.isOpen()) return;
     const ret = (window.BG_CONFIG || {}).return_url;
     if (!ret || /^(javascript|vbscript|data|blob):/i.test(ret.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+/, ''))) return;
     const veil = document.createElement('div');

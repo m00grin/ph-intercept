@@ -1,0 +1,198 @@
+// SETTINGS window: setup that doesn't need the live view in front of you (sound, players).
+// Things you set while watching them change stay in the corner panel (hud.js).
+//
+// It also owns sound's on/off. The sound engine (sound.js and the chip files it loads) is only
+// downloaded once someone turns sound on; until then window.PhSound is the no-op stub below.
+(function () {
+  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, ahead() { return 0; } };
+
+  const SOUND_SRC = '/static/js/sound/sound.js?v=' + encodeURIComponent((document.currentScript && document.currentScript.dataset.soundV) || '1');
+  const SCAPES = [
+    { key: 'nebula',  name: 'NEBULA',     hw: 'PS1', note: 'Soft and warm' },
+    { key: 'deep',    name: 'DEEP SPACE', hw: 'PS2', note: 'Low and wide' },
+    { key: 'crystal', name: 'CRYSTAL',    hw: 'N64', note: 'Bright and glassy' },
+  ];
+  const VOL_MIN = -40;
+
+  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
+  const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+  // ph_sound: on/off and volume (dB, 0 = the measured level). ph_sound_mix: the engine's own saved
+  // choices (scape, what plays); written here too while the engine isn't loaded.
+  const pref = Object.assign({ on: false, db: 0 }, read('ph_sound', {}));
+  pref.db = Math.max(VOL_MIN, Math.min(0, Math.round(+pref.db || 0)));
+  const mixPref = () => Object.assign({ scape: 'nebula', enemies: true, friendlies: true }, read('ph_sound_mix', {}));
+  const setMixPref = patch => write('ph_sound_mix', Object.assign(read('ph_sound_mix', {}), patch));
+
+  let engine = null;
+  function loadEngine() {
+    if (!engine) engine = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = SOUND_SRC;
+      s.onload = () => (window.PhSound.loaded ? res(window.PhSound) : rej(new Error('sound engine missing')));
+      s.onerror = () => { engine = null; rej(new Error('sound engine failed to load')); };
+      document.head.appendChild(s);
+    });
+    return engine;
+  }
+  async function soundOn(v) {
+    pref.on = v; write('ph_sound', pref);
+    if (!v) { if (window.PhSound.loaded) await window.PhSound.setOn(false); return; }
+    try {
+      const S = await loadEngine();
+      S.setVolume(pref.db);
+      await S.setOn(true);
+    } catch (err) { console.warn('Sound could not start:', err); }
+  }
+  // Sound left on last visit loads again. The browser holds it silent until the first click or tap.
+  if (pref.on) soundOn(true);
+
+  // ── The window ─────────────────────────────────────────────────────
+  const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  let overlay = null, win = null, body = null, tabBtns = {}, tab = 'sound', live = null;
+  const tabs = () => [['sound', 'SOUND'], ...(window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY ? [['players', 'PLAYERS']] : [])];
+
+  function build() {
+    overlay = h('div'); overlay.id = 'settings-overlay';
+    win = h('div'); win.id = 'settings-win';
+    win.setAttribute('role', 'dialog'); win.setAttribute('aria-modal', 'true'); win.setAttribute('aria-label', 'Settings');
+    const nav = h('div', 'set-tabs'); nav.setAttribute('role', 'tablist');
+    for (const [key, label] of tabs()) {
+      const b = h('button', 'set-tab', label); b.type = 'button'; b.setAttribute('role', 'tab');
+      b.addEventListener('click', () => show(key));
+      tabBtns[key] = b; nav.append(b);
+    }
+    body = h('div', 'set-body');
+    const x = h('button', 'set-close', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close settings');
+    x.addEventListener('click', close);
+    win.append(nav, body, x);
+    overlay.append(win);
+    // Nothing in here reaches the game underneath; a click on the dimmed space around it closes it.
+    for (const ev of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'mousemove', 'wheel'])
+      overlay.addEventListener(ev, e => e.stopPropagation(), { passive: ev.startsWith('touch') || ev === 'wheel' });
+    overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
+    document.body.append(overlay);
+  }
+
+  function show(key) {
+    tab = key;
+    for (const [k, b] of Object.entries(tabBtns)) { b.classList.toggle('on', k === key); b.setAttribute('aria-selected', String(k === key)); }
+    body.replaceChildren();
+    stopLive();
+    if (key === 'sound') soundTab(); else playersTab();
+  }
+
+  const pill = (checked, label, onChange) => {
+    const b = h('button', 'set-pill'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-label', label);
+    b.setAttribute('aria-checked', String(checked));
+    b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); onChange(v); });
+    return b;
+  };
+
+  function soundTab() {
+    const top = h('div', 'set-row');
+    const state = h('span', 'set-state');
+    top.append(h('span', 'set-strong', 'SOUND'), state, pill(pref.on, 'Sound', v => { soundOn(v); paintState(); }));
+    body.append(top, h('div', 'set-hr'));
+
+    body.append(h('div', 'set-head', 'SCAPE'));
+    const grid = h('div', 'set-scapes'); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Scape');
+    const cur = window.PhSound.loaded ? window.PhSound.scape() : mixPref().scape;
+    for (const sc of SCAPES) {
+      const b = h('button', 'set-scape'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(sc.key === cur));
+      b.append(h('span', null, sc.name), ' ', h('span', 'set-tag', sc.hw), h('span', 'set-note', sc.note));
+      b.addEventListener('click', () => {
+        for (const o of grid.children) o.setAttribute('aria-checked', String(o === b));
+        if (window.PhSound.loaded) window.PhSound.setScape(sc.key); else setMixPref({ scape: sc.key });
+      });
+      grid.append(b);
+    }
+    body.append(grid);
+
+    const vol = h('div', 'set-row'); vol.style.marginTop = '10px';
+    const range = h('input', 'set-vol'); range.type = 'range'; range.min = String(VOL_MIN); range.max = '0'; range.step = '1';
+    range.value = String(pref.db); range.setAttribute('aria-label', 'Volume in decibels');
+    const db = h('span', 'set-db');
+    const paintDb = () => { db.textContent = (pref.db === 0 ? '0' : String(pref.db)) + ' dB'; };
+    range.addEventListener('input', () => {
+      pref.db = +range.value; paintDb(); write('ph_sound', pref);
+      if (window.PhSound.loaded) window.PhSound.setVolume(pref.db);
+    });
+    paintDb();
+    vol.append(h('span', null, 'VOLUME'), range, db);
+    body.append(vol, h('div', 'set-hr'));
+
+    const saved = mixPref();
+    let enemies = saved.enemies !== false, friendlies = saved.friendlies !== false;
+    const plays = () => { if (window.PhSound.loaded) window.PhSound.setPlays(enemies, friendlies); else setMixPref({ enemies, friendlies }); };
+    const r1 = h('div', 'set-row'); r1.append(h('span', null, 'BLOCKED SHIPS'), pill(enemies, 'Blocked ships', v => { enemies = v; plays(); }));
+    const r2 = h('div', 'set-row'); r2.append(h('span', null, 'ALLOWED TRAFFIC'), pill(friendlies, 'Allowed traffic', v => { friendlies = v; plays(); }));
+    body.append(r1, r2, h('div', 'set-hr'));
+
+    // Live on the chip: one light per hardware voice, lit by its real envelope level.
+    const head = h('div', 'set-row set-head'); const count = h('span', 'set-strong');
+    head.append(h('span', null, 'LIVE ON THE CHIP'), count);
+    const rows = [0, 1].map(() => {
+      const row = h('div', 'set-chip'), name = h('span', 'set-chip-name'), leds = h('div', 'set-leds');
+      const cells = Array.from({ length: 24 }, () => leds.appendChild(h('span', 'set-led')));
+      row.append(name, leds); return { row, name, cells };
+    });
+    const facts = h('div', 'set-note'); facts.style.marginTop = '10px';
+    body.append(head, ...rows.map(r => r.row), facts);
+
+    function paintState() {
+      const s = !pref.on ? 'off' : window.PhSound.loaded ? window.PhSound.state() : 'starting';
+      state.textContent = { off: '', starting: 'STARTING', waiting: 'TAP TO START', on: 'ON', stale: 'RELOAD THE PAGE', error: 'FAILED' }[s] || '';
+      state.className = 'set-state' + (s === 'on' ? ' on' : s === 'waiting' || s === 'stale' || s === 'error' ? ' warn' : '');
+    }
+    const lit = v => v > 0.66 ? 'rgba(80,240,150,0.95)' : v > 0.33 ? 'rgba(50,215,120,0.6)' : v > 0.03 ? 'rgba(50,215,120,0.28)' : '';
+    function paint() {
+      paintState();
+      const S = window.PhSound, running = pref.on && S.loaded && S.state() === 'on';
+      const view = running ? S.chipView() : null;
+      let n = 0;
+      rows.forEach((r, c) => {
+        r.name.textContent = view ? view.rows[c] : '';
+        r.cells.forEach((cell, k) => {
+          const v = view ? view.env[c * 24 + k] / 0x7FFF : 0;
+          if (v > 0.03) n++;
+          const bg = lit(v);
+          if (cell.style.background !== bg) cell.style.background = bg;
+        });
+      });
+      count.textContent = view ? `${n} / 48` : '';
+      const f = view ? view.facts : pref.on ? '' : 'Sound is off.';
+      if (facts.textContent !== f) facts.textContent = f;
+    }
+    paint();
+    live = setInterval(paint, 66);
+  }
+  function stopLive() { if (live) { clearInterval(live); live = null; } }
+
+  function playersTab() {
+    const r = h('div', 'set-row'); r.style.marginTop = '8px';
+    const b = h('button', 'set-btn', 'SET UP ›'); b.type = 'button';
+    b.addEventListener('click', () => { close(); if (window.open2PModal) window.open2PModal(); });
+    r.append(h('span', 'set-strong', '2-PLAYER MODE'), b);
+    body.append(r, h('div', 'set-note', 'Watch a second ad-blocker side by side with the first.'));
+  }
+
+  let lastFocus = null;
+  function open(which) {
+    if (!overlay) build();
+    lastFocus = document.activeElement;
+    overlay.classList.add('open');
+    show(which && tabBtns[which] ? which : tab in tabBtns ? tab : 'sound');
+    (tabBtns[tab] || win).focus();
+  }
+  function close() {
+    if (!overlay || !overlay.classList.contains('open')) return;
+    overlay.classList.remove('open');
+    stopLive();
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  const isOpen = () => !!overlay && overlay.classList.contains('open');
+  // Escape closes the window first (before the page's own Escape, which can leave for RETURN_URL).
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) { e.stopPropagation(); e.preventDefault(); close(); } }, true);
+
+  window.PhSettings = { open, close, isOpen };
+})();

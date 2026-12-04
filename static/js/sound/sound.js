@@ -1,11 +1,8 @@
-// Game sound through the SPU model. Dev preview: does nothing unless the page
-// URL has ?sound=1, then shows a button (browsers need a click before audio).
-// The game calls PhSound.ship(domain, blocked, xFrac) when a ship comes into view,
+// Game sound through the SPU model. Loaded by settings.js only once someone turns sound on
+// (browsers need a click or tap before audio). The game calls PhSound.ship(domain, blocked, xFrac) when a ship comes into view,
 // PhSound.shot(domain, xFrac) when it fires at one, and PhSound.boom(domain, xFrac)
 // when one blows up; all are no-ops until sound is on.
 (function () {
-  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, ahead() { return 0; } };
-  if (!/[?&]sound=1(&|$)/.test(location.search)) return;
 
   const BASE = '/static/js/sound/';
   // Every file this loads carries sound.js's own ?v= tag (from the page template), so a new version
@@ -29,7 +26,7 @@
   // Two chip cores, like the PlayStation 2's sound chip: core 0 plays the ambience (allowed
   // ships), core 1 the action (blocked ships, shots, explosions), each with its own reverb.
   const CORES = 2, AMB = 0, ACT = 1;
-  let ctx = null, node = null, on = false, stage = null, master = null, analyser = null, guard = null, recNode = null, stereoOut = null, monoOut = null;
+  let ctx = null, node = null, on = false, stage = null, master = null, guard = null, stereoOut = null, monoOut = null;
   const guardSeen = { tp: 0, red: 1 }; // the output guard's latest report: true peak (linear) and its lowest gain
   const env = new Int16Array(24 * CORES);
   const busyUntil = new Float64Array(24 * CORES), offAt = new Float64Array(24 * CORES), prio = new Int8Array(24 * CORES);
@@ -483,6 +480,7 @@
   const n64Room = core => (scape().n64Rooms || {})[core] ?? N64_DEFAULT_ROOM[n64Game()];
   // Settings saved before the tilt was re-measured (v2) take the new default tilt.
   if ((mix.v || 1) < 2) { mix.tilt = DEFAULTS.tilt; mix.v = 2; }
+  let volDb = 0;
   const saveMix = () => { try { localStorage.setItem('ph_sound_mix', JSON.stringify(mix)); } catch {} };
 
   // The chip mixes at full main volume so its 16-bit output keeps every bit; the level
@@ -519,7 +517,7 @@
     // the audio thread, and the reverb as below.
     const chained = scape().hw === 'ps2' && engineNow !== 'n64';
     // (A side switched on or off glides to its level over about half a second, under the chord's own fade.)
-    if (!what || what === 'master' || what === 'chain' || what === 'mode') master.gain.setTargetAtTime(mix.master * Math.pow(10, ((chained ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb()) / 20), ctx.currentTime, what === 'mode' ? 0.5 : 0.05);
+    if (!what || what === 'master' || what === 'chain' || what === 'mode') master.gain.setTargetAtTime(mix.master * Math.pow(10, ((chained ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb() + volDb) / 20), ctx.currentTime, what === 'mode' ? 0.5 : 0.05);
     // (Chaining is a PS2 feature; the N64 path has its own reverb per game.)
     // Switching into a chained scape, the chain waits for the new rooms to settle (the reverbs restart at
     // about 0.2 s) and blends in slowly: snapped on at once, the ambience reverb's first big echo hit the
@@ -735,7 +733,6 @@
   function ship(domain, blocked, xFrac, follow, side, client) {
     if (!on || !domain || !allow('ship', 12)) return;
     shipTimes.push(performance.now());
-    (blocked ? res.qb : res.qa).push(performance.now());
     const quietFor = performance.now() - lastAllowedAt; // how long since the last allowed query
     lastQueryAt = performance.now(); if (!blocked) lastAllowedAt = lastQueryAt;
     tapEv({ kind: blocked ? 'blocked' : 'allowed', domain, client });
@@ -1230,685 +1227,7 @@
            vol: 2250 * mix.explosions * jitterLevel(), reverb: true, prio: 2, ...HOLD });
   }
 
-  // ── Buttons and the mix panel ──────────────────────────────────────────
-  const css = (el, st) => Object.assign(el.style, st);
-  const chrome = { font: "13px 'IBM Plex Mono', ui-monospace, monospace", color: '#d7e1f8', background: 'rgba(12,18,32,0.88)',
-                   border: '1px solid rgba(89,223,139,0.6)', borderRadius: '6px' };
-  const btn = document.createElement('button');
-  btn.textContent = '♪ Sound: off';
-  css(btn, { ...chrome, position: 'fixed', left: '12px', bottom: 'calc(var(--hud-h, 0px) + 10px)', zIndex: 9999, padding: '6px 12px', cursor: 'pointer' });
-  const gear = document.createElement('button');
-  gear.textContent = 'Sound lab';
-  css(gear, { ...chrome, position: 'fixed', left: '140px', bottom: 'calc(var(--hud-h, 0px) + 10px)', zIndex: 9999, padding: '6px 10px', cursor: 'pointer' });
-  const panel = document.createElement('div');
-  css(panel, { ...chrome, position: 'fixed', left: '12px', bottom: 'calc(var(--hud-h, 0px) + 50px)', zIndex: 9999, padding: '12px 16px', width: 'min(1180px, calc(100vw - 24px))',
-               boxSizing: 'border-box', maxHeight: 'calc(100vh - var(--hud-h, 0px) - 70px)', overflowY: 'auto', display: 'none' });
-  // Dev traffic layers: the switch's value, its label, and the short tag the readouts use.
-  const TRAFFIC = [['0', 'Real only', ''], ['1', 'Busier (about 2x)', 'busier'], ['2', 'Way busier (about 5x)', 'way busier']];
-  const trafficTag = () => (TRAFFIC[window.PhTraffic ? window.PhTraffic.level : 0] || TRAFFIC[0])[2];
-  for (const el of [btn, gear, panel]) for (const ev of ['click', 'mousedown', 'pointerdown', 'touchstart', 'mousemove']) el.addEventListener(ev, e => e.stopPropagation());
-
-  // The Sound lab: what plays, the scape, extra traffic, and a live look at the whole signal path.
-  // Levels and rooms belong to the scape; there are no level sliders.
-  let infoBox = null, soundBox = null, hwBadge = null, scapeSel = null;
-  // Saves the recorder's last 15 s as a 32-bit float WAV (the exact samples), with notes in its INFO comment:
-  // scape, engine, rates, dropouts, latency, and how many seconds before the end each recent switch happened.
-  function saveRecording(label) {
-    if (!recNode) { label.textContent = 'Sound is off'; return; }
-    label.textContent = 'Saving...';
-    recNode.port.onmessage = e => {
-      const { L, R, rate } = e.data, now = performance.now(), n = L.length;
-      const notes = JSON.stringify({ scape: mix.scape, hardware: scape().hw, engine: engineNow === 'n64' ? 'N64 model' : 'PlayStation SPU model', rate, chip: audioPath.chip, seconds: +(n / rate).toFixed(2),
-        savedAt: new Date().toISOString(), latencyMs: audioPath.latencyMs, dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : null, version: ASSET_V,
-        switches: switchLog.filter(s => now - s.at < n / rate * 1000 + 5000).map(s => ({ from: s.from, to: s.to, secondsBeforeEnd: +((now - s.at) / 1000).toFixed(2) })) });
-      const txt = new TextEncoder().encode(notes + '\0'), pad = txt.length & 1;
-      const info = 4 + 8 + txt.length + pad, data = n * 2 * 4, size = 4 + (8 + 18) + (8 + info) + (8 + data);
-      const buf = new ArrayBuffer(8 + size), v = new DataView(buf); let o = 0;
-      const s4 = s => { for (let i = 0; i < 4; i++) v.setUint8(o++, s.charCodeAt(i)); }, u32 = x => { v.setUint32(o, x, true); o += 4; }, u16 = x => { v.setUint16(o, x, true); o += 2; };
-      s4('RIFF'); u32(size); s4('WAVE');
-      s4('fmt '); u32(18); u16(3); u16(2); u32(rate); u32(rate * 8); u16(8); u16(32); u16(0);
-      s4('LIST'); u32(info); s4('INFO'); s4('ICMT'); u32(txt.length); new Uint8Array(buf, o, txt.length).set(txt); o += txt.length + pad;
-      s4('data'); u32(data);
-      for (let k = 0; k < n; k++) { v.setFloat32(o, L[k], true); v.setFloat32(o + 4, R[k], true); o += 8; }
-      const d = new Date(), z = x => String(x).padStart(2, '0');
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
-      a.download = `ph-sound-${mix.scape}-${d.getFullYear()}${z(d.getMonth() + 1)}${z(d.getDate())}-${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.wav`;
-      document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-      label.textContent = 'Saved'; setTimeout(() => { label.textContent = 'Save 15 s'; }, 2000);
-    };
-    recNode.port.postMessage('dump');
-  }
-  function buildPanel() {
-    panel.innerHTML = '';
-    // Top bar: what plays, the scape, the traffic, and the hardware in use (a lit badge).
-    const bar = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 18px', paddingBottom: '7px', borderBottom: `1px solid ${RULE}` });
-    // What plays: everything, the enemies (blocked ships, shots, explosions, drones), the friendlies
-    // (allowed ships and the chord). A muted side's chip goes to sleep, so it costs nothing.
-    const tog = (label, get, set, tip) => {
-      const l = mk('label', { display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer', color: TXT }); if (tip) l.title = tip;
-      const c = document.createElement('input'); c.type = 'checkbox'; c.checked = get();
-      c.addEventListener('change', () => set(c.checked)); l.append(c, document.createTextNode(label)); bar.append(l); return c;
-    };
-    // Sound starts asynchronously, so this box follows the real state (see updateInfo).
-    soundBox = tog('Sound', () => on, v => { if (v !== on) btn.click(); });
-    tog('Enemies', () => mix.enemies, v => { mix.enemies = v; saveMix(); applyMix('mode'); });
-    tog('Friendlies', () => mix.friendlies, v => { mix.friendlies = v; saveMix(); applyMix('mode'); });
-    // A listening check, every scape: the output summed to mono.
-    tog('Mono', () => !!mix.mono, v => { mix.mono = v; saveMix(); applyMix('mono'); },
-      'Sum the output to mono, as a mono speaker or a phone plays it (left + right, halved). A check for how the stereo tricks survive; the meters and the recorder still see the stereo mix. Off again on reload.');
-    const sel = (opts, cur, onChange) => {
-      const x = document.createElement('select'); css(x, { ...chrome, padding: '3px 4px' });
-      for (const [v, label] of opts) x.add(new Option(label, v, false, v === cur));
-      x.addEventListener('change', () => onChange(x.value)); return x;
-    };
-    const field = (label, input) => { const l = mk('label', { display: 'inline-flex', alignItems: 'center', gap: '8px', color: KEY }); l.append(document.createTextNode(label), input); bar.append(l); };
-    const HW = { ps1: 'PS1', ps2: 'PS2', n64: 'N64' };
-    field('Scape', scapeSel = sel(Object.entries(SCAPES).map(([k, sc]) => [k, `${sc.name} (${HW[sc.hw]})`]), mix.scape, v => { setScape(v); buildPanel(); }));
-    // Dev: extra layers of this network's own traffic on top of the real thing (see game.js).
-    field('Traffic', sel(TRAFFIC.map(([v, label]) => [v, label]), String(window.PhTraffic ? window.PhTraffic.level : 0),
-      v => { if (window.PhTraffic) window.PhTraffic.level = +v; }));
-    hwBadge = mk('div', { marginLeft: 'auto', font: "600 12px Orbitron, ui-monospace, sans-serif", letterSpacing: '0.08em', color: 'rgba(120,255,170,0.95)',
-                          border: '1px solid rgba(50,215,120,0.55)', borderRadius: '4px', padding: '5px 12px', background: 'rgba(50,215,120,0.08)',
-                          boxShadow: '0 0 12px rgba(50,215,120,0.22), inset 0 0 10px rgba(50,215,120,0.08)', textShadow: '0 0 6px rgba(50,215,120,0.6)', whiteSpace: 'nowrap' });
-    bar.append(hwBadge);
-    infoBox = mk('div', { color: '#9fb0c8', fontSize: '14px', lineHeight: '1.4' }); view = null;
-    panel.append(bar);
-    panel.append(infoBox);
-    updateInfo();
-  }
-  // The live readout: what the sound is doing now, the output on a pair of VU meters, the two chips
-  // side by side, and the signal path from sample to speaker. The layout is built once (again only
-  // when the hardware changes) and its values are updated in place, so the panel never jumps in size.
-  // Values go in as text, never HTML, since device names come from the network.
-  const mk = (tag, st, text) => { const e = document.createElement(tag); if (st) css(e, st); if (text != null) e.textContent = text; return e; };
-  const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-  const devName = d => String(d || '').replace(/^owner:/, '');
-  const clamp01 = x => Math.max(0, Math.min(1, x || 0));
-  const TXT = 'rgba(215,225,248,0.95)', KEY = 'rgba(175,200,238,0.75)', HEAD = 'rgba(50,215,120,0.9)', RULE = 'rgba(140,160,175,0.22)';
-  const LED_OFF = 'rgba(140,160,175,0.14)', LED_G = 'rgba(50,215,120,0.95)', LED_A = '#f0b44c', LED_R = 'rgba(255,70,60,0.95)';
-  const ledColor = pos => pos < 0.67 ? LED_G : pos < 0.9 ? LED_A : LED_R;
-
-  // LED ladders (voices: one segment per voice; sound RAM). Voice ladders are redrawn ~20 times a second.
-  const MAP_COLORS = [['rgba(150,160,175,0.7)', 'hardware'], ['rgba(50,215,120,0.85)', 'samples'], ['rgba(90,170,255,0.85)', 'reverb'], ['rgba(255,255,255,0.06)', 'free']];
-  // The Sound RAM maps: each segment's width is its share of the memory (at least 2 px so the small ones show).
-  function fillMaps() {
-    const [HW, SMP, REV, FREE] = MAP_COLORS.map(c => c[0]), kb = b => Math.round(b / 1024).toLocaleString('en-US');
-    const revSize = c => window.PH_SPU_TABLES.REVERB_PRESETS[c === AMB ? mix.ambienceRoom : mix.actionRoom].size;
-    const draw = (m, total, segs, text, tip) => {
-      const key = segs.map(s => s[1]).join(',') + text;
-      if (m.key === key) return; m.key = key;
-      m.bar.textContent = '';
-      for (const [col, bytes] of segs) if (bytes > 0) m.bar.append(mk('span', { flex: `${bytes} 0 0`, minWidth: '2px', background: col }));
-      m.t.textContent = text; m.box.title = tip;
-    };
-    if (engineNow === 'ps2') {
-      const end0 = 0x1E0000, end1 = 0x200000, r0 = revSize(AMB), r1 = revSize(ACT), smp = ramUsed[AMB] - PS2_SAMPLES;
-      const free = (end0 - r0 - ramUsed[AMB]) + (end1 - r1 - end0);
-      draw(view.map[0], 0x200000, [[HW, PS2_SAMPLES], [SMP, smp], [FREE, end0 - r0 - ramUsed[AMB]], [REV, r0], [FREE, end1 - r1 - end0], [REV, r1]],
-        `${kb(smp)} of ${kb(PS2_SAMPLE_END - PS2_SAMPLES)} KB samples, shared`,
-        `0-4FFFh: the hardware's (capture and input buffers, 20 KB)\n5000h: samples, ${kb(smp)} KB (both cores play the same copy)\nfree: ${kb(free)} KB\ncore 0 reverb: ${kb(r0)} KB ending at 1DFFFFh\ncore 1 reverb: ${kb(r1)} KB ending at 1FFFFFh`);
-    } else for (let c = 0; c < 2; c++) {
-      const r = revSize(c), smp = ramUsed[c] - 0x1010;
-      draw(view.map[c], 0x80000, [[HW, 0x1010], [SMP, smp], [FREE, 0x80000 - r - ramUsed[c]], [REV, r]],
-        `${kb(smp)} of ${kb(0x80000 - 0xF6C0 - 0x1010)} KB`,
-        `512 KB: 0-100Fh the hardware's (4 KB), samples ${kb(smp)} KB, reverb ${kb(r)} KB at the top`);
-    }
-  }
-  // The voice map: one light per voice of the core, in the voice's own place, colored by what it plays and
-  // brighter the louder its envelope. A chord voice counts only while it's audible (it
-  // stays keyed on at zero volume between notes), everything else while its envelope is up.
-  const ROLE_COLORS = [['rgba(50,215,120,0.95)', 'chord'], ['rgba(90,150,255,0.95)', 'bass'], ['rgba(110,230,230,0.95)', 'note'],
-                       ['rgba(190,140,255,0.95)', 'pair'], ['rgba(255,80,70,0.95)', 'enemy'], ['#f0b44c', 'shot']];
-  function voiceLevel(core, k) {
-    if (core === AMB && k < BED_VOICES) return slots[k].key ? slots[k].level : 0;
-    return env[core * 24 + k] > 0x40 ? env[core * 24 + k] / 0x7FFF : 0;
-  }
-  function lightVoices(lad) {
-    let count = 0;
-    lad.cells.forEach((cell, k) => {
-      const lv = voiceLevel(lad.core, k), on = lv > 0.002;
-      if (on) count++;
-      const col = on ? (ROLE_COLORS[(voiceRole[lad.core * 24 + k] || 1) - 1] || ROLE_COLORS[0])[0] : LED_OFF;
-      const op = on ? (0.35 + 0.65 * Math.min(1, Math.sqrt(lv))).toFixed(2) : '1';
-      if (cell._c !== col) { cell._c = col; cell.style.background = col; }
-      if (cell._o !== op) { cell._o = op; cell.style.opacity = op; }
-    });
-    return count;
-  }
-  function ladder(segs, w) {
-    const bar = mk('span', { display: 'inline-flex', gap: '1px', verticalAlign: 'middle', padding: '2px', background: 'rgba(8,11,16,0.92)',
-                             borderRadius: '2px', border: `1px solid ${RULE}`, flex: 'none' });
-    const cells = [];
-    for (let i = 0; i < segs; i++) { const c = mk('span', { width: (w || 3) + 'px', height: '10px', borderRadius: '1px', background: LED_OFF }); cells.push(c); bar.append(c); }
-    return { bar, cells, lit: -1 };
-  }
-  function lightLadder(el, lit) {
-    if (lit === el.lit) return;
-    el.lit = lit;
-    const n = el.cells.length;
-    el.cells.forEach((c, i) => {
-      const on = i < lit, col = ledColor((i + 0.5) / n);
-      c.style.background = on ? col : LED_OFF;
-      c.style.boxShadow = on ? `0 0 3px ${col}` : 'none';
-    });
-  }
-
-  // Level meters, left and right, on one canvas, drawn like the game's HUD, scaled in dBFS (0 is full
-  // scale, the most a digital signal can be; nothing reads above it short of real clipping, which the
-  // output guard at -1 dBTP prevents):
-  //   - the needle: true RMS over the last 300 ms (fifteen 20 ms blocks, equally weighted), on a scale
-  //     linear in dB from -48 to 0,
-  //   - the marker: the true sample peak, held 1.5 s, then it drops with gravity,
-  //   - the red zone and the PEAK lamp from -6 dBFS (a sample past -6 lights the lamp for half a second),
-  //   - a phosphor afterglow behind the needle,
-  //   - a stereo correlation bar underneath, over the same 300 ms (+1 mono, 0 wide, below 0 out of phase).
-  // Everything here is the signal as it leaves the page (see outGain). Click to reset the holds.
-  const DB_MIN = -48, PEAK_LAMP = Math.pow(10, -6 / 20), RED_DB = -6;
-  const DB_MARKS = [[-48, '-48'], [-42, ''], [-36, '-36'], [-30, ''], [-24, '-24'], [-18, '-18'], [-12, '-12'], [-9, ''], [-6, '-6'], [-3, ''], [0, '0']];
-  const vuCanvas = mk('canvas', { display: 'block', width: '100%', height: '0', margin: '4px 0 6px', cursor: 'pointer' });
-  vuCanvas.title = 'Click to reset the peak holds';
-  const needle = { pos: [0, 0], vel: [0, 0], t: 0, trail: [[], []], hold: [-120, -120], holdAt: [0, 0], holdV: [0, 0], corr: 1, pkMax: [0, 0] };
-  vuCanvas.addEventListener('click', () => { needle.hold = [-120, -120]; needle.holdV = [0, 0]; needle.pkMax = [0, 0]; guardSeen.tp = 0; guardSeen.red = 1; });
-  // What leaves the page: the worklet's output, the stage trim, then the master gain (scape and mode trims), then
-  // the output guard, which passes it through unchanged unless a true peak would cross -1 dBTP.
-  const masterGain = () => (master ? master.gain.value : 1);
-  const outGain = () => CHIP_TRIM * masterGain();
-  const toDb = a => a > 0 ? 20 * Math.log10(a) : -120;
-  const dbFrac = d => Math.max(0, Math.min(1, (d - DB_MIN) / -DB_MIN));
-  function vuStep(now) {
-    const dt0 = Math.min(0.05, needle.t ? (now - needle.t) / 1000 : 0); needle.t = now;
-    const og = outGain();
-    for (let c = 0; c < 2; c++) {
-      const w = live.win[c]; let s = 0; for (const v of w) s += v;
-      needle.pos[c] = w.length ? Math.sqrt(s / w.length) * og : 0;
-    }
-    const mg = og / CHIP_TRIM;
-    for (let c = 0; c < 2; c++) {
-      const pk = toDb(live.spk[c] * mg);
-      if (pk >= needle.hold[c]) { needle.hold[c] = pk; needle.holdAt[c] = now; needle.holdV[c] = 0; }
-      else if (now - needle.holdAt[c] > 1500) { needle.holdV[c] += 40 * dt0; needle.hold[c] = Math.max(pk, needle.hold[c] - needle.holdV[c] * dt0); }
-      needle.pkMax[c] = Math.max(needle.pkMax[c], live.spk[c]);
-      const tr = needle.trail[c]; tr.push(dbFrac(toDb(needle.pos[c]))); if (tr.length > 14) tr.shift();
-    }
-    // Correlation over the same 300 ms: sum(L*R) / sqrt(sum(L^2) * sum(R^2)); silence reads as +1.
-    { let sl = 0, sr = 0, x = 0; for (let i = 0; i < live.win[0].length; i++) { sl += live.win[0][i]; sr += live.win[1][i]; x += live.winX[i]; }
-      const den = Math.sqrt(sl * sr); needle.corr = den > 1e-12 ? Math.max(-1, Math.min(1, x / den)) : 1; }
-  }
-  const CORR_H = 24, VU_TOP = 14; // the strip along the top of each meter for its readouts
-  function vuDraw(now) {
-    const cv = vuCanvas, W = cv.clientWidth;
-    if (!W) return;
-    const gap = 10, fw = (W - gap) / 2, fh = Math.round(Math.min(108, fw * 0.54)) + VU_TOP, H = fh + CORR_H, dpr = window.devicePixelRatio || 1;
-    if (cv.style.height !== H + 'px') cv.style.height = H + 'px';
-    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-    const g = cv.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, W, H);
-    for (let c = 0; c < 2; c++) vuFace(g, c * (fw + gap), 0, fw, fh, c, now);
-    corrBar(g, 0, fh + 6, W, CORR_H - 8);
-  }
-  const roundRect = (g, rx, ry, rw, rh, r) => { g.beginPath(); g.moveTo(rx + r, ry); g.arcTo(rx + rw, ry, rx + rw, ry + rh, r); g.arcTo(rx + rw, ry + rh, rx, ry + rh, r); g.arcTo(rx, ry + rh, rx, ry, r); g.arcTo(rx, ry, rx + rw, ry, r); g.closePath(); };
-  const MONO = "'IBM Plex Mono', ui-monospace, monospace";
-  function vuFace(g, x, y, w, h, c, now) {
-    roundRect(g, x + 0.5, y + 0.5, w - 1, h - 1, 4);
-    g.fillStyle = 'rgba(8,11,16,0.92)'; g.fill();
-    g.strokeStyle = 'rgba(140,160,175,0.32)'; g.lineWidth = 1; g.stroke();
-    g.save(); roundRect(g, x, y, w, h, 4); g.clip();
-    const hs = h - VU_TOP, A = 0.8, R = Math.min(hs * 1.0, (w / 2 - 16) / Math.sin(A) - 18), cx = x + w / 2, py = y + VU_TOP + hs * 0.3 + R;  // pivot below, +-46 degrees
-    const ang = f => -A + 2 * A * f, at = (f, r) => [cx + r * Math.sin(ang(f)), py - r * Math.cos(ang(f))];
-    const arc = (r, f1, f2) => { g.beginPath(); g.arc(cx, py, r, -Math.PI / 2 + ang(f1), -Math.PI / 2 + ang(f2)); };
-    const fRed = dbFrac(RED_DB), nDb = toDb(needle.pos[c]), fn = dbFrac(nDb);
-    // Scale: a dim track, the red zone from -6 dBFS, and a lit trace up to the needle (green, red past -6).
-    g.lineCap = 'round';
-    g.lineWidth = 3; g.strokeStyle = 'rgba(140,160,175,0.18)'; arc(R, 0, 1); g.stroke();
-    g.strokeStyle = 'rgba(255,70,60,0.45)'; arc(R, fRed, 1); g.stroke();
-    if (fn > 0.005) {
-      g.shadowBlur = 6;
-      g.shadowColor = g.strokeStyle = 'rgba(50,215,120,0.9)'; arc(R, 0, Math.min(fn, fRed)); g.stroke();
-      if (fn > fRed) { g.shadowColor = g.strokeStyle = 'rgba(255,70,60,0.95)'; arc(R, fRed, fn); g.stroke(); }
-      g.shadowBlur = 0;
-    }
-    g.lineCap = 'butt';
-    const small = Math.max(10, Math.round(hs * 0.1));
-    g.font = `${small}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const [d, lab] of DB_MARKS) {
-      const f = dbFrac(d), major = lab !== '', red = d >= RED_DB;
-      const [x1, y1] = at(f, R + 4), [x2, y2] = at(f, R + (major ? 9 : 7));
-      g.strokeStyle = red ? 'rgba(255,70,60,0.9)' : 'rgba(175,200,238,0.65)'; g.lineWidth = 1;
-      g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
-      if (major) { const [tx, ty] = at(f, R + 18); g.fillStyle = red ? 'rgba(255,70,60,0.95)' : 'rgba(195,208,240,0.85)'; g.fillText(lab, tx, ty); }
-    }
-    // Sample-peak marker: a glowing wedge on the arc, red in the red zone.
-    if (needle.hold[c] > DB_MIN) {
-      const hf = dbFrac(needle.hold[c]), red = needle.hold[c] >= RED_DB, col = red ? 'rgba(255,70,60,1)' : 'rgba(120,255,170,1)';
-      const [ax, ay] = at(hf, R - 3), [bx1, by1] = at(hf - 0.018, R - 11), [bx2, by2] = at(hf + 0.018, R - 11);
-      g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 8;
-      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx1, by1); g.lineTo(bx2, by2); g.closePath(); g.fill(); g.shadowBlur = 0;
-    }
-    // Labels: side + unit, RMS and held peak readouts, and the PEAK lamp.
-    g.font = `600 ${Math.max(9, Math.round(h * 0.11))}px Orbitron, ui-monospace, sans-serif`; g.textAlign = 'left';
-    g.fillStyle = 'rgba(215,225,248,0.85)'; g.fillText(c ? 'R' : 'L', x + 8, y + h - 12);
-    g.fillStyle = 'rgba(175,200,238,0.5)'; g.fillText('dBFS', x + 8 + Math.round(h * 0.15), y + h - 12);
-    const fmt = d => d <= -99 ? '-inf' : d.toFixed(1);
-    g.font = `${Math.max(10, Math.round(h * 0.1))}px ${MONO}`;
-    g.textAlign = 'left'; g.fillStyle = 'rgba(215,225,248,0.85)';
-    g.fillText(`rms ${fmt(nDb)}`, x + 8, y + 11);
-    g.textAlign = 'right'; g.fillStyle = needle.hold[c] > -1 ? 'rgba(255,70,60,1)' : needle.hold[c] >= RED_DB ? 'rgba(240,180,76,0.95)' : 'rgba(120,255,170,0.9)';
-    g.fillText(`pk ${fmt(needle.hold[c])}`, x + w - 8, y + 11);
-    const lit = now - live.led[c] < 500, lx = x + w - 10, ly = y + h - 12;
-    g.fillStyle = lit ? 'rgba(255,70,60,0.95)' : 'rgba(140,160,175,0.6)'; g.fillText('PEAK', lx - 8, ly);
-    g.beginPath(); g.arc(lx, ly, 3.2, 0, Math.PI * 2);
-    g.fillStyle = lit ? 'rgba(255,70,60,1)' : 'rgba(140,160,175,0.25)'; g.shadowColor = 'rgba(255,70,60,1)'; g.shadowBlur = lit ? 8 : 0; g.fill(); g.shadowBlur = 0;
-    // Phosphor afterglow, then the needle with its glow.
-    const tr = needle.trail[c];
-    for (let i = 0; i < tr.length - 1; i++) {
-      const [tx, ty] = at(tr[i], R + 2), [ux, uy] = at(tr[i], R * 0.55);
-      g.strokeStyle = `rgba(120,255,170,${(0.22 * (i + 1) / tr.length).toFixed(3)})`; g.lineWidth = 2;
-      g.beginPath(); g.moveTo(ux, uy); g.lineTo(tx, ty); g.stroke();
-    }
-    const [nx, ny] = at(fn, R + 6), [bx, by] = at(fn, R * 0.42);
-    g.strokeStyle = 'rgba(215,225,248,0.95)'; g.lineWidth = 1.5; g.shadowColor = 'rgba(215,225,248,0.7)'; g.shadowBlur = 4;
-    g.beginPath(); g.moveTo(bx, by); g.lineTo(nx, ny); g.stroke(); g.shadowBlur = 0;
-    g.restore();
-  }
-  function corrBar(g, x, y, w, h) {
-    const lx = x + 52, rx = x + w - 52, bw = rx - lx, mid = lx + bw / 2;
-    g.font = `${Math.max(11, Math.round(h * 0.8))}px ${MONO}`; g.textBaseline = 'middle'; g.textAlign = 'left';
-    g.fillStyle = 'rgba(175,200,238,0.75)'; g.fillText('phase', x, y + h / 2);
-    roundRect(g, lx, y + 2, bw, h - 4, 3); g.fillStyle = 'rgba(8,11,16,0.92)'; g.fill(); g.strokeStyle = 'rgba(140,160,175,0.32)'; g.stroke();
-    // Below zero (out of phase) is the red half.
-    g.fillStyle = 'rgba(255,70,60,0.12)'; g.fillRect(lx + 1, y + 3, bw / 2 - 1, h - 6);
-    g.strokeStyle = 'rgba(175,200,238,0.35)'; g.beginPath(); g.moveTo(mid, y + 2); g.lineTo(mid, y + h - 2); g.stroke();
-    const v = needle.corr, px = mid + v * bw / 2, col = v < 0 ? 'rgba(255,70,60,1)' : 'rgba(120,255,170,1)';
-    g.fillStyle = col.replace(',1)', ',0.35)'); g.fillRect(Math.min(mid, px), y + 4, Math.abs(px - mid), h - 8);
-    g.fillStyle = col; g.shadowColor = col; g.shadowBlur = 8; g.fillRect(px - 1.5, y + 2, 3, h - 4); g.shadowBlur = 0;
-    g.textAlign = 'right'; g.fillStyle = 'rgba(215,225,248,0.85)'; g.fillText((v >= 0 ? '+' : '') + v.toFixed(2), x + w, y + h / 2);
-    g.font = `${Math.max(8, Math.round(h * 0.6))}px ${MONO}`; g.fillStyle = 'rgba(175,200,238,0.45)';
-    g.textAlign = 'left'; g.fillText('-1', lx + 4, y + h / 2); g.textAlign = 'right'; g.fillText('+1', rx - 4, y + h / 2);
-  }
-
-  // Spectrum: the final mix after the output guard, from an AnalyserNode (read only while the lab is open),
-  // in 48 bands from 30 Hz to 16 kHz as LED columns with peak caps that hold, then fall with gravity.
-  // A marker shows where the chord's bass note sits, so you can watch it move when the chord changes.
-  const SPEC_BANDS = 48, SPEC_LO = 30, SPEC_HI = 16000, SPEC_FLOOR = -100, SPEC_TOP = -30;
-  const specCanvas = mk('canvas', { display: 'block', width: '100%', height: '0', margin: '2px 0 8px' });
-  const spec = { bins: null, lvl: new Float32Array(SPEC_BANDS), cap: new Float32Array(SPEC_BANDS), capAt: new Float64Array(SPEC_BANDS), capV: new Float32Array(SPEC_BANDS), t: 0 };
-  const CHORD_ROOT = { home: 'A', F: 'F', D: 'D', E: 'E' };
-  function specDraw(now) {
-    const cv = specCanvas, W = cv.clientWidth;
-    if (!W || !analyser) return;
-    const H = Math.round(Math.min(104, Math.max(76, W * 0.2))), dpr = window.devicePixelRatio || 1;
-    if (cv.style.height !== H + 'px') cv.style.height = H + 'px';
-    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-    if (!spec.bins || spec.bins.length !== analyser.frequencyBinCount) spec.bins = new Float32Array(analyser.frequencyBinCount);
-    analyser.getFloatFrequencyData(spec.bins);
-    const dt = Math.min(0.05, spec.t ? (now - spec.t) / 1000 : 0); spec.t = now;
-    const nyq = ctx.sampleRate / 2, nb = spec.bins.length, binOf = f => Math.min(nb - 1, Math.max(0, Math.round(f / nyq * nb)));
-    const fAt = i => SPEC_LO * Math.pow(SPEC_HI / SPEC_LO, i / SPEC_BANDS);
-    for (let i = 0; i < SPEC_BANDS; i++) {
-      const b0 = binOf(fAt(i)), b1 = Math.max(b0, binOf(fAt(i + 1)) - 1);
-      let m = -200; for (let b = b0; b <= b1; b++) if (spec.bins[b] > m) m = spec.bins[b];
-      const v = clamp01((m - SPEC_FLOOR) / (SPEC_TOP - SPEC_FLOOR));
-      spec.lvl[i] = v > spec.lvl[i] ? v : Math.max(v, spec.lvl[i] - 1.6 * dt);
-      if (spec.lvl[i] >= spec.cap[i]) { spec.cap[i] = spec.lvl[i]; spec.capAt[i] = now; spec.capV[i] = 0; }
-      else if (now - spec.capAt[i] > 600) { spec.capV[i] += 1.4 * dt; spec.cap[i] = Math.max(spec.lvl[i], spec.cap[i] - spec.capV[i] * dt); }
-    }
-    const g = cv.getContext('2d');
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    g.clearRect(0, 0, W, H);
-    roundRect(g, 0.5, 0.5, W - 1, H - 1, 4); g.fillStyle = 'rgba(8,11,16,0.92)'; g.fill(); g.strokeStyle = 'rgba(140,160,175,0.32)'; g.stroke();
-    const px = 8, top = 8, bottom = H - 16, ph = bottom - top, cw = (W - 2 * px) / SPEC_BANDS, rows = Math.max(10, Math.floor(ph / 4));
-    const xOf = f => px + (W - 2 * px) * Math.log(f / SPEC_LO) / Math.log(SPEC_HI / SPEC_LO);
-    // Frequency grid and labels.
-    g.font = `10px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
-    for (const [f, l] of [[50, '50'], [100, '100'], [200, '200'], [500, '500'], [1000, '1k'], [2000, '2k'], [5000, '5k'], [10000, '10k']]) {
-      const gx = xOf(f); g.strokeStyle = 'rgba(140,160,175,0.10)'; g.beginPath(); g.moveTo(gx, top); g.lineTo(gx, bottom); g.stroke();
-      g.fillStyle = 'rgba(175,200,238,0.5)'; g.fillText(l, gx, H - 7);
-    }
-    // LED columns.
-    for (let i = 0; i < SPEC_BANDS; i++) {
-      const x0 = px + i * cw + 0.5, wcol = Math.max(1, cw - 1.5), lit = Math.round(spec.lvl[i] * rows);
-      for (let r = 0; r < lit; r++) {
-        const pos = (r + 0.5) / rows;
-        g.fillStyle = pos < 0.67 ? 'rgba(50,215,120,0.85)' : pos < 0.88 ? 'rgba(240,180,76,0.9)' : 'rgba(255,70,60,0.95)';
-        g.fillRect(x0, bottom - (r + 1) * (ph / rows) + 1, wcol, ph / rows - 1.2);
-      }
-      if (spec.cap[i] > 0.02) {
-        const cy = bottom - spec.cap[i] * ph;
-        g.fillStyle = 'rgba(215,225,248,0.9)'; g.shadowColor = 'rgba(215,225,248,0.8)'; g.shadowBlur = 4;
-        g.fillRect(x0, cy - 1, wcol, 1.6); g.shadowBlur = 0;
-      }
-    }
-    // The sub voice that is actually sounding (the loudest, if two overlap in a crossfade), at its real
-    // pitch: on away chords the chord's bass, at home the busiest owner's note dropped to 40-100 Hz.
-    let subSl = null;
-    for (const sl of slots) if (sl.key && sl.key.includes('#sub') && sl.level > 0.02 && (!subSl || sl.level > subSl.level)) subSl = sl;
-    if (subSl) {
-      const f = subSl.hz, bx = xOf(f), NOTE = noteName(f);
-      g.strokeStyle = 'rgba(120,255,170,0.75)'; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(bx, top); g.lineTo(bx, bottom); g.stroke(); g.setLineDash([]);
-      g.font = `600 10px Orbitron, ui-monospace, sans-serif`; g.textAlign = 'left';
-      const label = `sub ${NOTE} \u00b7 ${f.toFixed(1)} Hz`, lw = g.measureText(label).width;
-      roundRect(g, bx + 3, top - 1, lw + 8, 14, 3); g.fillStyle = 'rgba(8,11,16,0.92)'; g.fill(); g.strokeStyle = 'rgba(50,215,120,0.5)'; g.stroke();
-      g.fillStyle = 'rgba(120,255,170,0.95)'; g.fillText(label, bx + 7, top + 6);
-    }
-  }
-
-  // The readout's layout: sections of [key, label] rows; each value cell is filled in by fillInfo.
-  let view = null;
-  function buildInfo(sig) {
-    infoBox.textContent = '';
-    view = { sig, v: {}, lad: [], chordCards: {} };
-    if (sig === 'off') { infoBox.append(mk('div', { margin: '12px 0 4px', color: TXT }, 'Turn sound on to see what it is doing, audition chords, and follow the signal path.')); return; }
-    const n64 = engineNow === 'n64', ps2 = scape().hw === 'ps2';
-    const head = (to, label) => to.append(mk('div', { margin: '10px 0 5px', fontSize: '12px', letterSpacing: '0.16em', fontWeight: '600', color: HEAD,
-                                                       borderBottom: `1px solid ${RULE}`, paddingBottom: '3px' }, label));
-    const grid = cols => mk('div', { display: 'grid', gridTemplateColumns: cols, columnGap: '12px', rowGap: '5px', alignItems: 'center' });
-    const keyCell = text => mk('div', { color: KEY, fontSize: '13px', whiteSpace: 'nowrap' }, text);
-    // Values that change size as they update stay on one line (cut short if need be), so nothing jumps.
-    const ONE_LINE = { room0: 1, room1: 1, plays0: 1, plays1: 1, regmap: 1, ensemble: 1, busiest: 1, next: 1, chord: 1, traffic: 1, level: 1, cpu: 1, latency: 1, owners: 1, pkmax: 1, limiter: 1, fps: 1 };
-    const valCell = key => { const e = mk('div', { color: TXT, minWidth: '0', overflowWrap: 'anywhere',
-      ...(ONE_LINE[key] ? { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } : {}) }); view.v[key] = e; return e; };
-    const rows = (to, list) => { const g = grid('92px minmax(0, 1fr)'); for (const [k, label] of list) g.append(keyCell(label), valCell(k)); to.append(g); };
-
-    // Three columns side by side (they stack on narrow screens), then the signal path across the bottom.
-    const cols = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(292px, 1fr))', columnGap: '24px', alignItems: 'start' });
-    const colA = mk('div', { minWidth: '0' }), colB = mk('div', { minWidth: '0' }), colC = mk('div', { minWidth: '0' });
-    cols.append(colA, colB, colC); infoBox.append(cols);
-
-    head(colA, 'NOW');
-    rows(colA, [['scape', 'Scape'], ['chord', 'Chord'], ['next', 'Next'], ['owners', 'On the chord'], ['busiest', 'Busiest'], ['traffic', 'Per minute']]);
-
-    // Chords: big cards; the one playing glows, the next one is marked, and a click auditions any of
-    // them with the same crossfade a real change gets. The bar underneath is the hold until the next change.
-    head(colA, 'CHORDS · CLICK TO AUDITION');
-    const cards = mk('div', { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' });
-    for (const name of Object.keys(CHORDS)) {
-      const card = mk('button', { ...chrome, display: 'block', textAlign: 'left', padding: '8px 10px', cursor: 'pointer', borderRadius: '5px',
-                                  background: 'rgba(8,11,16,0.92)', border: `1px solid ${RULE}`, transition: 'box-shadow 0.3s, border-color 0.3s, background 0.3s' });
-      const top = mk('div', { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '6px', whiteSpace: 'nowrap', overflow: 'hidden' });
-      top.append(mk('span', { font: "600 16px Orbitron, ui-monospace, sans-serif", color: TXT, letterSpacing: '0.02em' }, CHORD_NAMES[name]));
-      const tag = mk('span', { fontSize: '11px', letterSpacing: '0.1em', whiteSpace: 'nowrap', fontWeight: '600' });
-      top.append(tag);
-      // A chord this scape swaps out (Deep space trades D9sus4 for Em7b6(11), Crystal the reverse) is never
-      // reached on its own here; it only plays when auditioned.
-      const swappedOut = !!(scape().chordSwap || {})[name];
-      // Two lines, each held to one line (cut short if need be), so the card never changes height.
-      const sub = mk('div', { fontSize: '12px', color: KEY, marginTop: '3px', lineHeight: '1.35' });
-      const one = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
-      const bassLine = mk('div', one, name === 'home' ? 'bass -' : `bass ${noteName(chordSub(name))} \u00b7 ${chordSub(name).toFixed(1)} Hz`);
-      sub.append(bassLine, mk('div', one, name === 'home' ? 'follows busiest owner' : swappedOut ? 'audition only here' : 'fixed root'));
-      if (swappedOut) card.style.opacity = '0.6';
-      card.append(top, sub);
-      card.addEventListener('click', () => { auditionChord(name); updateInfo(); });
-      card.addEventListener('mouseenter', () => { if (card.dataset.state !== 'playing') card.style.borderColor = 'rgba(175,200,238,0.6)'; });
-      card.addEventListener('mouseleave', () => { card.dataset.state = ''; fillInfo(); });
-      view.chordCards[name] = { card, tag, bassLine };
-      cards.append(card);
-    }
-    colA.append(cards);
-    const prog = mk('div', { height: '4px', marginTop: '8px', borderRadius: '2px', background: 'rgba(140,160,175,0.14)', overflow: 'hidden' });
-    view.prog = mk('div', { height: '100%', width: '0%', background: 'rgba(50,215,120,0.85)', boxShadow: '0 0 6px rgba(50,215,120,0.8)' });
-    prog.append(view.prog); colA.append(prog);
-
-    head(colB, 'dBFS \u00b7 RMS 300 MS \u00b7 \u25B2 PEAK');
-    { // The recorder's Save button sits at the right end of the levels header.
-      const h = colB.lastChild; h.style.display = 'flex'; h.style.justifyContent = 'space-between'; h.style.alignItems = 'baseline';
-      const rec = mk('button', { ...chrome, font: "600 11px 'IBM Plex Mono', ui-monospace, monospace", letterSpacing: '0.06em', padding: '1px 8px', cursor: 'pointer',
-                                 color: 'rgba(255,120,110,1)', borderColor: 'rgba(255,70,60,0.6)', textTransform: 'none', whiteSpace: 'nowrap', flex: 'none' }, 'Save 15 s');
-      rec.title = 'Saves the last 15 seconds of what is playing as a WAV (exact samples, with notes on recent scape switches)';
-      rec.addEventListener('click', () => saveRecording(rec));
-      h.append(rec);
-    }
-    colB.append(vuCanvas, specCanvas);
-    rows(colB, [['level', 'Last second'], ['pkmax', 'Peak max'], ['limiter', 'Guard']]);
-
-    head(colC, n64 ? 'MIXERS' : ps2 ? 'CORES' : 'CHIPS'); // (short, so the voice legend fits beside it)
-    { // The voice map's colors, at the right end of the header.
-      const h = colC.lastChild; h.style.display = 'flex'; h.style.justifyContent = 'space-between'; h.style.alignItems = 'baseline';
-      const lg = mk('span', { display: 'inline-flex', gap: '8px', fontSize: '10px', letterSpacing: '0.04em', fontWeight: '400', color: KEY });
-      for (const [col, txt] of ROLE_COLORS.filter(r => r[1] !== 'pair')) { const it = mk('span', { whiteSpace: 'nowrap' }); it.append(mk('span', { display: 'inline-block', width: '6px', height: '8px', borderRadius: '1px', background: col, marginRight: '3px', verticalAlign: 'middle' }), txt); lg.append(it); }
-      h.append(lg);
-    }
-    const g = grid('80px minmax(0, 1fr) minmax(0, 1fr)');
-    g.append(mk('div'), mk('div', { color: HEAD, fontSize: '13px', fontWeight: '600' }, 'Ambience'), mk('div', { color: HEAD, fontSize: '13px', fontWeight: '600' }, 'Action'));
-    const pair = (label, k) => g.append(keyCell(label), valCell(k + '0'), valCell(k + '1'));
-    pair('Plays', 'plays');
-    g.append(keyCell('Voices'));
-    for (let c = 0; c < 2; c++) {
-      const lad = ladder(24, 2), label = mk('span', { whiteSpace: 'nowrap' });
-      const box = mk('div', { display: 'flex', flexWrap: 'nowrap', alignItems: 'center', columnGap: '8px', color: TXT, minWidth: '0', whiteSpace: 'nowrap' });
-      box.append(lad.bar, label); g.append(box);
-      lad.label = label; lad.core = c; view.lad[c] = lad;
-    }
-    if (n64) pair('Samples', 'ram');
-    else {
-      // Sound RAM drawn to scale (filled in by fillInfo): the hardware's own area, the samples, free space,
-      // and each reverb's work area. The PS2's two cores share one 2 MB map; the PS1 has one per chip.
-      g.append(keyCell('Sound RAM'));
-      const mapCell = () => {
-        const box = mk('div', { minWidth: '0' });
-        const bar = mk('div', { display: 'flex', height: '10px', borderRadius: '2px', overflow: 'hidden', border: `1px solid ${RULE}`, background: 'rgba(8,11,16,0.92)' });
-        const t = mk('div', { fontSize: '12px', color: TXT, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: '2px' });
-        box.append(bar, t); return { box, bar, t, key: '' };
-      };
-      view.map = engineNow === 'ps2' ? [mapCell()] : [mapCell(), mapCell()];
-      if (view.map.length === 1) view.map[0].box.style.gridColumn = 'span 2';
-      for (const m of view.map) g.append(m.box);
-      g.append(mk('div'), (() => {
-        const lg = mk('div', { gridColumn: 'span 2', display: 'flex', flexWrap: 'wrap', columnGap: '10px', fontSize: '11px', color: KEY });
-        for (const [col, txt] of MAP_COLORS) { const it = mk('span', { whiteSpace: 'nowrap' }); it.append(mk('span', { display: 'inline-block', width: '8px', height: '8px', borderRadius: '1px', background: col, marginRight: '4px', verticalAlign: 'middle' }), txt); lg.append(it); }
-        return lg;
-      })());
-    }
-    pair('Reverb', 'room');
-    if (!n64) pair('Wet level', 'wet');
-    // How the page reaches the chip, and (Deep space) what its long instruments do.
-    if (engineNow === 'ps2') { g.append(keyCell('Ensemble')); const e = valCell('ensemble'); e.style.gridColumn = 'span 2'; g.append(e); }
-    colC.append(g);
-    head(colC, 'SYSTEM');
-    rows(colC, [['cpu', 'Sound CPU'], ['fps', 'Frame rate'], ['latency', 'Latency']]);
-
-    // The signal path as a chain of lit stages, sample to speaker.
-    head(infoBox, 'SIGNAL PATH');
-    const chain = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'stretch', rowGap: '6px' });
-    [['samples', 'Samples'], ['pitch', 'Pitch'], ['env', 'Envelope'], ['verb', 'Reverb'], ['mixing', 'Mixing'],
-     ['hp', 'High-pass'], ['clock', 'Rate'], ['limit', 'Guard'], ['out', 'Output']].forEach(([k, label], i) => {
-      if (i) chain.append(mk('div', { alignSelf: 'center', color: 'rgba(50,215,120,0.75)', padding: '0 3px', fontSize: '14px', textShadow: '0 0 6px rgba(50,215,120,0.6)' }, '→'));
-      const card = mk('div', { flex: '1 1 84px', minWidth: '84px', padding: '6px 8px', borderRadius: '4px', background: 'rgba(50,215,120,0.06)',
-                               border: '1px solid rgba(50,215,120,0.3)', boxShadow: 'inset 0 0 12px rgba(50,215,120,0.06)' });
-      card.append(mk('div', { fontSize: '11px', letterSpacing: '0.1em', color: 'rgba(120,255,170,0.95)', textTransform: 'uppercase', marginBottom: '2px', fontWeight: '600' }, label));
-      // Exactly 3 lines in every scape (reserved, and held to 3; the full text is in the tooltip if ever cut).
-      const val = mk('div', { color: TXT, fontSize: 'clamp(10px, 0.95vw, 13px)', lineHeight: '1.35', height: '4.05em', overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: '3', WebkitBoxOrient: 'vertical', whiteSpace: 'pre-line' }); view.v[k] = val; card.append(val);
-      chain.append(card);
-    });
-    infoBox.append(chain);
-  }
-
-  function fillInfo() {
-    const set = (k, txt) => { const e = view.v[k]; if (e && e.textContent !== txt) { e.textContent = txt; e.title = txt; } };
-    const sc = scape(), L = res.last || {}, dev = ctx.sampleRate, chip = audioPath.chip, n64 = engineNow === 'n64', ps2 = sc.hw === 'ps2';
-    const now = performance.now(), held = now - chordSince, nx = chordTarget(held), due = chordHold - held;
-    set('scape', `${sc.name} · ${n64 ? `N64, ${N64_NAMES[n64Game()]}` : ps2 ? 'PS2' : 'PS1'}`);
-    set('chord', bedRunning ? `${CHORD_NAMES[chord]} · ${mmss(held)}` : 'waiting for traffic');
-    set('next', !bedRunning || !nx.target || nx.target === chord ? (chord === 'home' ? 'stays home for now' : '-')
-      : `${CHORD_NAMES[nx.target]} \u00b7 ${due > 0 ? `${mmss(due)} to ${mmss(due + 60000)}` : `at a lull, by ${mmss(due + 60000)}`}`);
-    const owners = slots.filter(sl => sl.key && !sl.key.includes('#') && sl.level > 0.02).length;
-    set('owners', `${owners} owner${owners === 1 ? '' : 's'}`);
-    set('busiest', devName(lead) || '-');
-    set('traffic', `${res.qa.length} allowed · ${res.qb.length} blocked`);
-    const lvl = v => v == null ? '-' : `${v} dB`;
-    set('level', `${lvl(L.rms)} rms · ${lvl(L.pk)} peak`);
-    { const d = v => v > 0 ? (20 * Math.log10(v * masterGain())).toFixed(1) : '-inf';
-      set('pkmax', `L ${d(needle.pkMax[0])} \u00b7 R ${d(needle.pkMax[1])} dBFS`);
-      // The output guard's own report: whether it's pulling the level down now, and how far under its -1 dBTP
-      // ceiling the loudest true peak has been (since the lab opened or the meters were reset).
-      const now = guardSeen.now ?? 1, under = guardSeen.tp > 0 ? -1 - 20 * Math.log10(guardSeen.tp) : null;
-      set('limiter', now < 0.999 ? `pulling ${(-20 * Math.log10(now)).toFixed(1)} dB now` : `idle${under != null ? ` \u00b7 ${under.toFixed(1)} dB to spare` : ''}`); }
-    set('cpu', `${L.snd ?? '-'} of one core`);
-    set('fps', `${L.fps ?? '-'} fps`);
-    set('latency', `${audioPath.latencyMs} ms${ctx.playoutStats ? ` \u00b7 ${ctx.playoutStats.fallbackFramesEvents} dropouts` : ''}`);
-    // One line each (the full list in the tooltip), so the column stays short enough not to scroll.
-    set('plays0', 'allowed, chord'); set('plays1', 'blocked, shots');
-    if (view.v.plays0) { view.v.plays0.title = 'allowed ships and the chord'; view.v.plays1.title = 'blocked ships, weapons, drones, explosions, and grit'; }
-    for (let c = 0; c < 2; c++) {
-      const lad = view.lad[c], muted = c === AMB ? !mix.friendlies : !mix.enemies, asleep = !!(L.asleep && L.asleep[c]);
-      lad.state = muted ? 'muted' : asleep ? 'asleep' : 'live';
-      lad.bar.style.opacity = lad.state === 'live' ? '1' : '0.4';
-      if (lad.state !== 'live') { lightLadder(lad, 0); const t = lad.state === 'asleep' ? 'sleep' : lad.state; if (lad.label.textContent !== t) lad.label.textContent = t; }
-      if (n64) set('ram' + c, `${Math.round(Math.max(0, ramUsed[c] - 0x1010) / 1024)} KB`);
-      set('room' + c, n64 ? (() => { const g = window.PhN64.GAMES[n64Game()]; const i = n64Room(c === AMB ? 'amb' : 'act'); return ((g.settings[i] || [])[6] || `setting ${i}`).split(',')[0]; })() // (the game's own name for the setting, to its first comma)
-                          : window.PH_SPU_TABLES.REVERB_PRESETS[c === AMB ? mix.ambienceRoom : mix.actionRoom].name);
-      if (!n64) set('wet' + c, String(c === AMB ? mix.ambienceWash : mix.actionWash));
-    }
-    if (view.map) fillMaps();
-    if (hwBadge) hwBadge.title = n64 ? `The N64's RSP running ${window.PhN64.GAMES[n64Game()].name}'s sound driver: its output rate and reverb settings` : engineNow === 'ps2'
-      ? 'Driven through the SPU2\'s own register map (1F900000h, core 1 at +400h), 20-bit halfword addresses, one 2 MB sound RAM for both cores'
-      : 'Two PS1 SPUs, each driven through its own register map (1F801C00h), 16-bit addresses, 512 KB of sound RAM each';
-    if (engineNow === 'ps2') { set('ensemble', '8 s loops, 0.25 to 0.5 Hz'); view.v.ensemble.title = 'The ambience pads are 8 s loops: the tone breathes at 0.5 Hz (every 2 s), its overtones slower, at 0.375 and 0.25 Hz, so the color turns inside each breath'; }
-    if (hwBadge) hwBadge.textContent = n64 ? `N64 RSP \u00b7 ${window.PhN64.GAMES[n64Game()].name}` : ps2 ? 'PlayStation 2 SPU2 \u00b7 2 MB shared' : 'PlayStation SPU \u00d7 2';
-    // Short lines (about 12 characters), so every card fits its three lines down to narrow windows.
-    set('samples', n64 ? '4-bit VADPCM\nmade at\n25.6 kHz' : `4-bit ADPCM${ps2 ? '\n8 s loops' : ''}`);
-    set('pitch', n64 ? 'RSP 4-tap\nresampler' : '4-point\nGaussian');
-    set('env', n64 ? 'mixer ramps\n8 samples' : 'hardware\nADSR');
-    // N64 reverb: the game's ring buffer with decay; leak and low-pass only where its settings use them.
-    let n64verb = '';
-    if (n64) {
-      const g = window.PhN64.GAMES[n64Game()], rooms = ['amb', 'act'].map(s => g.settings[n64Room(s)]).filter(Boolean);
-      const leak = rooms.some(r => r[2] || r[3]), lp = rooms.some(r => r[4] || r[5]);
-      n64verb = `EAD ring\ndecay${leak ? ', leak' : ''}${lp ? '\n8-tap LP' : ''}`;
-    }
-    set('verb', n64 ? n64verb : ps2 ? 'per core\nambience\n\u2192 action' : 'one per chip');
-    set('mixing', n64 ? '16-bit in\nfloat mix' : 'float\nno rounding');
-    set('hp', '14 Hz\n4th-order');
-    set('clock', Math.abs(dev - chip) < 1 ? `${dev / 1000} kHz\nnative${engineNow === 'ps2' && chip !== 48000 ? '\n(PS2: 48)' : ''}` : `${+(chip / 1000).toFixed(3)} \u2192\n${dev / 1000} kHz\nKaiser sinc`);
-    set('limit', '\u22121 dBTP\ntrue peak\ntransparent');
-    // Home's bass is the busiest owner's note dropped to 40-100 Hz: show the sub voice sounding now, if any.
-    if (view.chordCards.home) {
-      let s = null; for (const sl of slots) if (sl.key && /#sub$/.test(sl.key) && sl.level > 0.02 && (!s || sl.level > s.level)) s = sl;
-      const txt = s ? `bass ${noteName(s.hz)} \u00b7 ${s.hz.toFixed(1)} Hz` : 'bass -';
-      if (view.chordCards.home.bassLine.textContent !== txt) view.chordCards.home.bassLine.textContent = txt;
-    }
-    // Chord cards: playing glows green, the next one is marked amber with its countdown.
-    for (const [name, { card, tag }] of Object.entries(view.chordCards)) {
-      const state = name === chord && bedRunning ? 'playing' : bedRunning && nx.target === name && name !== chord ? 'next' : 'idle';
-      const t2 = state === 'playing' ? '\u25B6 PLAYING' : state === 'next' ? 'NEXT' : '';
-      if (tag.textContent !== t2) tag.textContent = t2;
-      if (card.dataset.state === state) continue;
-      card.dataset.state = state;
-      tag.style.color = state === 'playing' ? 'rgba(120,255,170,1)' : 'rgba(240,180,76,0.95)';
-      card.style.borderColor = state === 'playing' ? 'rgba(50,215,120,0.85)' : state === 'next' ? 'rgba(240,180,76,0.6)' : RULE;
-      card.style.borderStyle = state === 'next' ? 'dashed' : 'solid';
-      card.style.background = state === 'playing' ? 'rgba(50,215,120,0.12)' : 'rgba(8,11,16,0.92)';
-      card.style.boxShadow = state === 'playing' ? '0 0 14px rgba(50,215,120,0.35), inset 0 0 12px rgba(50,215,120,0.12)' : 'none';
-    }
-    if (view.prog) view.prog.style.width = (bedRunning ? 100 * clamp01(held / chordHold) : 0).toFixed(1) + '%';
-    // The configured trim (what the master gain is set to), not its value mid-glide during a switch.
-    { const tr = 20 * Math.log10(mix.master) + (ps2 && !n64 ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb();
-      const db = x => `${x >= 0 ? '+' : '\u2212'}${Math.abs(x).toFixed(1)} dB`;
-      // One item per line (the card holds three): the rate and the output trim.
-      set('out', [`${dev / 1000} kHz float`, Math.abs(tr) > 0.05 ? `trim ${db(tr)}` : ''].filter(Boolean).join('\n')); }
-  }
-
-  let liveLast = 0;
-  function liveTick() {
-    if (panel.style.display === 'none' || !ctx || !view || view.sig === 'off') return;
-    const now = performance.now();
-    vuStep(now); vuDraw(now); specDraw(now);
-    if (now - liveLast < 45) return;
-    liveLast = now;
-    for (const lad of view.lad) {
-      if (!lad || lad.state !== 'live') continue;
-      const n = lightVoices(lad);
-      const s = `${n}/24`; if (lad.label.textContent !== s) lad.label.textContent = s;
-    }
-  }
-
-  function updateInfo() {
-    if (!infoBox) return;
-    if (soundBox && soundBox.checked !== on) soundBox.checked = on;
-    if (scapeSel && scapeSel.value !== mix.scape) scapeSel.value = mix.scape; // a scape set from elsewhere
-    resText(); // refresh the once-a-second numbers here too, so they're current before the chord starts
-    const sig = ctx ? `${engineNow}|${scape().hw}|${engineNow === 'n64' ? n64Game() : ''}` : 'off';
-    if (!view || view.sig !== sig || !infoBox.firstChild) buildInfo(sig);
-    if (sig !== 'off') fillInfo();
-  }
-  setInterval(() => { if (panel.style.display !== 'none') updateInfo(); }, 1000);
-  gear.addEventListener('click', () => { const open = panel.style.display === 'none'; if (open) buildPanel(); panel.style.display = open ? 'block' : 'none'; });
-  // A faint readout of the current chord (and how long it has held), bottom right just above the HUD.
-  // It stays visible when the HUD auto-hides, dropping to the bottom edge instead.
-  // Resource readout, left of the chord: what is using the machine, and which part. Frame costs come
-  // from timing every animation-frame callback (the game's tick, the background's draw, this page's
-  // own UI); the sound's comes from the audio thread timing itself. Updated once a second.
-  const res = { sndBusy: 0, sndDt: 0, asleep: [0, 0], frames: 0, ms: { game: 0, background: 0, 'sound UI': 0, other: 0 }, since: performance.now(), text: '',
-                qa: [], qb: [], peak: 0, ms2: 0, n2: 0 };
-  // The Sound lab's live meters, from every 20 ms status: sounding voices per chip, and each side's
-  // level (mean square) and peak for the VU pair, whose PEAK lamps latch here.
-  const live = { v: [0, 0], lr: [0, 0, 0, 0, 0], win: [[], []], winX: [], spk: [0, 0], led: [-1e9, -1e9] };
-  function liveFeed(m) {
-    for (let c = 0; c < CORES; c++) { let n = 0; for (let k = 0; k < 24; k++) if (env[c * 24 + k] > 0x40) n++; live.v[c] = n; }
-    if (m.lr) {
-      live.lr = m.lr; const now = performance.now();
-      live.winX.push(m.lr[4] || 0); if (live.winX.length > 15) live.winX.shift();
-      for (let c = 0; c < 2; c++) { live.win[c].push(m.lr[c]); if (live.win[c].length > 15) live.win[c].shift(); live.spk[c] = m.lr[2 + c] * CHIP_TRIM; if (m.lr[2 + c] * outGain() > PEAK_LAMP) live.led[c] = now; }
-    }
-  }
-  {
-    const raf = window.requestAnimationFrame.bind(window);
-    const label = cb => cb.name === 'tick' ? 'game' : cb.name === 'draw' ? 'background' : cb.name === 'followHud' ? 'sound UI' : 'other';
-    window.requestAnimationFrame = cb => raf(ts => { const a = performance.now(); try { cb(ts); } finally { res.ms[label(cb)] += performance.now() - a; if (cb.name === 'followHud') res.frames++; } });
-  }
-  function resText() {
-    const now = performance.now(), secs = (now - res.since) / 1000;
-    if (secs < 1) return res.text;
-    const f = Math.max(1, res.frames), ms = k => (res.ms[k] / f).toFixed(1);
-    const snd = res.sndDt > 0 ? (100 * res.sndBusy / res.sndDt).toFixed(1) + '%' : '-';
-    let v0 = 0, v1 = 0; for (let n = 0; n < 24; n++) { if (env[n] > 0x40) v0++; if (env[24 + n] > 0x40) v1++; }
-    const chip = (v, z) => z ? 'zz' : String(v);
-    const mem = performance.memory ? ' \u00b7 heap ' + Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB' : '';
-    const fps = Math.round(res.frames / secs), vs = `${chip(v0, res.asleep[0])}+${chip(v1, res.asleep[1])}`;
-    // What the sound is responding to and putting out: queries a minute (the data), how many owners
-    // are holding the chord, the output level after the chip trim, the scape, the device rate, the
-    // Bluetooth/output lead, and dropouts (Chrome reports them).
-    for (const q of [res.qa, res.qb]) while (q.length && now - q[0] > 60000) q.shift();
-    const owners = slots.filter(sl => sl.key && !sl.key.includes('#') && sl.level > 0.02).length;
-    const db = v => v > 0 ? Math.round(20 * Math.log10(v * outGain())) : -120;
-    const rms = res.n2 ? db(Math.sqrt(res.ms2 / res.n2)) : -120, pk = db(res.peak);
-    const drops = ctx && ctx.playoutStats ? ` \u00b7 dropouts ${ctx.playoutStats.fallbackFramesEvents}` : '';
-    const lead = Math.round(ahead());
-    res.last = { snd, v0: res.asleep[0] ? 'asleep' : v0, v1: res.asleep[1] ? 0 : v1, n0: v0, n1: v1, fps, asleep: res.asleep.slice(), rms, pk };
-    res.text = innerWidth < 760
-      ? `${fps}fps g${ms('game')} bg${ms('background')} snd${snd} v${vs} ${res.qa.length}+${res.qb.length}/m ${rms}dB  `
-      : `${scape().name} \u00b7 ${engineNow === 'n64' ? `N64 ${N64_NAMES[n64Game()]}` : scape().hw === 'ps2' ? 'PS2 chained' : 'PS1'} \u00b7 ${ctx ? ctx.sampleRate / 1000 : '-'} kHz \u00b7 ${res.qa.length} allowed + ${res.qb.length} blocked /min${trafficTag() ? ` (${trafficTag()})` : ''} \u00b7 chord ${owners} owners \u00b7 out ${rms} dB (peak ${pk})${lead ? ` \u00b7 lead ${lead} ms` : ''}${drops}\n` +
-        `${fps} fps \u00b7 game ${ms('game')} \u00b7 bg ${ms('background')} ms/frame \u00b7 sound ${snd} cpu, voices ${vs}${mem}   `;
-    res.frames = 0; res.sndBusy = 0; res.sndDt = 0; for (const k in res.ms) res.ms[k] = 0; res.since = now; res.peak = 0; res.ms2 = 0; res.n2 = 0;
-    return res.text;
-  }
-  const chordTag = document.createElement('div');
-  css(chordTag, { position: 'fixed', right: '14px', bottom: 'calc(var(--hud-h, 0px) + 10px)', zIndex: 9998, font: '12px ui-monospace, monospace',
-                  color: '#d7e1f8', opacity: '0.35', pointerEvents: 'none', display: 'none', letterSpacing: '0.04em', whiteSpace: 'pre' });
-  document.addEventListener('DOMContentLoaded', () => document.body.append(btn, gear, panel, chordTag));
-  // Sit just above the HUD (its height is the --hud-h CSS variable) and follow its auto-hide:
-  // fade and slide away with it, and keep it up while the Mix panel is open, like its menus.
-  (function followHud() {
-    const hud = window.HUD, h = hud && hud.hideT ? hud.hideT : 0;
-    if (hud && panel.style.display !== 'none') hud.revealAt = performance.now();
-    const op = String(1 - h), pe = h > 0.5 ? 'none' : 'auto';
-    for (const el of [btn, gear, panel]) { if (el.style.opacity !== op) el.style.opacity = op; if (el.style.pointerEvents !== pe) el.style.pointerEvents = pe; }
-    const show = on && bedRunning ? 'block' : 'none';
-    if (chordTag.style.display !== show) chordTag.style.display = show;
-    if (show === 'block') {
-      const secs = Math.max(0, Math.floor((performance.now() - chordSince) / 1000));
-      const txt = '\u266A ' + CHORD_NAMES[chord] + '  ' + Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
-      const full = resText() + txt;
-      if (chordTag.textContent !== full) chordTag.textContent = full;
-      const bottom = `calc(var(--hud-h, 0px) * ${(1 - h).toFixed(3)} + 10px)`;
-      if (chordTag.style.bottom !== bottom) chordTag.style.bottom = bottom;
-    }
-    liveTick();
-    requestAnimationFrame(followHud);
-  })();
-
+  // ── Start, stop, and the SETTINGS window's controls ─────────────────────
   let reviveHooked = false, revive = () => {};
   async function start() {
     engineNow = ENGINE();
@@ -1950,21 +1269,19 @@
     // switching crossfades the two paths over about 50 ms. The meters and the recorder see the stereo mix.
     stereoOut = ctx.createGain(); monoOut = ctx.createGain();
     monoOut.channelCount = 1; monoOut.channelCountMode = 'explicit'; monoOut.channelInterpretation = 'speakers';
+    // A device that reports one output channel plays mono; anything else gets the stereo mix (built to sum cleanly).
+    mix.mono = ctx.destination.maxChannelCount === 1;
     stereoOut.gain.value = mix.mono ? 0 : 1; monoOut.gain.value = mix.mono ? 1 : 0;
     guard.connect(stereoOut); guard.connect(monoOut); stereoOut.connect(ctx.destination); monoOut.connect(ctx.destination);
-    // The Sound lab's spectrum taps the final output (it's only read while the lab is open).
-    analyser = ctx.createAnalyser(); analyser.fftSize = 8192; analyser.smoothingTimeConstant = 0.5; guard.connect(analyser);
-    // The recorder keeps the last 15 s of what is played, for the Sound lab's Save button.
-    try { recNode = new AudioWorkletNode(ctx, 'ph-rec', { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit', processorOptions: { seconds: 15 } }); guard.connect(recNode); } catch { recNode = null; }
     // Status arrives 50 times a second on the audio thread's own clock, which keeps running when the
     // tab is hidden (browser timers don't), so the chord keeps evolving and fading correctly.
     node.port.onmessage = e => {
       const m = e.data;
       if (m.op === 'hello') {
         workletVersion = m.version || 0;
-        if (workletVersion !== WORKLET_VERSION) { btn.textContent = '\u266A Sound: reload (stale files)'; console.warn('SPU: worklet version', workletVersion, 'expected', WORKLET_VERSION); }
+        if (workletVersion !== WORKLET_VERSION) { failed = 'stale'; console.warn('SPU: worklet version', workletVersion, 'expected', WORKLET_VERSION); }
       }
-      else if (m.op === 'status') { env.set(m.env); res.ign = m.ign || 0; liveFeed(m); res.sndBusy += m.busy || 0; res.peak = Math.max(res.peak, m.peak || 0); res.ms2 += m.ms || 0; res.n2++; res.sndDt += m.dt || 20; res.asleep = m.asleep || res.asleep; if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
+      else if (m.op === 'status') { env.set(m.env); if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
       else if (m.op === 'error') console.warn('SPU:', m.message);
     };
     // Encoded instruments are kept per engine and rate: encoding the N64 set took about 0.9 s on the main
@@ -2021,7 +1338,6 @@
     room[0] = room[1] = null;
     applyMix();
     startBed();
-    if (panel.style.display !== 'none') buildPanel();
   }
 
   // Rebuild everything at a new rate (from the Mix panel), keeping sound on if it was.
@@ -2035,25 +1351,44 @@
     const wasOn = on;
     bedRunning = false;
     if (ctx) { try { await ctx.close(); } catch {} }
-    ctx = null; node = null; analyser = null; guard = null; recNode = null; on = false; chainOn = false;
+    ctx = null; node = null; guard = null; on = false; chainOn = false;
     env.fill(0); busyUntil.fill(0); offAt.fill(0); prio.fill(0);
     non[0] = non[1] = eon[0] = eon[1] = 0;
     if (wasOn) { await start(); on = true; await ctx.resume(); }
-    btn.textContent = on ? '\u266A Sound: on' : '\u266A Sound: off';
-    buildPanel();
   }
 
-  btn.addEventListener('click', async () => {
+  // On or off. Starting needs a click or tap somewhere in the page's history (the browser's rule);
+  // without one the audio waits, and the next tap anywhere starts it (see revive above).
+  let starting = false, failed = '';
+  async function setOn(v) {
     try {
-      if (!ctx) await start();
-      on = !on;
-      if (on) await ctx.resume(); else await ctx.suspend();
-      btn.textContent = on ? '♪ Sound: on' : '♪ Sound: off';
-    } catch (err) {
-      btn.textContent = '♪ Sound failed';
-      console.warn('Sound could not start:', err);
-    }
-  });
+      if (v) {
+        if (!ctx) { starting = true; await start(); }
+        on = true; failed = failed === 'stale' ? failed : '';
+        await ctx.resume().catch(() => {});
+      } else if (ctx) { on = false; await ctx.suspend(); }
+    } catch (err) { failed = 'error'; console.warn('Sound could not start:', err); }
+    starting = false;
+  }
+  const state = () => failed ? failed : starting ? 'starting' : !on ? 'off' : ctx && ctx.state === 'running' ? 'on' : 'waiting';
+  // Volume only ever cuts: 0 dB is the measured level, lower is quieter, nothing goes above it.
+  function setVolume(db) { volDb = Math.max(-60, Math.min(0, +db || 0)); applyMix('master'); }
+  function setPlays(enemies, friendlies) { mix.enemies = !!enemies; mix.friendlies = !!friendlies; saveMix(); applyMix('mode'); }
+  // What the chip is doing right now, for the SETTINGS window's live view: each voice's envelope level
+  // (from the audio thread's 50-a-second status, so reading it costs nothing) and a line of real facts.
+  const ROOM_NAMES = { room: 'Room', studio_small: 'Small studio', studio_medium: 'Medium studio', studio_large: 'Large studio',
+                       hall: 'Hall', half_echo: 'Half echo', space_echo: 'Space echo' };
+  function chipView() {
+    const kb = b => Math.round(b / 1024);
+    const hw = engineNow === 'n64' ? 'N64 RSP' : engineNow === 'ps2' ? 'PS2 SPU2, 2 cores' : '2 \u00d7 PS1 SPU';
+    const rows = engineNow === 'ps2' ? ['CORE 0', 'CORE 1'] : ['AMB', 'ACT'];
+    const verb = engineNow === 'n64' ? 'game reverb' : (ROOM_NAMES[mix.actionRoom] || 'reverb') + ' reverb';
+    const ram = engineNow === 'ps2' ? `samples ${kb(ramUsed[AMB] - PS2_SAMPLES)} / ${kb(PS2_SAMPLE_END - PS2_SAMPLES)} KB`
+              : engineNow === 'n64' ? `samples ${kb(Math.max(ramUsed[AMB], ramUsed[ACT]))} / 512 KB`
+              : `samples ${kb(Math.max(ramUsed[AMB], ramUsed[ACT]) - 0x1010)} / ${kb(0x80000 - 0xF6C0 - 0x1010)} KB`;
+    const rate = audioPath.chip ? `${+(audioPath.chip / 1000).toFixed(1)} kHz` : '';
+    return { env, rows, voices: 24, facts: ctx ? [hw, verb, rate, ram].filter(Boolean).join(' \u00b7 ') : '' };
+  }
 
   // debug(): a snapshot for checking the preview live (worklet version, sounding voices per core).
   const switchLog = []; // recent scape switches, for the recorder's notes
@@ -2076,6 +1411,7 @@
     return ms > 0 ? Math.min(400, ms) : 0;
   }
   window.PhSound = { ship, shot, boom, missile, drone, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
+    setOn, state, setVolume, setPlays, chipView, scape: () => mix.scape, loaded: true,
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
     setScape,
     tryChord: name => (name in CHORDS ? auditionChord(name) : Object.keys(CHORDS)) };
