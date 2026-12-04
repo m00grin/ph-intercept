@@ -480,7 +480,7 @@
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -899,7 +899,7 @@
   }
   // Home is the center: an away chord holds 4-7 minutes and then always comes home; home holds 5-8
   // minutes, then goes to the chord of the busiest device that has one (the next busiest if the
-  // busiest maps to home). If every active device maps home, after 12 minutes it goes to Fmaj13
+  // busiest maps to home). If every active device maps home, after 12 minutes (Crystal 8) it goes to Fmaj13
   // anyway, so it never sits on one chord forever. Changes wait for a lull.
   const deviceChord = d => DEVICE_CHORDS[fnv1a(d + '#chord') % DEVICE_CHORDS.length];
   // Where the chord goes next, and which device pulls it there (shared with the Sound lab readout).
@@ -908,7 +908,7 @@
     if (chord !== 'home') return { target: 'home', by: '' };
     const sw = c => (scape().chordSwap || {})[c] || c;
     for (const [d] of [...devices].filter(([, e]) => e > 1).sort((a, b) => b[1] - a[1])) { const c = sw(deviceChord(d)); if (c !== 'home') return { target: c, by: d }; }
-    return { target: held > 720000 ? (scape().fallback || 'F') : null, by: '' };
+    return { target: held > (scape().fallbackAfter || 720000) ? (scape().fallback || 'F') : null, by: '' };
   }
   function nextChord(nowMs) {
     const ranked = [...devices].filter(([, e]) => e > 1).sort((a, b) => b[1] - a[1]);
