@@ -455,7 +455,10 @@
     // brighter (Em7b6(11) gives way to D9sus4).
     crystal: { name: 'Crystal', hw: 'n64', game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
-               mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.12, tilt: -0.5 } },
+               // Baddies and shots +2 dB, booms +1 dB, and more of the action room (0.12 -> 0.20): they sat flat
+               // under Crystal's bright chord (Michael, 2026-12-03: "livened up a little bit").
+               mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.2, tilt: -0.5,
+                      blocked: 1.26, shots: 1.26, explosions: 1.12 } },
   };
   const MIX_BASE = { master: 1, ambience: 1, blocked: 1, shots: 1, explosions: 1, grit: 1, width: 1, rate: 'auto', v: 2,
                  scape: 'nebula', enemies: true, friendlies: true };
@@ -1349,7 +1352,7 @@
   // Switching scapes swaps the whole chip. The old one keeps playing while the new one is built, then
   // they cross over equal-power (sine in, cosine out) over XFADE_S, so the level never dips or bumps,
   // and the old chip is closed once it's silent. Switches queue, so fast clicking stays clean.
-  const XFADE_S = 3;
+  const XFADE_S = 1.8;
   let fadingIn = false, switchQueue = Promise.resolve();
   const fadingOut = new Set();
   const curve = (from, to, shape) => Float32Array.from({ length: 64 }, (_, i) => from + (to - from) * shape(i / 63));

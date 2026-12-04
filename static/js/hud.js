@@ -52,22 +52,29 @@
     frame(ctx, x, y, w, h, o = {}) {
       x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
       const a = o.arm || 8, t = 2;
+      // Every piece is its own rectangle with no overlaps, so translucent strokes never double up.
       if (o.edge !== false) {
         ctx.fillStyle = 'rgba(140,160,175,0.16)';
-        ctx.fillRect(x, y, w, 1); ctx.fillRect(x, y + h - 1, w, 1);
-        ctx.fillRect(x, y + 1, 1, h - 2); ctx.fillRect(x + w - 1, y + 1, 1, h - 2);
+        ctx.fillRect(x + a, y, w - 2 * a, 1); ctx.fillRect(x + a, y + h - 1, w - 2 * a, 1);
+        ctx.fillRect(x, y + a, 1, h - 2 * a); ctx.fillRect(x + w - 1, y + a, 1, h - 2 * a);
       }
       ctx.fillStyle = 'rgba(160,180,200,0.55)';
-      ctx.fillRect(x, y, a, t);             ctx.fillRect(x, y, t, a);
-      ctx.fillRect(x + w - a, y, a, t);     ctx.fillRect(x + w - t, y, t, a);
-      ctx.fillRect(x, y + h - t, a, t);     ctx.fillRect(x, y + h - a, t, a);
-      ctx.fillRect(x + w - a, y + h - t, a, t); ctx.fillRect(x + w - t, y + h - a, t, a);
+      ctx.fillRect(x, y, a, t);             ctx.fillRect(x, y + t, t, a - t);
+      ctx.fillRect(x + w - a, y, a, t);     ctx.fillRect(x + w - t, y + t, t, a - t);
+      ctx.fillRect(x, y + h - t, a, t);     ctx.fillRect(x, y + h - a, t, a - t);
+      ctx.fillRect(x + w - a, y + h - t, a, t); ctx.fillRect(x + w - t, y + h - a, t, a - t);
     },
     // Pointer for rows that open more: a small solid pixel triangle (like the font's own glyphs).
     arrow(ctx, x, cy, color) {
       ctx.fillStyle = color;
       x = Math.round(x); const y = Math.round(cy);
       for (let i = 0; i < 5; i++) ctx.fillRect(x + i, y - 4 + i, 1, 9 - 2 * i);
+    },
+    // Vertical middle of a line of text drawn at baselineY in the current font, from the glyphs'
+    // real ink (the pixel font sits high in its em box), so an arrow beside it lines up exactly.
+    inkMid(ctx, text, baselineY) {
+      const m = ctx.measureText(text);
+      return baselineY - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
     },
     iconBox(x, rowY, rowH, side = 1) {
       const h = rowH - 8;
@@ -417,7 +424,7 @@
           ctx.textAlign = 'left';
           ctx.fillStyle = _bgHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
           ctx.fillText('BACKGROUND', smX + 12, siy + 19);
-          HUD.arrow(ctx, smX + smw - 16, siy + smItemH / 2, _bgHov ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
+          HUD.arrow(ctx, smX + smw - 16, HUD.inkMid(ctx, 'BACKGROUND', siy + 19), _bgHov ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
           HUD.settingsMenuItems.push({ key: 'bg-mode', hitbox: _bgHb });
           _bgModeRowY = siy;
           siy += smItemH;
@@ -432,12 +439,14 @@
           ctx.textAlign = 'left';
           ctx.fillStyle = rowHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
           ctx.fillText('READ TIME', smX + 12, siy + 19);
-          // Each level gets a wide target (zoneW), not just its thin bar, so it's easy to hit by touch.
-          const n = S.readLevels, barW = 7, zoneW = 24, base = siy + smItemH / 2 + 7;
-          const z0 = smX + smw - 6 - n * zoneW;
+          // The bars stay compact; each one's target reaches halfway to its neighbors and well past the
+          // outer bars, so a level is easy to hit by touch.
+          const n = S.readLevels, barW = 6, gap = 5, base = siy + smItemH / 2 + 7;
+          const x0 = smX + smw - 12 - (n * barW + (n - 1) * gap);
           for (let i = 0; i < n; i++) {
-            const bx = Math.round(z0 + i * zoneW + (zoneW - barW) / 2), bh = 6 + i * 4;
-            const hb = { x: z0 + i * zoneW, y: siy, w: zoneW, h: smItemH };
+            const bx = x0 + i * (barW + gap), bh = 6 + i * 4;
+            const left = i === 0 ? bx - 14 : bx - gap / 2, right = i === n - 1 ? smX + smw : bx + barW + gap / 2;
+            const hb = { x: left, y: siy, w: right - left, h: smItemH };
             const hov = _in(hb), on = i <= S.readLevel;
             ctx.fillStyle = on ? (hov ? 'rgba(80,240,150,1)' : 'rgba(50,215,120,0.85)')
                                : (hov ? 'rgba(135,140,155,0.55)' : 'rgba(30,32,40,0.55)');
@@ -467,8 +476,9 @@
           ctx.textAlign = 'left';
           ctx.font = `${_fSub}px "Press Start 2P", monospace`;
           ctx.fillStyle = hov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
-          ctx.fillText('SETTINGS', tx, own ? siy + 19 : hb.y + hb.h / 2 + Math.round(_fSub / 2));
-          HUD.arrow(ctx, smX + smw - 16, hb.y + hb.h / 2, hov ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
+          const by = own ? siy + 19 : hb.y + hb.h / 2 + Math.round(_fSub / 2);
+          ctx.fillText('SETTINGS', tx, by);
+          HUD.arrow(ctx, smX + smw - 16, HUD.inkMid(ctx, 'SETTINGS', by), hov ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
           HUD.settingsMenuItems.push({ key: 'settings', hitbox: hb });
           if (own) siy += smItemH;
         }
@@ -539,7 +549,7 @@
                             : hov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.6)';
               ctx.fillText(opt.label, fx + 24, cy);
               if (opt.arrow) {
-                HUD.arrow(ctx, fx + fw - 14, cy - 1, hov || S.bgSkyOpen ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
+                HUD.arrow(ctx, fx + fw - 14, HUD.inkMid(ctx, opt.label, cy), hov || S.bgSkyOpen ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
               }
               return { key: opt.key, hitbox: hb, disabled };
             });

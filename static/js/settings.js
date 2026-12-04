@@ -14,9 +14,9 @@
   ];
   const VOL_MIN = -40;
   // What a voice is playing (the engine's voice roles) and its light color: the bed's chord and bass,
-  // allowed traffic, blocked ships, and shots and hits.
+  // friendlies, baddies, and shots and hits.
   const ROLE_RGB = { 1: '80,220,150', 2: '150,120,255', 3: '110,180,255', 5: '255,110,80', 6: '255,205,90' };
-  const ROLE_KEYS = [[1, 'CHORD'], [2, 'BASS'], [3, 'FRIENDLIES'], [5, 'BLOCKED'], [6, 'SHOTS']];
+  const ROLE_KEYS = [[1, 'CHORD'], [2, 'BASS'], [3, 'FRIENDLIES'], [5, 'BADDIES'], [6, 'SHOTS']];
 
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -128,7 +128,7 @@
     const saved = mixPref();
     let enemies = saved.enemies !== false, friendlies = saved.friendlies !== false;
     const plays = () => { if (window.PhSound.loaded) window.PhSound.setPlays(enemies, friendlies); else setMixPref({ enemies, friendlies }); };
-    const r1 = h('div', 'set-row'); r1.append(h('span', null, 'BLOCKED SHIPS'), pill(enemies, 'Blocked ships', v => { enemies = v; plays(); }));
+    const r1 = h('div', 'set-row'); r1.append(h('span', null, 'BADDIES'), pill(enemies, 'Baddies', v => { enemies = v; plays(); }));
     const r2 = h('div', 'set-row'); r2.append(h('span', null, 'FRIENDLIES'), pill(friendlies, 'Friendlies', v => { friendlies = v; plays(); }));
     body.append(r1, r2, h('div', 'set-hr'));
 
