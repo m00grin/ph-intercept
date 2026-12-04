@@ -435,7 +435,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -453,7 +453,7 @@
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+    crystal: { name: 'Crystal', hw: 'n64', bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02 }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -870,12 +870,21 @@
   // (by name), then steps aside (a 4 s fade) and rests 12 to 20 s, so constantly busy owners take turns instead of
   // droning one note.
   const softFor = owner => { const S = scape().soft; return S[fnv1a(owner) % S.length]; };
+  // How each mood's chord moves: how long an owner's voice holds before resting, how long it rests, how
+  // slowly a resting voice fades (time constant), and how far down it must fade before its owner can come
+  // back. Each owner keeps its own place in the range (hf, rf), so voices don't all turn over together.
+  // Nebula moves a little and stays soft, Deep space is the slowest, Crystal moves the most (Michael, 2026-12-03).
+  // (Nebula keeps the 12-20 s hold: 10-16 s pushed its busy-traffic loudest 3 s up 2.8 dB.)
+  const BED_DEFAULT = { hold: [12000, 8000], rest: [12000, 8000], restTau: 6000, back: 0.015 };
+  const bedOf = () => scape().bed || BED_DEFAULT;
+  const holdOf = x => bedOf().hold[0] + x.hf * bedOf().hold[1];
+  const restOf = x => bedOf().rest[0] + x.rf * bedOf().rest[1];
   function feedBed(owner, inst, semi) {
     let x = energy.get(owner);
     if (!x) {
       const H = fnv1a(owner + '#bed');
       x = { e: 0, inst, down: (H & 1) ? 12 : 0, cents: (H >>> 3) % 7 - 3, notes: new Map(),
-            hold: 12000 + (H >>> 6) % 8000, rest: 12000 + (H >>> 12) % 8000, since: 0, restUntil: 0 };
+            hf: ((H >>> 6) % 8000) / 8000, rf: ((H >>> 12) % 8000) / 8000, since: 0, restUntil: 0 };
       energy.set(owner, x);
     }
     x.e += 1;
@@ -894,19 +903,18 @@
     const now = performance.now();
     for (const sl of slots) {
       const x = sl.key && energy.get(sl.key);
-      if (x && sl.target > 0 && now - x.since > x.hold) {
-        x.restUntil = now + x.rest;
+      if (x && sl.target > 0 && now - x.since > holdOf(x)) {
+        x.restUntil = now + restOf(x);
         for (const other of slots) if (other.key === sl.key || (other.key || '').startsWith(sl.key + '#')) other.resting = true;
       }
     }
     // Friendlies off: the chord fades out (and the ambience chip goes to sleep once it's silent).
     // An owner whose rest is over but whose last voice is still fading out sits this pass out, so a rest
     // is a real breath: without it, a slow fade outlasting the rest carried the same tone on for minutes.
-    // Only while at least two other voices above 100 Hz are holding the chord, so it never thins to nothing.
-    const holding = slots.filter(sl => sl.key && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
-    // Every mood (Michael, 2026-12-03: single notes droned on too long in all three; one voice measured holding
-    // for over 3 minutes, its rest never reaching silence before its owner came back).
-    const fading = new Set(); if (holding >= 2) for (const sl of slots) if (sl.key && sl.resting && !sl.key.includes('#') && sl.level >= 0.003) fading.add(sl.key);
+    // Always, in every mood (Michael, 2026-12-03: single notes droned on too long in all three; one voice held
+    // for over 3 minutes because a rest never got low before its owner came back). The voice only has to reach its
+    // mood's floor (bed.back), not silence, so a rest dips low without the chord going quiet.
+    const fading = new Set(); for (const sl of slots) if (sl.key && sl.resting && !sl.key.includes('#') && sl.level >= bedOf().back) fading.add(sl.key);
     const ranked = !mix.friendlies ? [] : [...energy].filter(([k, x]) => x.e > 0.15 && now >= x.restUntil && !fading.has(k)).sort((a, b) => b[1].e - a[1].e).slice(0, chord === 'home' ? 5 : 4);
     const want = new Map();
     // An owner's chord voice takes the current scape's timbre for that owner (as its notes do), not the one it was
@@ -1048,7 +1056,7 @@
       const old = slots.filter(sl => sl.target > 0 && !(sl.key || '').startsWith('chord#') && sl.audibleSince && nowMs - sl.audibleSince > 40000).sort((a, b) => bright(b) - bright(a))[0];
       if (old) {
         const x = energy.get((old.key || '').split('#')[0]);
-        if (x) x.restUntil = nowMs + x.rest;
+        if (x) x.restUntil = nowMs + restOf(x);
         old.target = 0; old.resting = true;
       }
     }
@@ -1057,7 +1065,7 @@
       if (!sl.loneSince) sl.loneSince = nowMs;
       else if (nowMs - sl.loneSince > 6000) {
         const x = energy.get((sl.key || '').split('#')[0]);
-        if (x) x.restUntil = nowMs + x.rest; // the owner rests, so the next chord pass keeps it out
+        if (x) x.restUntil = nowMs + restOf(x); // the owner rests, so the next chord pass keeps it out
         sl.target = 0; sl.resting = true;
       }
     } else for (const sl of slots) sl.loneSince = 0;
@@ -1068,7 +1076,7 @@
     for (const sl of slots) {
       const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
       // Friendlies switched off: a quick fade (0.9 dB steps, about 1.2 s to silence, still no ticks).
-      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? 3000 : 10000;
+      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? bedOf().restTau : 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
       else next = Math.max(sl.level / maxStep, Math.min(sl.level * maxStep, next));
@@ -1378,6 +1386,7 @@
     switchQueue = switchQueue.then(async () => {
       if (!ctx || !on || ctx.state !== 'running') return restart();
       const old = { ctx, node, master };
+      switching = true;
       old.node.port.onmessage = null; // the new chip's status drives the bed and the lights from here
       fadingIn = true;
       bedRunning = false;
@@ -1385,7 +1394,8 @@
       env.fill(0); busyUntil.fill(0); offAt.fill(0); prio.fill(0);
       non[0] = non[1] = eon[0] = eon[1] = 0;
       try { await start(); await ctx.resume(); }
-      catch (err) { fadingIn = false; ctx = old.ctx; node = old.node; master = old.master; throw err; }
+      catch (err) { fadingIn = false; switching = false; ctx = old.ctx; node = old.node; master = old.master; throw err; }
+      switching = false;
       glideTo(master.gain, ctx, x => Math.sin(x * Math.PI / 2), masterTarget());
       glideTo(old.master.gain, old.ctx, x => 1 - Math.cos(x * Math.PI / 2), 0);
       fadingOut.add(old.ctx);
@@ -1433,7 +1443,10 @@
     } catch (err) { failed = 'error'; console.warn('Sound could not start:', err); }
     if (seq === onSeq) starting = false;
   }
-  const state = () => failed ? failed : starting ? 'starting' : !on ? 'off' : ctx && ctx.state === 'running' ? 'on' : 'waiting';
+  // 'waiting' means the browser is holding audio until a tap. A mood switch (no chip for a moment, or a new one
+  // still starting) is not that, so it reads as on.
+  let switching = false;
+  const state = () => failed ? failed : starting ? 'starting' : !on ? 'off' : switching || (ctx && ctx.state === 'running') ? 'on' : 'waiting';
   // Volume only ever cuts: 0 dB is the measured level, lower is quieter, nothing goes above it.
   function setVolume(db) { volDb = Math.max(-60, Math.min(0, +db || 0)); applyMix('master'); }
   function setPlays(enemies, friendlies) {

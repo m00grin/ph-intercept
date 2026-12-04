@@ -154,8 +154,13 @@
     chip.append(head, ...rows.map(r => r.row), legend, facts);
     body.append(chip);
 
+    // TAP TO START only once the browser has really held the audio for a moment; a context that's just
+    // starting or resuming passes through 'waiting' for a few frames.
+    let waitingSince = 0;
     function paintState() {
-      const s = !pref.on ? 'off' : window.PhSound.loaded ? window.PhSound.state() : 'starting';
+      let s = !pref.on ? 'off' : window.PhSound.loaded ? window.PhSound.state() : 'starting';
+      if (s === 'waiting') { waitingSince = waitingSince || performance.now(); if (performance.now() - waitingSince < 1200) s = 'starting'; }
+      else waitingSince = 0;
       state.textContent = { off: '', starting: 'STARTING', waiting: 'TAP TO START', on: 'ON', stale: 'RELOAD THE PAGE', error: 'FAILED' }[s] || '';
       state.className = 'set-state' + (s === 'on' ? ' on' : s === 'waiting' || s === 'stale' || s === 'error' ? ' warn' : '');
     }
