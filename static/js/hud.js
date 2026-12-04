@@ -334,13 +334,13 @@
           { key: 'crt',        label: 'CRT FILTER',  state: S.crtEnabled },
           { key: 'autohide',   label: 'AUTO-HIDE',   state: S.hudAutoHide },
         ].filter(it => !(it.key === 'client' && window.HIDE_CLIENT) && !(it.key === 'domain' && window.HIDE_DOMAIN));
-        const smw = 186, smItemH = 28, smPad = 10, smDivH = 10, smPhRowH = 34;
+        const smw = 186, smItemH = 28, smPad = 10, smDivH = 10, smLinkRowH = 38;
         const _has2P = window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY;
         let _togH = 0;
         for (const it of _sitems) { _togH += smItemH; if (it.divAfter) _togH += smDivH; }
         // Background section: a single BACKGROUND row; mode + sky presets live in flyouts off it.
         const _bgRows = 1;
-        const smh = smPad + _togH + _bgRows * smItemH + (_has2P ? smDivH + smItemH : 0) + smDivH + smPhRowH + (S.twoPlayerMode === 'local' ? smPhRowH : 0) + smPad;
+        const smh = smPad + _togH + _bgRows * smItemH + smItemH + (_has2P ? smDivH + smItemH : 0) + smDivH + smLinkRowH + smPad;
         const smX = 6, smY = SY - smh - 6;
         HUD.settingsMenuPopupBox = { x: smX, y: smY, w: smw, h: smh };
         ctx.fillStyle = 'rgba(8,11,16,0.92)';
@@ -412,6 +412,34 @@
           _bgModeRowY = siy;
           siy += smItemH;
         }
+        // ── Read time row: a 3-bar level meter. A bar sets that level; the rest of the row cycles. ──
+        {
+          const rowHb = { x: smX, y: siy, w: smw, h: smItemH };
+          const _in = hb => S.mouseX >= hb.x && S.mouseX <= hb.x + hb.w && S.mouseY >= hb.y && S.mouseY <= hb.y + hb.h;
+          const rowHov = _in(rowHb);
+          if (rowHov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(rowHb.x, rowHb.y, rowHb.w, rowHb.h); }
+          ctx.font = `${_fSub}px "Press Start 2P", monospace`;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = rowHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
+          ctx.fillText('READ TIME', smX + 12, siy + 19);
+          const n = S.readLevels, barW = 6, gap = 5, base = siy + smItemH / 2 + 7;
+          const x0 = smX + smw - 12 - (n * barW + (n - 1) * gap);
+          for (let i = 0; i < n; i++) {
+            const bx = x0 + i * (barW + gap), bh = 6 + i * 4;
+            const hb = { x: bx - gap / 2, y: siy, w: barW + gap, h: smItemH };
+            const hov = _in(hb), on = i <= S.readLevel;
+            ctx.fillStyle = on ? (hov ? 'rgba(80,240,150,1)' : 'rgba(50,215,120,0.85)')
+                               : (hov ? 'rgba(135,140,155,0.55)' : 'rgba(30,32,40,0.55)');
+            ctx.fillRect(bx, base - bh, barW, bh);
+            if (!on) {
+              ctx.strokeStyle = hov ? 'rgba(130,135,150,0.85)' : 'rgba(85,88,100,0.60)'; ctx.lineWidth = 1;
+              ctx.strokeRect(bx + 0.5, base - bh + 0.5, barW - 1, bh - 1);
+            }
+            HUD.settingsMenuItems.push({ key: 'read-time', level: i, hitbox: hb });
+          }
+          HUD.settingsMenuItems.push({ key: 'read-time', hitbox: rowHb });
+          siy += smItemH;
+        }
         if (_has2P) {
           // Divider before 2P MODE row
           ctx.strokeStyle = 'rgba(140,160,175,0.14)'; ctx.lineWidth = 1;
@@ -444,72 +472,42 @@
         ctx.moveTo(smX + 10, siy + smDivH / 2); ctx.lineTo(smX + smw - 10, siy + smDivH / 2);
         ctx.stroke();
         siy += smDivH;
-        // Pi-hole admin link row
+        // Dashboard row: one logo button per player, no text. A logo with nothing to open
+        // (BLOCKER_DASHBOARD not http(s), or READ_ONLY) stays as a dim, inert indicator.
         {
-          const phHb = { x: smX, y: siy, w: smw, h: smPhRowH };
-          // A row links out only when there's a page to open (every ad-blocker has one by default,
-          // unless BLOCKER_DASHBOARD is set to something that isn't http(s)); otherwise it's a plain label.
-          const _p1Link = /^https?:\/\//i.test((document.getElementById('pihole-link') || { dataset: {} }).dataset.href || '');
-          const _sameKind = C.P2_PROVIDER === C.PROVIDER;
-          const phHov = _p1Link && S.mouseX >= phHb.x && S.mouseX <= phHb.x + phHb.w && S.mouseY >= phHb.y && S.mouseY <= phHb.y + phHb.h;
-          if (phHov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(phHb.x, phHb.y, phHb.w, phHb.h); }
-          // Provider icon (Pi-hole, AdGuard, or Technitium)
-          const { x: iconX, y: iconY, w: iconW, h: iconH } = HUD.iconBox(smX + 12, siy, smPhRowH);
-          if (C._phIcon.complete && C._phIcon.naturalWidth > 0) {
-            ctx.save();
-            ctx.globalAlpha = phHov ? 0.88 : 0.45;
-            ctx.drawImage(C._phIcon, iconX, iconY, iconW, iconH);
-            ctx.restore();
-          }
-          // Label (shrink to fit so long names don't collide with the link arrow at smX+smw-14)
-          ctx.textAlign = 'left';
-          const _phLbl = _isP2 && _sameKind ? C.PROVIDER_NAME + ' 1' : C.PROVIDER_NAME;   // numbered only beside the same kind
-          const _phLblX = iconX + iconW + 12;
-          C._fitLabelFont(_phLbl, (smX + smw - 19) - _phLblX - 4, _fSub);
-          ctx.fillStyle = phHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.55)';
-          ctx.fillText(_phLbl, _phLblX, siy + smPhRowH / 2 + 6);
-          if (_p1Link) {
-            // External link arrow drawn with lines
-            const _ax = smX + smw - 14, _ay = siy + smPhRowH / 2;
-            ctx.strokeStyle = phHov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.32)';
-            ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(_ax - 5, _ay + 4); ctx.lineTo(_ax + 4, _ay - 4);
-            ctx.moveTo(_ax - 1, _ay - 4); ctx.lineTo(_ax + 4, _ay - 4); ctx.lineTo(_ax + 4, _ay + 1);
-            ctx.stroke();
-            HUD.settingsMenuItems.push({ key: 'pihole-link', hitbox: phHb });
-          }
-          siy += smPhRowH;
-          // Player 2's row (local 2P mode only): always shown, a link only when there's one to open
-          if (S.twoPlayerMode === 'local') {
-            const ph2Hb = { x: smX, y: siy, w: smw, h: smPhRowH };
-            const _p2Link = /^https?:\/\//i.test(window.P2_DASHBOARD || '');
-            const ph2Hov = _p2Link && !phHov && S.mouseX >= ph2Hb.x && S.mouseX <= ph2Hb.x + ph2Hb.w && S.mouseY >= ph2Hb.y && S.mouseY <= ph2Hb.y + ph2Hb.h;
-            ctx.strokeStyle = 'rgba(140,160,175,0.10)'; ctx.lineWidth = 1;
-            ctx.beginPath(); ctx.moveTo(smX + 30, siy + 0.5); ctx.lineTo(smX + smw - 10, siy + 0.5); ctx.stroke();
-            if (ph2Hov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(ph2Hb.x, ph2Hb.y, ph2Hb.w, ph2Hb.h); }
-            const { x: _icon2X, y: _icon2Y, w: _icon2W, h: _icon2H } = HUD.iconBox(smX + 12, siy, smPhRowH, 2);
-            if (C._p2Icon.complete && C._p2Icon.naturalWidth > 0) {
-              ctx.save(); ctx.globalAlpha = ph2Hov ? 0.88 : 0.45;
-              ctx.drawImage(C._p2Icon, _icon2X, _icon2Y, _icon2W, _icon2H);
+          const _links = [{ side: 1, img: C._phIcon, key: 'pihole-link',
+                            url: (document.getElementById('pihole-link') || { dataset: {} }).dataset.href || '' }];
+          if (S.twoPlayerMode === 'local') _links.push({ side: 2, img: C._p2Icon, key: 'pihole-link-2', url: window.P2_DASHBOARD || '' });
+          const _numbered = _links.length > 1;
+          const btnH = smLinkRowH - 10;
+          let bx = smX + 10;
+          for (const L of _links) {
+            const live = !window.READ_ONLY && /^https?:\/\//i.test(L.url);
+            const ib = HUD.iconBox(bx + 6, siy, smLinkRowH, L.side);
+            const btnW = ib.w + 12 + (_numbered ? 12 : 0);
+            const hb = { x: bx, y: siy + 5, w: btnW, h: btnH };
+            const hov = live && S.mouseX >= hb.x && S.mouseX <= hb.x + hb.w && S.mouseY >= hb.y && S.mouseY <= hb.y + hb.h;
+            if (live) {
+              if (hov) { ctx.fillStyle = 'rgba(140,160,175,0.10)'; ctx.fillRect(hb.x, hb.y, hb.w, hb.h); }
+              ctx.strokeStyle = hov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.35)'; ctx.lineWidth = 1;
+              ctx.strokeRect(hb.x + 0.5, hb.y + 0.5, hb.w - 1, hb.h - 1);
+              HUD.settingsMenuItems.push({ key: L.key, hitbox: hb });
+            }
+            if (L.img.complete && L.img.naturalWidth > 0) {
+              ctx.save();
+              ctx.globalAlpha = !live ? 0.22 : hov ? 0.95 : 0.6;
+              ctx.drawImage(L.img, ib.x, ib.y, ib.w, ib.h);
               ctx.restore();
             }
-            ctx.textAlign = 'left';
-            const _ph2Lbl = _sameKind ? C.P2_PROVIDER_NAME + ' 2' : C.P2_PROVIDER_NAME;   // numbered only beside the same kind
-            const _ph2LblX = _icon2X + _icon2W + 12;
-            C._fitLabelFont(_ph2Lbl, (smX + smw - 19) - _ph2LblX - 4, _fSub);
-            ctx.fillStyle = ph2Hov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.55)';
-            ctx.fillText(_ph2Lbl, _ph2LblX, siy + smPhRowH / 2 + 6);
-            if (_p2Link) {
-              const _a2x = smX + smw - 14, _a2y = siy + smPhRowH / 2;
-              ctx.strokeStyle = ph2Hov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.32)';
-              ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-              ctx.beginPath();
-              ctx.moveTo(_a2x - 5, _a2y + 4); ctx.lineTo(_a2x + 4, _a2y - 4);
-              ctx.moveTo(_a2x - 1, _a2y - 4); ctx.lineTo(_a2x + 4, _a2y - 4); ctx.lineTo(_a2x + 4, _a2y + 1);
-              ctx.stroke();
-              HUD.settingsMenuItems.push({ key: 'pihole-link-2', hitbox: ph2Hb });
+            if (_numbered) {
+              // Player number in that player's HUD color, so two of the same logo still read apart.
+              ctx.font = `${_fLabel}px "Press Start 2P", monospace`;
+              ctx.textAlign = 'left';
+              const a = !live ? 0.35 : hov ? 0.95 : 0.75;
+              ctx.fillStyle = L.side === 1 ? `rgba(100,155,220,${a})` : `rgba(55,190,170,${a})`;
+              ctx.fillText(String(L.side), ib.x + ib.w + 4, hb.y + hb.h - 6);
             }
+            bx += btnW + 8;
           }
         }
         // ── Background flyouts: mode list, with a sky-preset list cascading off STARS ──
