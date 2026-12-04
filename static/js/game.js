@@ -4209,7 +4209,7 @@
     window.enterPiholeMode();
   });
 
-  // Called by 2p.js when the modal closes, so mode changes take effect immediately
+  // Called by the settings window (settings.js) when it closes after a 2-player change, so mode changes take effect immediately
   window._game2PReconnect = function() {
     if (!active) return;
     _disconnectP2();

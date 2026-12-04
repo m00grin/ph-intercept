@@ -506,6 +506,7 @@
   const MODE_TRIM_DB = { nebula: { both: 0.33, enemies: 0.62, friendlies: 2.19 }, deep: { both: 3.89, enemies: 6.02, friendlies: 4.61 }, crystal: { both: 1.22, enemies: -0.15, friendlies: 4.31 } };
   const playMode = () => mix.enemies && mix.friendlies ? 'both' : mix.enemies ? 'enemies' : mix.friendlies ? 'friendlies' : 'both';
   const modeTrimDb = () => (MODE_TRIM_DB[mix.scape] || {})[playMode()] || 0;
+  const masterTarget = () => mix.master * Math.pow(10, (((scape().hw === 'ps2' && engineNow !== 'n64') ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb() + volDb) / 20);
   function applyMix(what) {
     if (!node) return;
     if (!what || what === 'mono') { stereoOut.gain.setTargetAtTime(mix.mono ? 0 : 1, ctx.currentTime, 0.015); monoOut.gain.setTargetAtTime(mix.mono ? 1 : 0, ctx.currentTime, 0.015); }
@@ -517,7 +518,8 @@
     // the audio thread, and the reverb as below.
     const chained = scape().hw === 'ps2' && engineNow !== 'n64';
     // (A side switched on or off glides to its level over about half a second, under the chord's own fade.)
-    if (!what || what === 'master' || what === 'chain' || what === 'mode') master.gain.setTargetAtTime(mix.master * Math.pow(10, ((chained ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb() + volDb) / 20), ctx.currentTime, what === 'mode' ? 0.5 : 0.05);
+    if (fadingIn) { /* a scape crossfade owns the master level until it lands (restartSmooth) */ }
+    else if (!what || what === 'master' || what === 'chain' || what === 'mode') master.gain.setTargetAtTime(masterTarget(), ctx.currentTime, what === 'mode' ? 0.5 : 0.05);
     // (Chaining is a PS2 feature; the N64 path has its own reverb per game.)
     // Switching into a chained scape, the chain waits for the new rooms to settle (the reverbs restart at
     // about 0.2 s) and blends in slowly: snapped on at once, the ambience reverb's first big echo hit the
@@ -1049,10 +1051,10 @@
     let total = 0;
     // Levels move smoothly in decibels: no single update changes a voice by more than 0.4 dB
     // (a fade-in starts from -54 dB and climbs), so volume steps can't tick.
-    const maxStep = Math.pow(10, (nowMs < bedQuickUntil ? 0.8 : 0.4) / 20); // 0.8 dB in the quick return after a restart
+    const maxStep = Math.pow(10, (!mix.friendlies ? 0.9 : nowMs < bedQuickUntil ? 0.8 : 0.4) / 20); // 0.8 dB in the quick return after a restart; 0.9 dB (about 1.2 s) when friendlies go off
     for (const sl of slots) {
       const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
-      // Friendlies switched off: a quick fade (the 0.4 dB step limit keeps it smooth, about 1.5 s to silence).
+      // Friendlies switched off: a quick fade (0.9 dB steps, about 1.2 s to silence, still no ticks).
       const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? 6000 : 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
@@ -1261,6 +1263,7 @@
     // -1 dBTP safety ceiling that is bit-transparent until a true peak would cross it (measured peaks stay far below).
     // It replaced the browser's DynamicsCompressor, which (measured, offline) added +0.57 dB and 6 ms of delay.
     master = ctx.createGain();
+    if (fadingIn) master.gain.value = 0;
     guard = new AudioWorkletNode(ctx, 'ph-guard', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
     guard.port.onmessage = e => { if (e.data.op === 'guard') { guardSeen.tp = Math.max(guardSeen.tp, e.data.tp); guardSeen.red = Math.min(guardSeen.red, e.data.red); guardSeen.now = e.data.red; } };
     node.connect(stage); stage.connect(master); master.connect(guard);
@@ -1343,9 +1346,37 @@
   // Rebuild everything at a new rate (from the Mix panel), keeping sound on if it was.
   // An engine change (Crystal to or from N64 processing, or a different N64 game's output rate) rebuilds
   // the audio: fade out over about 150 ms first, so the switch is a quick dip, not a cut.
-  async function restartSmooth() {
-    if (master && ctx) { master.gain.setTargetAtTime(0, ctx.currentTime, 0.04); await new Promise(r => setTimeout(r, 180)); }
-    await restart();
+  // Switching scapes swaps the whole chip. The old one keeps playing while the new one is built, then
+  // they cross over equal-power (sine in, cosine out) over XFADE_S, so the level never dips or bumps,
+  // and the old chip is closed once it's silent. Switches queue, so fast clicking stays clean.
+  const XFADE_S = 3;
+  let fadingIn = false, switchQueue = Promise.resolve();
+  const fadingOut = new Set();
+  const curve = (from, to, shape) => Float32Array.from({ length: 64 }, (_, i) => from + (to - from) * shape(i / 63));
+  function glideTo(g, c, shape, to) {
+    const t = c.currentTime, v = g.value;
+    g.cancelScheduledValues(t); g.setValueAtTime(v, t);
+    g.setValueCurveAtTime(curve(v, to, shape), t + 0.005, XFADE_S);
+  }
+  function restartSmooth() {
+    switchQueue = switchQueue.then(async () => {
+      if (!ctx || !on || ctx.state !== 'running') return restart();
+      const old = { ctx, node, master };
+      old.node.port.onmessage = null; // the new chip's status drives the bed and the lights from here
+      fadingIn = true;
+      bedRunning = false;
+      ctx = null; node = null; guard = null; chainOn = false;
+      env.fill(0); busyUntil.fill(0); offAt.fill(0); prio.fill(0);
+      non[0] = non[1] = eon[0] = eon[1] = 0;
+      try { await start(); await ctx.resume(); }
+      catch (err) { fadingIn = false; ctx = old.ctx; node = old.node; master = old.master; throw err; }
+      glideTo(master.gain, ctx, x => Math.sin(x * Math.PI / 2), masterTarget());
+      glideTo(old.master.gain, old.ctx, x => 1 - Math.cos(x * Math.PI / 2), 0);
+      fadingOut.add(old.ctx);
+      setTimeout(() => { fadingIn = false; applyMix('master'); }, XFADE_S * 1000 + 50);
+      setTimeout(() => { fadingOut.delete(old.ctx); old.ctx.close().catch(() => {}); }, XFADE_S * 1000 + 300);
+    }).catch(err => console.warn('SPU: scape switch failed', err));
+    return switchQueue;
   }
   async function restart() {
     const wasOn = on;
@@ -1366,14 +1397,24 @@
         if (!ctx) { starting = true; await start(); }
         on = true; failed = failed === 'stale' ? failed : '';
         await ctx.resume().catch(() => {});
-      } else if (ctx) { on = false; await ctx.suspend(); }
+      } else if (ctx) { on = false; for (const c of fadingOut) c.suspend().catch(() => {}); await ctx.suspend(); }
     } catch (err) { failed = 'error'; console.warn('Sound could not start:', err); }
     starting = false;
   }
   const state = () => failed ? failed : starting ? 'starting' : !on ? 'off' : ctx && ctx.state === 'running' ? 'on' : 'waiting';
   // Volume only ever cuts: 0 dB is the measured level, lower is quieter, nothing goes above it.
   function setVolume(db) { volDb = Math.max(-60, Math.min(0, +db || 0)); applyMix('master'); }
-  function setPlays(enemies, friendlies) { mix.enemies = !!enemies; mix.friendlies = !!friendlies; saveMix(); applyMix('mode'); }
+  function setPlays(enemies, friendlies) {
+    const cut = mix.friendlies && !friendlies;
+    mix.enemies = !!enemies; mix.friendlies = !!friendlies; saveMix(); applyMix('mode');
+    // Friendlies off: their notes still ringing get a quicker release (Deep space's long swells took
+    // many seconds otherwise). The chip reads the release rate every step, so this bends the fade in place.
+    if (cut && node) for (let n = 0; n < 24; n++) {
+      const i = AMB * 24 + n;
+      if (voiceRole[i] !== 3 || env[i] <= 0) continue;
+      regs(AMB, [[V(n, 0xA), (1 << 15) | (1 << 14) | (14 << 8) | (1 << 5) | 14], n < 16 ? [A.KOF0, 1 << n] : [A.KOF1, 1 << (n - 16)]]);
+    }
+  }
   // What the chip is doing right now, for the SETTINGS window's live view: each voice's envelope level
   // (from the audio thread's 50-a-second status, so reading it costs nothing) and a line of real facts.
   const ROOM_NAMES = { room: 'Room', studio_small: 'Small studio', studio_medium: 'Medium studio', studio_large: 'Large studio',
@@ -1381,13 +1422,13 @@
   function chipView() {
     const kb = b => Math.round(b / 1024);
     const hw = engineNow === 'n64' ? 'N64 RSP' : engineNow === 'ps2' ? 'PS2 SPU2, 2 cores' : '2 \u00d7 PS1 SPU';
-    const rows = engineNow === 'ps2' ? ['CORE 0', 'CORE 1'] : ['AMB', 'ACT'];
+    const rows = engineNow === 'ps2' ? ['CORE 0', 'CORE 1'] : engineNow === 'n64' ? ['RSP', ''] : ['SPU 1', 'SPU 2'];
     const verb = engineNow === 'n64' ? 'game reverb' : (ROOM_NAMES[mix.actionRoom] || 'reverb') + ' reverb';
     const ram = engineNow === 'ps2' ? `samples ${kb(ramUsed[AMB] - PS2_SAMPLES)} / ${kb(PS2_SAMPLE_END - PS2_SAMPLES)} KB`
               : engineNow === 'n64' ? `samples ${kb(Math.max(ramUsed[AMB], ramUsed[ACT]))} / 512 KB`
               : `samples ${kb(Math.max(ramUsed[AMB], ramUsed[ACT]) - 0x1010)} / ${kb(0x80000 - 0xF6C0 - 0x1010)} KB`;
     const rate = audioPath.chip ? `${+(audioPath.chip / 1000).toFixed(1)} kHz` : '';
-    return { env, rows, voices: 24, facts: ctx ? [hw, verb, rate, ram].filter(Boolean).join(' \u00b7 ') : '' };
+    return { env, roles: voiceRole, rows, voices: 24, chord: CHORD_NAMES[chord] || '', facts: ctx ? [hw, verb, rate, ram].filter(Boolean).join(' \u00b7 ') : '' };
   }
 
   // debug(): a snapshot for checking the preview live (worklet version, sounding voices per core).

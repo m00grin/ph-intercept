@@ -13,6 +13,10 @@
     { key: 'crystal', name: 'CRYSTAL',    hw: 'N64', note: 'Bright and glassy' },
   ];
   const VOL_MIN = -40;
+  // What a voice is playing (the engine's voice roles) and its light color: the bed's chord and bass,
+  // allowed traffic, blocked ships, and shots and hits.
+  const ROLE_RGB = { 1: '80,220,150', 2: '150,120,255', 3: '110,180,255', 5: '255,110,80', 6: '255,205,90' };
+  const ROLE_KEYS = [[1, 'CHORD'], [2, 'BASS'], [3, 'FRIENDLIES'], [5, 'BLOCKED'], [6, 'SHOTS']];
 
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -94,12 +98,12 @@
     top.append(h('span', 'set-strong', 'SOUND'), state, pill(pref.on, 'Sound', v => { soundOn(v); paintState(); }));
     body.append(top, h('div', 'set-hr'));
 
-    body.append(h('div', 'set-head', 'SCAPE'));
-    const grid = h('div', 'set-scapes'); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Scape');
+    body.append(h('div', 'set-head', 'MOOD'));
+    const grid = h('div', 'set-scapes'); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Mood');
     const cur = window.PhSound.loaded ? window.PhSound.scape() : mixPref().scape;
     for (const sc of SCAPES) {
       const b = h('button', 'set-scape'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(sc.key === cur));
-      b.append(h('span', null, sc.name), ' ', h('span', 'set-tag', sc.hw), h('span', 'set-note', sc.note));
+      b.append(h('span', 'set-scape-name', sc.name), h('span', 'set-note', sc.note), h('span', 'set-tag', sc.hw));
       b.addEventListener('click', () => {
         for (const o of grid.children) o.setAttribute('aria-checked', String(o === b));
         if (window.PhSound.loaded) window.PhSound.setScape(sc.key); else setMixPref({ scape: sc.key });
@@ -125,10 +129,11 @@
     let enemies = saved.enemies !== false, friendlies = saved.friendlies !== false;
     const plays = () => { if (window.PhSound.loaded) window.PhSound.setPlays(enemies, friendlies); else setMixPref({ enemies, friendlies }); };
     const r1 = h('div', 'set-row'); r1.append(h('span', null, 'BLOCKED SHIPS'), pill(enemies, 'Blocked ships', v => { enemies = v; plays(); }));
-    const r2 = h('div', 'set-row'); r2.append(h('span', null, 'ALLOWED TRAFFIC'), pill(friendlies, 'Allowed traffic', v => { friendlies = v; plays(); }));
+    const r2 = h('div', 'set-row'); r2.append(h('span', null, 'FRIENDLIES'), pill(friendlies, 'Friendlies', v => { friendlies = v; plays(); }));
     body.append(r1, r2, h('div', 'set-hr'));
 
-    // Live on the chip: one light per hardware voice, lit by its real envelope level.
+    // Live on the chip: one light per hardware voice, lit by its real envelope level and colored by
+    // what it's playing right now.
     const head = h('div', 'set-row set-head'); const count = h('span', 'set-strong');
     head.append(h('span', null, 'LIVE ON THE CHIP'), count);
     const rows = [0, 1].map(() => {
@@ -136,15 +141,18 @@
       const cells = Array.from({ length: 24 }, () => leds.appendChild(h('span', 'set-led')));
       row.append(name, leds); return { row, name, cells };
     });
-    const facts = h('div', 'set-note'); facts.style.marginTop = '10px';
-    body.append(head, ...rows.map(r => r.row), facts);
+    const legend = h('div', 'set-legend');
+    for (const [k, label] of ROLE_KEYS) { const it = h('span', null, label); it.prepend(h('i', 'set-led')); it.firstChild.style.background = `rgb(${ROLE_RGB[k]})`; legend.append(it); }
+    const facts = h('div', 'set-note'); facts.style.marginTop = '8px';
+    body.append(head, ...rows.map(r => r.row), legend, facts);
 
     function paintState() {
       const s = !pref.on ? 'off' : window.PhSound.loaded ? window.PhSound.state() : 'starting';
       state.textContent = { off: '', starting: 'STARTING', waiting: 'TAP TO START', on: 'ON', stale: 'RELOAD THE PAGE', error: 'FAILED' }[s] || '';
       state.className = 'set-state' + (s === 'on' ? ' on' : s === 'waiting' || s === 'stale' || s === 'error' ? ' warn' : '');
     }
-    const lit = v => v > 0.66 ? 'rgba(80,240,150,0.95)' : v > 0.33 ? 'rgba(50,215,120,0.6)' : v > 0.03 ? 'rgba(50,215,120,0.28)' : '';
+    // Brightness follows the voice's envelope in three steps, so the lights read as levels, not flicker.
+    const lit = (v, role) => v <= 0.03 ? '' : `rgba(${ROLE_RGB[role] || ROLE_RGB[3]},${v > 0.66 ? 0.95 : v > 0.33 ? 0.6 : 0.3})`;
     function paint() {
       paintState();
       const S = window.PhSound, running = pref.on && S.loaded && S.state() === 'on';
@@ -153,14 +161,14 @@
       rows.forEach((r, c) => {
         r.name.textContent = view ? view.rows[c] : '';
         r.cells.forEach((cell, k) => {
-          const v = view ? view.env[c * 24 + k] / 0x7FFF : 0;
+          const i = c * 24 + k, v = view ? view.env[i] / 0x7FFF : 0;
           if (v > 0.03) n++;
-          const bg = lit(v);
+          const bg = lit(v, view && view.roles[i]);
           if (cell.style.background !== bg) cell.style.background = bg;
         });
       });
       count.textContent = view ? `${n} / 48` : '';
-      const f = view ? view.facts : pref.on ? '' : 'Sound is off.';
+      const f = view ? (view.chord ? view.chord + ' \u00b7 ' : '') + view.facts : pref.on ? '' : 'Sound is off.';
       if (facts.textContent !== f) facts.textContent = f;
     }
     paint();
@@ -168,12 +176,41 @@
   }
   function stopLive() { if (live) { clearInterval(live); live = null; } }
 
+  // 2-player mode: the same switch the old 2-player window had, in this window's style.
+  let p2Changed = false;
   function playersTab() {
-    const r = h('div', 'set-row'); r.style.marginTop = '8px';
-    const b = h('button', 'set-btn', 'SET UP ›'); b.type = 'button';
-    b.addEventListener('click', () => { close(); if (window.open2PModal) window.open2PModal(); });
-    r.append(h('span', 'set-strong', '2-PLAYER MODE'), b);
-    body.append(r, h('div', 'set-note', 'Watch a second ad-blocker side by side with the first.'));
+    const top = h('div', 'set-row'), state = h('span', 'set-state');
+    let st = null, busy = false, err = '';
+    const sw = pill(false, '2-player mode', async v => {
+      if (busy || !st) { paint(); return; }
+      busy = true; err = ''; paint();
+      try {
+        const r = await fetch('/api/2p/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                                 body: JSON.stringify({ mode: v ? 'local' : 'off' }) });
+        const res = await r.json();
+        if (res.error) err = String(res.error); else { st = res; p2Changed = true; }
+      } catch { err = 'Request failed'; }
+      busy = false; paint();
+    });
+    top.append(h('span', 'set-strong', '2-PLAYER MODE'), state, sw);
+    const info = h('div', 'set-note'), error = h('div', 'set-note set-error');
+    info.style.marginTop = '10px';
+    body.append(top, h('div', 'set-hr'), info, error);
+    function paint() {
+      const on = !!st && st.mode !== 'off';
+      sw.setAttribute('aria-checked', String(on));
+      sw.disabled = busy || !st;
+      state.textContent = !st ? '' : busy ? '…' : on ? 'ON' : 'OFF';
+      state.className = 'set-state' + (on && !busy ? ' on' : '');
+      const p2 = window.P2_PROVIDER === undefined ? window.PROVIDER : window.P2_PROVIDER;
+      const name = { adguard: 'AdGuard Home', technitium: 'Technitium', blocky: 'Blocky', '': 'ad-blocker' }[p2] || 'Pi-hole';
+      info.textContent = !st ? 'Checking…'
+        : on ? (p2 === (window.PROVIDER || 'pihole') ? `A second ${name} is connected.` : `Player 2: ${name} is connected.`)
+        : 'Watch a second ad-blocker side by side with the first.';
+      error.textContent = err;
+    }
+    paint();
+    fetch('/api/2p/status').then(r => r.json()).then(j => { st = j; paint(); }).catch(() => { err = 'Could not read 2-player status'; paint(); });
   }
 
   let lastFocus = null;
@@ -181,13 +218,16 @@
     if (!overlay) build();
     lastFocus = document.activeElement;
     overlay.classList.add('open');
-    show(which && tabBtns[which] ? which : tab in tabBtns ? tab : 'sound');
+    // Always opens on SOUND unless a caller asks for a tab (the old 2-player entry asks for PLAYERS).
+    show(which && tabBtns[which] ? which : 'sound');
     (tabBtns[tab] || win).focus();
   }
   function close() {
     if (!overlay || !overlay.classList.contains('open')) return;
     overlay.classList.remove('open');
     stopLive();
+    if (p2Changed && window._game2PReconnect) window._game2PReconnect();
+    p2Changed = false;
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }
   const isOpen = () => !!overlay && overlay.classList.contains('open');
@@ -195,4 +235,5 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) { e.stopPropagation(); e.preventDefault(); close(); } }, true);
 
   window.PhSettings = { open, close, isOpen };
+  window.open2PModal = () => open('players');
 })();
