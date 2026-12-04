@@ -47,8 +47,17 @@
       await S.setOn(true);
     } catch (err) { console.warn('Sound could not start:', err); }
   }
-  // Sound left on last visit loads again. The browser holds it silent until the first click or tap.
-  if (pref.on) soundOn(true);
+  // Sound left on last visit loads again once the splash has flown, so building the chips doesn't steal its
+  // frames. The browser holds it silent until the first click or tap anyway.
+  if (pref.on) {
+    const later = () => (window.requestIdleCallback ? requestIdleCallback(() => soundOn(true), { timeout: 1000 }) : setTimeout(() => soundOn(true), 0));
+    const splash = document.getElementById('splash-canvas');
+    if (!splash || !splash.isConnected) later();
+    else {
+      const mo = new MutationObserver(() => { if (!splash.isConnected) { mo.disconnect(); later(); } });
+      mo.observe(splash.parentNode, { childList: true });
+    }
+  }
 
   // ── The window ─────────────────────────────────────────────────────
   const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };

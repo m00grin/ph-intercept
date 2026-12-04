@@ -350,7 +350,7 @@
     return h >>> 0;
   }
   const PENTA = [0, 3, 5, 7, 10];
-  let clamped = 0, noteCount = 0;
+  let clamped = 0, noteCount = 0, bends = 0;
   // PS2 samples start after the hardware's 20 KB and end where core 0's reverb block begins: a core's work area
   // can span up to 128 KB (EEA is set in 128 KB steps): room for any of the rooms.
   const PS2_SAMPLES = 0x5000, PS2_SAMPLE_END = 0x1C0000;
@@ -435,7 +435,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', bend: { after: 25000, dir: -1, ms: 4000 }, bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -453,7 +453,7 @@
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02 }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+    crystal: { name: 'Crystal', hw: 'n64', bend: { after: 14000, dir: 1, ms: 1200 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02 }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -710,7 +710,11 @@
   function sparkle(o) {
     const sp = scape().sparkle;
     if (!sp) return;
-    play({ ...o, hz: o.hz * 2, vol: o.vol * sp.gain, lenMs: Math.min(o.lenMs, sp.lenMs), prio: 0, follow: undefined });
+    // Only if the octave fits the pitch register (on its own sample or an octave-up one): past it the note is
+    // capped and plays flat (Michael heard flat baddies popping in; 8 capped notes in 3 min of real traffic).
+    const b = bank[o.core], hz = o.hz * 2;
+    if (![o.inst, o.inst + '_hi', o.inst + '_hi2'].some(k => b[k] && hz / b[k].hz * 0x1000 <= 0x3FFF)) return;
+    play({ ...o, hz, vol: o.vol * sp.gain, lenMs: Math.min(o.lenMs, sp.lenMs), prio: 0, follow: undefined });
   }
 
   // Per-kind rate limits, so heavy traffic stays musical.
@@ -1026,6 +1030,26 @@
     }
     if (list.length) regs(AMB, list, { gen: gens });
   }
+  // A chord voice held too long bends to a neighbouring note of the scale and stays there until it rests:
+  // Nebula down, slowly (after 25 s), Crystal up, quickly (after 14 s), Deep space never (Michael, 2026-12-03).
+  // Once per audible stretch; never onto a note another voice holds, never the sub or bass, never past the
+  // pitch register.
+  function bendCheck(sl, inst, nowMs) {
+    const bd = scape().bend;
+    if (!bd || sl.bend || !sl.audibleSince) { if (!sl.audibleSince) sl.bent = false; return; }
+    if (sl.bent || sl.resting || sl.target <= 0 || nowMs - sl.audibleSince < bd.after) return;
+    sl.bent = true;
+    const ref = 220 * Math.pow(2, scape().bedShift / 12), r = Math.round(12 * Math.log2(sl.hz / ref));
+    const inKey = q => PENTA.includes(((q % 12) + 12) % 12);
+    for (let q = r + bd.dir, tries = 0; tries < 8; q += bd.dir, tries++) {
+      if (!inKey(q)) continue;
+      const to = sl.hz * Math.pow(2, (q - r) / 12);
+      if (to / inst.hz * 0x1000 > 0x3FFF || to < 100) return;
+      if (slots.some(o => o !== sl && o.key && o.level > 0.02 && Math.abs(1200 * Math.log2(to / o.hz)) < 50)) continue;
+      sl.bend = { from: sl.hz, to, t0: nowMs, ms: bd.ms }; bends++;
+      return;
+    }
+  }
   function bedTick(dt) {
     // In a slow stretch (no allowed query for 20 s) energy drains far slower (120 s), so sparse traffic
     // keeps the chord alive and a full stop fades out over several minutes instead of about two.
@@ -1106,7 +1130,14 @@
       if (inst) {
         const dn = sl.driftOf ?? n; // a locked unison drifts with its twin
         const cents = 2 * Math.sin(2 * Math.PI * t / (25 + dn * 3.4) + dn * 2.1);
-        const raw = sl.hz * Math.pow(2, cents / 1200) / inst.hz * 0x1000;
+        if (!low) bendCheck(sl, inst, nowMs);
+        let hzNow = sl.hz;
+        if (sl.bend) {
+          const b = sl.bend, x = Math.min(1, (nowMs - b.t0) / b.ms), e = (1 - Math.cos(Math.PI * x)) / 2;
+          hzNow = b.from * Math.pow(b.to / b.from, e);
+          if (x >= 1) { sl.hz = b.to; sl.bend = null; }
+        }
+        const raw = hzNow * Math.pow(2, cents / 1200) / inst.hz * 0x1000;
         if (raw > 0x3FFF && sl.pitchReg !== 0x3FFF) clamped++;
         const pitch = Math.max(1, Math.min(0x3FFF, Math.round(raw)));
         if (pitch !== sl.pitchReg) { sl.pitchReg = pitch; list.push([V(n, 4), pitch]); }
@@ -1486,7 +1517,7 @@
     if (ctx && ENGINE() !== engineNow) restartSmooth(); else applyMix();
     return name;
   }
-  const debug = () => ({ slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, guard: { reductionDb: +(20 * Math.log10(guardSeen.now ?? 1)).toFixed(2), truePeakDb: guardSeen.tp > 0 ? +(20 * Math.log10(guardSeen.tp)).toFixed(2) : null }, clamped, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
+  const debug = () => ({ slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, guard: { reductionDb: +(20 * Math.log10(guardSeen.now ?? 1)).toFixed(2), truePeakDb: guardSeen.tp > 0 ? +(20 * Math.log10(guardSeen.tp)).toFixed(2) : null }, clamped, bends, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
     sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
   // How far ahead the game should start sounds it can see coming: the output's latency (Bluetooth
   // headphones report 150-250 ms here), so the sound reaches the ears with the picture. Where the
