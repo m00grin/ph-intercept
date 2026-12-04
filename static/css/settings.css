@@ -31,10 +31,13 @@
 
 .set-tabs {
   flex: none;
+  display: flex;
+  flex-direction: column;
   min-width: 132px;
   padding: 10px 0;
   border-right: 1px solid rgba(140, 160, 175, 0.18);
 }
+.set-version { margin-top: auto; padding: 14px 16px 6px; font-size: 8px; color: rgba(175, 200, 238, 0.35); }
 .set-tab {
   display: block;
   width: 100%;
@@ -165,6 +168,8 @@
   #settings-win { flex-direction: column; height: 680px; }
   .set-tabs { display: flex; min-width: 0; padding: 0 36px 0 0; border-right: 0; border-bottom: 1px solid rgba(140, 160, 175, 0.18); }
   .set-tab { width: auto; }
+  .set-tabs { flex-direction: row; align-items: center; }
+  .set-version { margin: 0 0 0 auto; padding: 0 12px; }
   .set-body { padding-top: 8px; }
   .set-tab.on::before { content: ""; }
   .set-tab.on { box-shadow: inset 0 -2px rgba(50, 215, 120, 0.8); }

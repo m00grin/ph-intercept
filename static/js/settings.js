@@ -74,6 +74,8 @@
       b.addEventListener('click', () => show(key));
       tabBtns[key] = b; nav.append(b);
     }
+    // The app's version, quietly at the foot of the tabs.
+    if (window.APP_VERSION) nav.append(h('div', 'set-version', 'v' + window.APP_VERSION));
     body = h('div', 'set-body');
     const x = h('button', 'set-close', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close settings');
     x.addEventListener('click', close);

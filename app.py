@@ -33,6 +33,7 @@ from core.detect import identify
 from core.multiplayer import get_status as mp_status, set_mode as mp_set_mode
 from core.providers import Slot, p2_config_error, surface
 from core.scan import scan as run_scan
+from core.version import VERSION
 
 logger = logging.getLogger("ph-intercept")
 _COLOR = _banner.COLOR
@@ -458,6 +459,7 @@ async def index(request: Request) -> HTMLResponse:
         "hide_client": HIDE_CLIENT,
         "hide_domain": HIDE_DOMAIN,
         "custom_ships": custom_ships.load(),
+        "app_version": VERSION,
         "bg_config": {
             "bg_mode": BG_MODE,
             "bg_image": BG_IMAGE,
