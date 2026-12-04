@@ -134,6 +134,10 @@
 
 /* Dimmed while sound is off; fades with the audio (0.8 s in, 0.6 s out, the same as sound.js). */
 .set-chip-live { transition: opacity 0.8s ease-in-out; }
+.set-spec { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 6px 12px; align-items: baseline; margin-top: 12px; min-height: 60px; }
+.set-spec-k { font-size: 8px; color: rgba(175, 200, 238, 0.45); }
+.set-spec-v { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; color: rgba(175, 200, 238, 0.75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.set-spec-off { grid-column: 1 / -1; font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; color: rgba(175, 200, 238, 0.55); }
 .set-chip-live.off { opacity: 0.35; transition-duration: 0.6s; }
 .set-chip { display: flex; align-items: center; gap: 10px; margin: 4px 0; }
 .set-chip-name { width: 52px; flex: none; color: rgba(175, 200, 238, 0.45); font-size: 8px; }
@@ -170,4 +174,5 @@
   .set-scape .set-tag { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
   .set-leds { grid-template-columns: repeat(24, minmax(0, 1fr)); flex: 1; }
   .set-legend { margin-left: 0; }
+  .set-spec { grid-template-columns: auto 1fr; }
 }

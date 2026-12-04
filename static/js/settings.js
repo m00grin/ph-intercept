@@ -113,7 +113,6 @@
     }));
     body.append(top, h('div', 'set-hr'));
 
-    body.append(h('div', 'set-head', 'MOOD'));
     const grid = h('div', 'set-scapes'); grid.setAttribute('role', 'radiogroup'); grid.setAttribute('aria-label', 'Mood');
     const cur = window.PhSound.loaded ? window.PhSound.scape() : mixPref().scape;
     for (const sc of SCAPES) {
@@ -147,10 +146,10 @@
     const r2 = h('div', 'set-row'); r2.append(h('span', null, 'FRIENDLIES'), pill(friendlies, 'Friendlies', v => { friendlies = v; plays(); }));
     body.append(r1, r2, h('div', 'set-hr'));
 
-    // Live on the chip: one light per hardware voice, lit by its real envelope level and colored by
+    // Under the hood: one light per hardware voice, lit by its real envelope level and colored by
     // what it's playing right now.
     const head = h('div', 'set-row set-head'); const count = h('span', 'set-strong');
-    head.append(h('span', null, 'LIVE ON THE CHIP'), count);
+    head.append(h('span', null, 'UNDER THE HOOD'), count);
     const rows = [0, 1].map(() => {
       const row = h('div', 'set-chip'), name = h('span', 'set-chip-name'), leds = h('div', 'set-leds');
       const cells = Array.from({ length: 24 }, () => leds.appendChild(h('span', 'set-led')));
@@ -158,7 +157,8 @@
     });
     const legend = h('div', 'set-legend');
     for (const [k, label] of ROLE_KEYS) { const it = h('span', null, label); it.prepend(h('i', 'set-led')); it.firstChild.style.background = `rgb(${ROLE_RGB[k]})`; legend.append(it); }
-    const facts = h('div', 'set-note'); facts.style.marginTop = '8px';
+    // The spec sheet (chord, chip, reverb, clock, sample memory, output), or 'Sound is off.' once it has faded.
+    const facts = h('div', 'set-spec');
     const chip = h('div', 'set-chip-live' + (pref.on ? '' : ' off'));
     chip.append(head, ...rows.map(r => r.row), legend, facts);
     body.append(chip);
@@ -180,7 +180,8 @@
       // Lights follow the real chip while it plays, including its fade-out after sound is switched off.
       const S = window.PhSound, running = S.loaded && (pref.on ? S.state() === 'on' : performance.now() < lightsUntil);
       const view = running ? S.chipView() : null;
-      const info = view || (S.loaded && S.chipView().facts ? S.chipView() : null);
+      // Off and faded: back to a clean 'Sound is off.' (not the last mood's details, dimmed).
+      const info = view || (pref.on && S.loaded && S.chipView().spec.length ? S.chipView() : null);
       let n = 0;
       rows.forEach((r, c) => {
         r.name.textContent = info ? info.rows[c] : '';
@@ -192,8 +193,12 @@
         });
       });
       count.textContent = view ? `${n} / 48` : '';
-      const f = info ? (info.chord ? info.chord + ' \u00b7 ' : '') + info.facts : pref.on ? '' : 'Sound is off.';
-      if (facts.textContent !== f) facts.textContent = f;
+      const spec = info ? info.spec : [], key = info ? spec.map(r => r.join(':')).join('|') : pref.on ? '' : 'off';
+      if (facts.dataset.key !== key) {
+        facts.dataset.key = key;
+        facts.replaceChildren(...(info ? spec.flatMap(([k, v]) => [h('span', 'set-spec-k', k), h('span', 'set-spec-v', v)])
+                                       : pref.on ? [] : [h('span', 'set-spec-off', 'Sound is off.')]));
+      }
     }
     paint();
     live = setInterval(paint, 66);
