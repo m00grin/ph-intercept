@@ -480,7 +480,7 @@
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', startChord: 'D', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -874,7 +874,7 @@
   const chordSub = name => { let hz = 55 * Math.pow(2, CHORDS[name] / 12); while (hz >= 80) hz /= 2; while (hz < 40) hz *= 2; return hz; };
   const devices = new Map();
   // Each mood starts on its own chord, so switching to it is heard at once (Michael, 2026-12-03, to test):
-  // Nebula on Am7(11), Deep space on Em7b6(11), Crystal on D9sus4 (was Fmaj13 until 2026-12-04). A mood switch carries the chord that was
+  // Nebula on Am7(11), Deep space on Em7b6(11), Crystal on Fmaj13 (D9sus4 tried 2026-12-04, Fmaj13 won). A mood switch carries the chord that was
   // playing over to the new chip, then changes to the new mood's chord the usual gentle way.
   const startChordOf = () => scape().startChord || 'home';
   // Chord holds: away 4-7 min, home 5-8, each mood shortening both by its chordSooner (Michael, 2026-12-03:
