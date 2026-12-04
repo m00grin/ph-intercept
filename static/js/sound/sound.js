@@ -453,11 +453,15 @@
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', bend: { after: 14000, dir: 1, ms: 1200 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02 }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'warm'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+    crystal: { name: 'Crystal', hw: 'n64', bend: { after: 14000, dir: 1, ms: 1200 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
                sparkle: { gain: 0.35, lenMs: 260 },
+               // Light: a lighter bed and ring-out than the PlayStation moods (Michael, 2026-12-03: Crystal's drone
+               // too dark and droney). The felt sub at this share, the away bass and colour voices in glass instead of
+               // pad, and friendlies never more than an octave down.
+               light: { sub: 0.5, low: 'glass', minReg: -12 },
                mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.12, tilt: -0.5 } },
   };
   const MIX_BASE = { master: 1, ambience: 1, blocked: 1, shots: 1, explosions: 1, grit: 1, width: 1, rate: 'auto', v: 2,
@@ -780,7 +784,7 @@
       const sc = scape();
       if (sc.noteEvery > 1 && (++noteCount % sc.noteEvery)) return;
       // The note, and for an arpeggio the next steps up the scale, 60 ms apart and each a little softer.
-      const base = 12 + (reg < 4 ? -24 : reg < 22 ? -12 : 0) + sc.noteShift, k0 = PENTA.indexOf(pc);
+      const base = 12 + Math.max((sc.light || {}).minReg ?? -24, reg < 4 ? -24 : reg < 22 ? -12 : 0) + sc.noteShift, k0 = PENTA.indexOf(pc);
       // An arpeggio thins out as traffic gets busy (three notes when calm, one at 3+ ships a second), so a
       // busy network doesn't turn the figures into a held high tone.
       const arp = sc.arp > 1 && shipTimes.length > 6 ? 1 : sc.arp > 1 && shipTimes.length > 3 ? 2 : sc.arp;
@@ -938,6 +942,7 @@
     // key): a minor triad, open fourths, a fifth and octave, a fourth and octave. They rest
     // with their owner, and fade away as more owners join.
     const SHAPES = [[1, 3], [2, 4], [3, 5], [2, 5]];
+    const lt = { sub: 1, low: 'pad', ...scape().light };
     fill: for (const [k, x] of ranked) {
       const shape = SHAPES[(x.turn || 0) % SHAPES.length];
       for (let c = 0; c < 2; c++) {
@@ -952,7 +957,7 @@
       let hz = noteHz(x, 0);
       while (hz > 100) hz /= 2;
       if (chord === 'home') {
-        want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35, hz, sub: true });
+        want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35 * lt.sub, hz, sub: true });
         if (scape().subOctave && hz / 2 >= 27) want.set(`${k}#sub2`, { x, inst: 'sine', steps: 0, gain: 0.35 * scape().subOctave, hz: hz / 2, sub: true });
       }
     }
@@ -963,19 +968,19 @@
       let e = 0; for (const o of energy.values()) e = Math.max(e, o.e);
       if (e > 0.15) {
         const x = { e }, root = chordSub(chord);
-        want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45, hz: root, sub: true });
+        want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * lt.sub, hz: root, sub: true });
         if (scape().subOctave && root / 2 >= 27) want.set(`chord#sub2@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * scape().subOctave, hz: root / 2, sub: true });
         // The bass pad breathes: on for about 60 s, out for about 30 (the sub holds the root meanwhile),
         // so a long away stretch moves instead of droning on one held tone.
         const bassKey = `chord#bass@${chord}`, others = slots.filter(sl => sl.key && sl.key !== bassKey && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
-        if (!scape().bassBreath || (now - chordSince) % 90000 < 60000 || others < 2) want.set(`chord#bass@${chord}`, { x, inst: 'pad', steps: 0, gain: 0.75, hz: root * 2, sub: true });
+        if (!scape().bassBreath || (now - chordSince) % 90000 < 60000 || others < 2) want.set(`chord#bass@${chord}`, { x, inst: lt.low, steps: 0, gain: 0.75, hz: root * 2, sub: true });
       }
       // Above the foundation, the busiest owner's own note, voiced into the chord (160-330 Hz). It rests
       // and rotates with that owner, so the away chord's colour moves with live traffic like home does.
       if (ranked.length) {
         const [k, ox] = ranked[0];
         let hz = noteHz(ox, 0); while (hz > 330) hz /= 2; while (hz < 160) hz *= 2;
-        want.set(`${k}#color@${chord}`, { x: ox, inst: 'pad', steps: 0, gain: 0.5, hz, sub: true });
+        want.set(`${k}#color@${chord}`, { x: ox, inst: lt.low, steps: 0, gain: 0.5, hz, sub: true });
       }
     }
     const level = w => Math.min(1, Math.sqrt(w.x.e / 4)) * w.gain;
@@ -1054,7 +1059,9 @@
     // In a slow stretch (no allowed query for 20 s) energy drains far slower (120 s), so sparse traffic
     // keeps the chord alive and a full stop fades out over several minutes instead of about two.
     const slow = performance.now() - lastAllowedAt > 20000;
-    const decay = Math.exp(-dt / (slow ? 120000 : 35000)), noteDecay = Math.exp(-dt / (slow ? 120000 : 30000));
+    // A mood can keep a shorter memory (bed.memory: [normal, slow]); Crystal's follows the traffic closely.
+    const mem = bedOf().memory || [35000, 120000];
+    const decay = Math.exp(-dt / (slow ? mem[1] : mem[0])), noteDecay = Math.exp(-dt / (slow ? 120000 : 30000));
     for (const [k, x] of energy) {
       x.e *= decay;
       for (const [pc, n] of x.notes) { const m = n * noteDecay; if (m < 0.02) x.notes.delete(pc); else x.notes.set(pc, m); }
@@ -1100,7 +1107,7 @@
     for (const sl of slots) {
       const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
       // Friendlies switched off: a quick fade (0.9 dB steps, about 1.2 s to silence, still no ticks).
-      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? bedOf().restTau : 10000;
+      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : bedOf().rise ?? 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? bedOf().restTau : bedOf().fall ?? 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
       else next = Math.max(sl.level / maxStep, Math.min(sl.level * maxStep, next));
