@@ -335,12 +335,22 @@
           { key: 'autohide',   label: 'AUTO-HIDE',   state: S.hudAutoHide },
         ].filter(it => !(it.key === 'client' && window.HIDE_CLIENT) && !(it.key === 'domain' && window.HIDE_DOMAIN));
         const smw = 186, smItemH = 28, smPad = 10, smDivH = 10, smLinkRowH = 38;
-        const _has2P = window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY;
         let _togH = 0;
         for (const it of _sitems) { _togH += smItemH; if (it.divAfter) _togH += smDivH; }
         // Background section: a single BACKGROUND row; mode + sky presets live in flyouts off it.
         const _bgRows = 1;
-        const smh = smPad + _togH + _bgRows * smItemH + smItemH + (_has2P ? smDivH + smItemH : 0) + smDivH + smLinkRowH + smPad;
+        // Bottom row: a logo button per player, then SETTINGS on the right. When two logos leave
+        // no room, SETTINGS takes its own row just above them.
+        const _links = [{ side: 1, img: C._phIcon, key: 'pihole-link',
+                          url: (document.getElementById('pihole-link') || { dataset: {} }).dataset.href || '' }];
+        if (S.twoPlayerMode === 'local') _links.push({ side: 2, img: C._p2Icon, key: 'pihole-link-2', url: window.P2_DASHBOARD || '' });
+        const _numbered = _links.length > 1;
+        for (const L of _links) L.w = HUD.iconBox(0, 0, smLinkRowH, L.side).w + 12 + (_numbered ? 12 : 0);
+        const _linksW = _links.reduce((a, L) => a + L.w + 8, 0);
+        ctx.font = `${_fSub}px "Press Start 2P", monospace`;
+        const _setW = Math.ceil(ctx.measureText('SETTINGS').width) + 34;
+        const _setOwnRow = 10 + _linksW + _setW > smw - 10;
+        const smh = smPad + _togH + _bgRows * smItemH + smItemH + smDivH + (_setOwnRow ? smItemH : 0) + smLinkRowH + smPad;
         const smX = 6, smY = SY - smh - 6;
         HUD.settingsMenuPopupBox = { x: smX, y: smY, w: smw, h: smh };
         ctx.fillStyle = 'rgba(8,11,16,0.92)';
@@ -440,51 +450,45 @@
           HUD.settingsMenuItems.push({ key: 'read-time', hitbox: rowHb });
           siy += smItemH;
         }
-        if (_has2P) {
-          // Divider before 2P MODE row
-          ctx.strokeStyle = 'rgba(140,160,175,0.14)'; ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.moveTo(smX + 10, siy + smDivH / 2); ctx.lineTo(smX + smw - 10, siy + smDivH / 2);
-          ctx.stroke();
-          siy += smDivH;
-          // 2P MODE row
-          {
-            const tpHb = { x: smX, y: siy, w: smw, h: smItemH };
-            const tpHov = S.mouseX >= tpHb.x && S.mouseX <= tpHb.x + tpHb.w && S.mouseY >= tpHb.y && S.mouseY <= tpHb.y + tpHb.h;
-            if (tpHov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(tpHb.x, tpHb.y, tpHb.w, tpHb.h); }
-            ctx.textAlign = 'left';
-            ctx.font = `${_fSub}px "Press Start 2P", monospace`;
-            ctx.fillStyle = tpHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.55)';
-            ctx.fillText('2-PLAYER MODE', smX + 12, siy + 19);
-            const _tpAx = smX + smw - 14, _tpAy = siy + smItemH / 2;
-            ctx.strokeStyle = tpHov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.32)';
-            ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(_tpAx - 4, _tpAy - 4); ctx.lineTo(_tpAx + 4, _tpAy); ctx.lineTo(_tpAx - 4, _tpAy + 4);
-            ctx.stroke();
-            HUD.settingsMenuItems.push({ key: '2p-mode', hitbox: tpHb });
-            siy += smItemH;
-          }
-        }
         // Divider before pihole row
         ctx.strokeStyle = 'rgba(140,160,175,0.14)'; ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(smX + 10, siy + smDivH / 2); ctx.lineTo(smX + smw - 10, siy + smDivH / 2);
         ctx.stroke();
         siy += smDivH;
+        // SETTINGS: opens the settings window (sound, players).
+        {
+          const own = _setOwnRow;
+          const hb = own ? { x: smX, y: siy, w: smw, h: smItemH }
+                         : { x: smX + smw - 10 - _setW, y: siy + 5, w: _setW, h: smLinkRowH - 10 };
+          const hov = S.mouseX >= hb.x && S.mouseX <= hb.x + hb.w && S.mouseY >= hb.y && S.mouseY <= hb.y + hb.h;
+          if (hov) { ctx.fillStyle = own ? 'rgba(140,160,175,0.08)' : 'rgba(140,160,175,0.10)'; ctx.fillRect(hb.x, hb.y, hb.w, hb.h); }
+          if (!own) {
+            ctx.strokeStyle = hov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.35)'; ctx.lineWidth = 1;
+            ctx.strokeRect(hb.x + 0.5, hb.y + 0.5, hb.w - 1, hb.h - 1);
+          }
+          ctx.textAlign = 'left';
+          ctx.font = `${_fSub}px "Press Start 2P", monospace`;
+          ctx.fillStyle = hov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.55)';
+          ctx.fillText('SETTINGS', hb.x + (own ? 12 : 10), hb.y + hb.h / 2 + Math.round(_fSub / 2) - 1);
+          const ax = hb.x + hb.w - (own ? 14 : 11), ay = hb.y + hb.h / 2;
+          ctx.strokeStyle = hov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.32)';
+          ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(ax - 4, ay - 4); ctx.lineTo(ax + 4, ay); ctx.lineTo(ax - 4, ay + 4);
+          ctx.stroke();
+          HUD.settingsMenuItems.push({ key: 'settings', hitbox: hb });
+          if (own) siy += smItemH;
+        }
         // Dashboard row: one logo button per player, no text. A logo with nothing to open
         // (BLOCKER_DASHBOARD not http(s), or READ_ONLY) stays as a dim, inert indicator.
         {
-          const _links = [{ side: 1, img: C._phIcon, key: 'pihole-link',
-                            url: (document.getElementById('pihole-link') || { dataset: {} }).dataset.href || '' }];
-          if (S.twoPlayerMode === 'local') _links.push({ side: 2, img: C._p2Icon, key: 'pihole-link-2', url: window.P2_DASHBOARD || '' });
-          const _numbered = _links.length > 1;
           const btnH = smLinkRowH - 10;
           let bx = smX + 10;
           for (const L of _links) {
             const live = !window.READ_ONLY && /^https?:\/\//i.test(L.url);
             const ib = HUD.iconBox(bx + 6, siy, smLinkRowH, L.side);
-            const btnW = ib.w + 12 + (_numbered ? 12 : 0);
+            const btnW = L.w;
             const hb = { x: bx, y: siy + 5, w: btnW, h: btnH };
             const hov = live && S.mouseX >= hb.x && S.mouseX <= hb.x + hb.w && S.mouseY >= hb.y && S.mouseY <= hb.y + hb.h;
             if (live) {
