@@ -26,16 +26,6 @@
   const PROVIDER_TOGGLE_LABEL = _M1.toggle;
   const P2_PROVIDER_NAME = _M2.name, P2_PROVIDER_ICON = _M2.icon;
   const P2_PROVIDER_ICON_ASPECT = _M2.aspect, P2_PROVIDER_ICON_GRID = _M2.grid;
-  // Shrink a "Press Start 2P" label so it fits within maxW. Keeps long provider
-  // names (e.g. TECHNITIUM) from colliding with a row's link arrow. Sets ctx.font
-  // as a side effect and returns the chosen pixel size.
-  function _fitLabelFont(text, maxW, baseSize) {
-    ctx.font = `${baseSize}px "Press Start 2P", monospace`;
-    const w = ctx.measureText(text).width;
-    const size = (w > maxW && w > 0) ? Math.max(6, Math.floor(baseSize * maxW / w)) : baseSize;
-    if (size !== baseSize) ctx.font = `${size}px "Press Start 2P", monospace`;
-    return size;
-  }
   const settingsBtnEl = document.getElementById('settings-btn');
 
   // ── CRT power flash (on/off) ──────────────────────────────────────────
@@ -128,6 +118,16 @@
   let showClient     = false;
   let hudAutoHide    = false;   // slide the HUD away when idle
   let crtEnabled     = false;   // retro CRT-filter overlay
+  // Read time: k stretches how long a blocked ship waits for its reply and how long a
+  // friendly's label lasts; drop moves the ship's rest point toward the HUD (0 = today,
+  // 1 = just above it) so the longer-lived ships have room to come down. Level 0 must
+  // stay exactly the original behavior.
+  const READ_LEVELS = [
+    { k: 1,   drop: 0 },
+    { k: 1.6, drop: 0.5 },
+    { k: 2.2, drop: 0.9 },
+  ];
+  let readLevel      = 0;
   (function _loadDisplaySettings() {
     try {
       const s = JSON.parse(localStorage.getItem('ph_display'));
@@ -137,6 +137,7 @@
         if (s.client     != null) showClient      = !!s.client;
         if (s.autohide   != null) hudAutoHide     = !!s.autohide;
         if (s.crt        != null) crtEnabled      = !!s.crt;
+        if (Number.isInteger(s.read)) readLevel = Math.max(0, Math.min(READ_LEVELS.length - 1, s.read));
       }
     } catch {}
     if (crtEnabled && document.body) document.body.classList.add('crt-on');
@@ -146,7 +147,21 @@
   if (window.HIDE_DOMAIN) showDomain = false;
   function _saveDisplaySettings() {
     const domain = window.HIDE_DOMAIN ? _domainPref : showDomain;
-    try { localStorage.setItem('ph_display', JSON.stringify({ friendlies: showFriendlies, domain: domain, client: showClient, autohide: hudAutoHide, crt: crtEnabled })); } catch {}
+    try { localStorage.setItem('ph_display', JSON.stringify({ friendlies: showFriendlies, domain: domain, client: showClient, autohide: hudAutoHide, crt: crtEnabled, read: readLevel })); } catch {}
+  }
+  function _shipRestY() {
+    const base = H * 0.65;
+    const drop = READ_LEVELS[readLevel].drop;
+    if (!drop) return base;
+    const floor = H - hudSH - safeBottom - 80;
+    return base + Math.max(0, floor - base) * drop;
+  }
+  // A busy network eases the stretch back toward normal so the screen doesn't pile up.
+  function _readK(P) {
+    const k = READ_LEVELS[readLevel].k;
+    if (k === 1) return 1;
+    const ease = Math.max(0, Math.min(1, 1 - (P.entities.length - 18) / 18));
+    return 1 + (k - 1) * ease;
   }
   // ── Background settings (mode + sky preset) ───────────────────────
   // Persisted under ph_bg and applied live via window.applyBgMode / window.applySkyPreset
@@ -503,6 +518,7 @@
       domain: ev.domain,
       client: ev.client || '',
       spawnTime: now - headStart,
+      readK: _readK(P),
       appearAt: now,
       state: 'alive',  // alive | targeted | seeker-incoming | shot
       targetedAt: 0,
@@ -532,10 +548,20 @@
   // Every reply (ship or drone) is due a fixed time after the ship's pop-in sound, so the replies keep
   // the exact rhythm of the arrivals: two pop-ins 200 ms apart are answered 200 ms apart.
   const RESPOND_MS = 2800;
-  const due = e => e.voiced && performance.now() - e.voicedAt >= RESPOND_MS;
+  // Read time stretches the reply. It's fixed per ship when the ship is heard, so the replies still
+  // keep the arrivals' rhythm, and never runs past the point where the ship would reach ours.
+  function replyDelay(e) {
+    const k = e.readK || 1;
+    if (k === 1) return RESPOND_MS;
+    const ms = RESPOND_MS * k;
+    if (!(e.vy > 0)) return ms;
+    return Math.max(RESPOND_MS, Math.min(ms, (_shipRestY() - 150 - e.y) / e.vy));
+  }
+  const reply = e => e.replyMs || RESPOND_MS;
+  const due = e => e.voiced && performance.now() - e.voicedAt >= reply(e);
   // A drone reserves its target when it picks it (the ship then leaves it alone) and fires when it's due.
   // A reservation lapses a second after it was due, so the ship still answers if the drone docks first.
-  const reserved = e => e.reservedBy && performance.now() - e.voicedAt < RESPOND_MS + 1000;
+  const reserved = e => e.reservedBy && performance.now() - e.voicedAt < reply(e) + 1000;
   const droneTarget = (list, id) => list.find(e => e.reservedBy === id && reserved(e)) || list.filter(e => !reserved(e)).sort(byHeard)[0];
 
   // Output latency (Bluetooth headphones add 150-250 ms): sounds for moments the game can see coming
@@ -547,6 +573,7 @@
     const L = soundAhead(), toEdge = e.vy > 0 ? (-10 - e.y) / e.vy : 0;
     if (e.y <= -10 && !(e.vy > 0 && toEdge <= L)) return;
     e.voiced = true; e.voicedAt = t + Math.max(0, Math.min(L, toEdge));
+    e.replyMs = replyDelay(e);
     window.PhSound.ship(e.domain, e.type === 'blocked', e.x / W, () => e.x / W, side, e.client);
   }
   // A locked shot's sound goes out early by the output latency (beam and lasers hit at once, so the
@@ -709,9 +736,9 @@
         if (e.type === 'blocked') {
           e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
           if (_p2ShipVisible && P1.warpState === 'none' && P2.blockingEnabled !== false) {
-            if (e.state === 'alive' && e === p2Next && t - e.voicedAt > RESPOND_MS - 1200) { e.state = 'targeted'; e.targetedAt = t; }
-            if (e.state === 'targeted' && !e.preTried && t - e.voicedAt >= RESPOND_MS - soundAhead()) preSound(P2, e);
-            if (e.state === 'targeted' && t - e.voicedAt >= RESPOND_MS) fireAt(P2, e);
+            if (e.state === 'alive' && e === p2Next && t - e.voicedAt > reply(e) - 1200) { e.state = 'targeted'; e.targetedAt = t; }
+            if (e.state === 'targeted' && !e.preTried && t - e.voicedAt >= reply(e) - soundAhead()) preSound(P2, e);
+            if (e.state === 'targeted' && t - e.voicedAt >= reply(e)) fireAt(P2, e);
           } else if (e.state === 'targeted') {
             e.state = 'alive'; e.preTried = e.preSounded;
           }
@@ -729,7 +756,7 @@
           }
           if (e.y > H + 80) { P2.entities.splice(i, 1); continue; }
         } else {
-          e.labelAlpha = Math.max(0, 1 - (age - 2400) / 1000);
+          e.labelAlpha = Math.max(0, 1 - (age - 2400 * (e.readK || 1)) / 1000);
           if (e.x < W / 2 - 50 || e.x > W + 130 || e.y > H + 80) {
             P2.entities.splice(i, 1);
           }
@@ -772,11 +799,11 @@
         _p2GoalY = _p2CarrierDockY;
         _p2GoalYLerp = _p2effCarrierState === 'present' ? 0.003 : 0.0015;
       } else if (_p2effCarrierState === 'leaving' && t - _p2effLaunchAt < LAUNCH_BOOST_DUR) {
-        _p2GoalY = H * 0.65 - 90; _p2GoalYLerp = 0.02;
+        _p2GoalY = _shipRestY() - 90; _p2GoalYLerp = 0.02;
       } else {
         _p2GoalY = _p2ShipVisible
-          ? H * 0.65 + (_p2ActiveEnemies > 0 ? -42 : 0)
-          : (_p2BottomEntry ? H + 100 : (_p2SnapReveal ? (H - safeBottom) * 0.65 : -300));
+          ? _shipRestY() + (_p2ActiveEnemies > 0 ? -42 : 0)
+          : (_p2BottomEntry ? H + 100 : (_p2SnapReveal ? (readLevel ? _shipRestY() : (H - safeBottom) * 0.65) : -300));
         _p2GoalYLerp = (_p2GoalY > P2.shipY + 10 || P2.shipY > H * 0.8) ? 0.009 : (_p2FastDepart ? 0.007 : 0.0008);
       }
       P2.shipY += (_p2GoalY - P2.shipY) * Math.min(1, _p2GoalYLerp * dt);
@@ -794,9 +821,9 @@
       if (e.type === 'blocked') {
         e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
         if (shipPowerState === 'up' && P1.warpState === 'none') {
-          if (e.state === 'alive' && e === p1Next && t - e.voicedAt > RESPOND_MS - 1200) { e.state = 'targeted'; e.targetedAt = t; }
-          if (e.state === 'targeted' && !e.preTried && t - e.voicedAt >= RESPOND_MS - soundAhead()) preSound(P1, e);
-          if (e.state === 'targeted' && t - e.voicedAt >= RESPOND_MS) fireAt(P1, e);
+          if (e.state === 'alive' && e === p1Next && t - e.voicedAt > reply(e) - 1200) { e.state = 'targeted'; e.targetedAt = t; }
+          if (e.state === 'targeted' && !e.preTried && t - e.voicedAt >= reply(e) - soundAhead()) preSound(P1, e);
+          if (e.state === 'targeted' && t - e.voicedAt >= reply(e)) fireAt(P1, e);
         } else if (e.state === 'targeted') {
           e.state = 'alive'; e.preTried = e.preSounded; // drop targeting lock when shields are down
         }
@@ -823,7 +850,7 @@
         }
         if (e.y > H + 80) { P1.entities.splice(i, 1); continue; }
       } else {
-        e.labelAlpha = Math.max(0, 1 - (age - 2400) / 1000);
+        e.labelAlpha = Math.max(0, 1 - (age - 2400 * (e.readK || 1)) / 1000);
         if (e.x < -130 || e.x > W + 130 || e.y > H + 80) {
           P1.entities.splice(i, 1);
         }
@@ -898,11 +925,11 @@
       goalY = _carrierDockY;
       goalYLerp = P1.carrierState === 'present' ? 0.003 : 0.0015;
     } else if (P1.launchAt > 0 && t - P1.launchAt < LAUNCH_BOOST_DUR) {
-      goalY = H * 0.65 - 90;
+      goalY = _shipRestY() - 90;
       goalYLerp = 0.02;
     } else {
       const startupSurge = shipPowerState === 'startup' ? -22 * Math.min(1, (t - P1.startupAt) / STARTUP_DUR) : 0;
-      goalY = H * 0.65 + (shipPowerState === 'up' && activeEnemies > 0 ? -42 : 0) + startupSurge;
+      goalY = _shipRestY() + (shipPowerState === 'up' && activeEnemies > 0 ? -42 : 0) + startupSurge;
       goalYLerp = 0.0008;
     }
     P1.shipY += (goalY - P1.shipY) * Math.min(1, goalYLerp * dt);
@@ -1380,7 +1407,7 @@
     PROVIDER_ICON_ASPECT, PROVIDER_ICON_GRID, PROVIDER_NAME, PROVIDER_TOGGLE_LABEL,
     P2_PROVIDER_ICON_ASPECT, P2_PROVIDER_ICON_GRID, P2_PROVIDER_NAME, P2_PROVIDER_TOGGLE_LABEL: _M2.toggle, _p2Icon,
     SKY_PRESET_LABELS, SKY_PRESET_ORDER, STARTUP_DUR,
-    _phIcon, bgImageAvailable, settingsBtnEl, _fitLabelFont, P1, P2,
+    _phIcon, bgImageAvailable, settingsBtnEl, P1, P2,
   });
 
   function render(t) {
@@ -2652,8 +2679,9 @@
       if ((P1.carrierState === 'arriving' || P1.carrierState === 'present') && shipPowerState === 'down') {
         const _shipBi = CARRIER_SHIP_ORDER.indexOf(P1.currentShip);
         const _dockY = P1.carrierRestY + (_shipBi >= 0 ? CARRIER_BAY_DY[_shipBi] : 0);
-        const _descTotal = _dockY - H * 0.65;
-        const _descProg = _descTotal > 0 ? Math.min(1, (P1.shipY - H * 0.65) / _descTotal) : 0;
+        const _restY = _shipRestY();
+        const _descTotal = _dockY - _restY;
+        const _descProg = _descTotal > 0 ? Math.min(1, (P1.shipY - _restY) / _descTotal) : 0;
         // Fade out when within 30px of dock to kill the trail on arrival
         const _dockFade = Math.min(1, Math.abs(P1.shipY - _dockY) / 30);
         const _sa = Math.min(0.55, _descProg) * _dockFade;
@@ -3162,6 +3190,7 @@
       twoPlayerMode: twoPlayerMode, shipPowerState: shipPowerState,
       showDomain: showDomain, showClient: showClient, showFriendlies: showFriendlies,
       crtEnabled: crtEnabled, hudAutoHide: hudAutoHide,
+      readLevel: readLevel, readLevels: READ_LEVELS.length,
       bgMode: bgMode, bgPreset: bgPreset, bgMenuOpen: bgMenuOpen, bgSkyOpen: bgSkyOpen,
       settingsMenuOpen: settingsMenuOpen, _p2ShipVisible: _p2ShipVisible,
       missingnoGlitchAt: missingnoGlitchAt, _lastPtrType: _lastPtrType,
@@ -3837,6 +3866,7 @@
           }
           else if (item.key === 'autohide')    { hudAutoHide     = !hudAutoHide; HUD.revealAt = performance.now(); _saveDisplaySettings(); }
           else if (item.key === 'bg-mode')     { bgMenuOpen = !bgMenuOpen; if (!bgMenuOpen) bgSkyOpen = false; }
+          else if (item.key === 'read-time')   { readLevel = item.level != null ? item.level : (readLevel + 1) % READ_LEVELS.length; _saveDisplaySettings(); }
           else if (item.key === '2p-mode') {
             settingsMenuOpen = false;
             _closeSettingsBtnAnimated();
