@@ -3667,8 +3667,10 @@
     }).catch(() => {});
   }
 
+  // A box with no size hasn't been laid out yet (they all start at 0,0 0x0), so nothing is in it;
+  // otherwise a pointer at the top-left corner before the first HUD layout hovers or clicks them all.
   function _inBox(mx, my, box) {
-    return mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h;
+    return box.w > 0 && box.h > 0 && mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h;
   }
 
   function _closeSettingsBtnAnimated() {
