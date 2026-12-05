@@ -1,6 +1,7 @@
 """ph-intercept - DNS game (Pi-hole, AdGuard Home, Technitium, and Blocky)."""
 
 import asyncio
+import gzip
 import json
 import logging
 import math
@@ -12,12 +13,12 @@ from pathlib import Path
 
 import httpx
 from starlette.applications import Starlette
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
 from starlette.exceptions import HTTPException
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
+from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.templating import Jinja2Templates
 
 from core.config import (
@@ -406,14 +407,74 @@ class _OptionalStaticFiles(StaticFiles):
             await super().check_config()
 
 
+class _GzipStaticFiles(StaticFiles):
+    """Text assets go out gzipped to browsers that ask for it: about a quarter of the bytes, which is
+    seconds of page load on a Pi Zero's Wi-Fi. Each file is compressed once, on its first request, and
+    kept in memory until it changes on disk. Fonts and images are already compressed and go out as they are."""
+
+    _TEXT = (".js", ".css", ".json", ".svg", ".html", ".txt", ".map")
+    _cache: dict[str, tuple[tuple[int, int], bytes]] = {}
+
+    def file_response(self, full_path, stat_result, scope, status_code=200) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        if (status_code != 200 or isinstance(response, NotModifiedResponse)
+                or not str(full_path).endswith(self._TEXT) or stat_result.st_size < 1024):
+            return response
+        response.headers["Vary"] = "Accept-Encoding"
+        request_headers = Headers(scope=scope)
+        if "gzip" not in request_headers.get("accept-encoding", "").lower():
+            return response
+        key, stamp = str(full_path), (stat_result.st_mtime_ns, stat_result.st_size)
+        hit = self._cache.get(key)
+        if not hit or hit[0] != stamp:
+            with open(full_path, "rb") as f:
+                hit = (stamp, gzip.compress(f.read(), compresslevel=9, mtime=0))
+            self._cache[key] = hit
+        headers = {k: v for k, v in response.headers.items() if k in ("content-type", "last-modified", "vary")}
+        headers["etag"] = response.headers["etag"][:-1] + '-gz"'
+        headers["content-encoding"] = "gzip"
+        if self.is_not_modified(Headers(headers=headers), request_headers):
+            return NotModifiedResponse(Headers(headers=headers))
+        return Response(hit[1], headers=headers)
+
+
 _READ_ONLY_POST_ALLOWED = "/api/ships/save"
 
 
-class ResponseHeaderMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request, call_next):
+class ResponseHeaderMiddleware:
+    """Refuses unsafe writes and adds the security and cache headers. Plain ASGI rather than
+    BaseHTTPMiddleware, which costs every request and every live-event chunk an extra task and
+    stream: measurable on a Pi Zero, where one open tab is several requests a second."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        path = scope["path"]
+        started = False
+
+        async def send_with_headers(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "no-referrer"
+                headers["Content-Security-Policy"] = _CSP
+                if path.startswith("/static/"):
+                    if path.endswith((".woff2", ".woff", ".ttf", ".otf")):
+                        headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                    else:
+                        headers["Cache-Control"] = "public, max-age=3600"
+            await send(message)
+
         if _is_cross_site_write(request):
             response = JSONResponse({"error": "cross-site request refused"}, status_code=403)
-        elif READ_ONLY and request.method == "POST" and request.url.path != _READ_ONLY_POST_ALLOWED:
+        elif READ_ONLY and request.method == "POST" and path != _READ_ONLY_POST_ALLOWED:
             # Every POST route changes the ad-blocker, the 2-player mode, or the hangar. The one
             # exception adds a new ship to the hangar and never changes one already there.
             response = JSONResponse({"error": "read-only mode"}, status_code=403)
@@ -421,19 +482,14 @@ class ResponseHeaderMiddleware(BaseHTTPMiddleware):
             response = JSONResponse({"error": "request body too large"}, status_code=413)
         else:
             try:
-                response = await call_next(request)
+                await self.app(scope, receive, send_with_headers)
+                return
             except Exception:
-                logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+                logger.exception("Unhandled error on %s %s", request.method, path)
+                if started:
+                    raise
                 response = PlainTextResponse("Internal Server Error", status_code=500)
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Content-Security-Policy"] = _CSP
-        if request.url.path.startswith("/static/"):
-            if request.url.path.endswith(('.woff2', '.woff', '.ttf', '.otf')):
-                response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-            else:
-                response.headers["Cache-Control"] = "public, max-age=3600"
-        return response
+        await response(scope, receive, send_with_headers)
 
 
 async def _await_settled(target, seconds: float = 3.0) -> None:
@@ -728,7 +784,7 @@ app = Starlette(
         Route("/api/ships/restore", ships_restore, methods=["POST"]),
         Route("/api/ships/revert", ships_revert, methods=["POST"]),
         Route("/api/ships/order", ships_order, methods=["POST"]),
-        Mount("/static", StaticFiles(directory=_base / "static"), name="static"),
+        Mount("/static", _GzipStaticFiles(directory=_base / "static"), name="static"),
         Mount("/bg", _OptionalStaticFiles(directory=_base / "static" / "bg", check_dir=False), name="bg"),
     ],
 )
