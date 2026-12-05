@@ -1951,7 +1951,9 @@
         const pulse = 0.75 + 0.25 * Math.sin(age * 0.005);
         const [colFull, glow, rcol, rglow] = ENTITY_TIER_COLORS[tier >= 3 ? 2 : tier === 2 ? 1 : 0];
         // Mutation scale pulse
-        const mp = e.mutateAt > 0 ? Math.min(1, (t - e.mutateAt) / 500) : 1;
+        // mutateAt comes from performance.now() and t is the frame's start, which on a slow device can be
+        // earlier, so the age is clamped at 0 (a negative radius makes arc() throw).
+        const mp = e.mutateAt > 0 ? Math.max(0, Math.min(1, (t - e.mutateAt) / 500)) : 1;
         const mutActive = mp < 1;
         ctx.save();
         ctx.translate(ex, ey);
