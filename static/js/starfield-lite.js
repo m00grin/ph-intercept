@@ -79,6 +79,11 @@ function draw(t) {
   }
   // Another mode owns the canvas: stop until applyBgMode or a resize wakes us.
   if (window._bgMode !== 'starfield') { _running = false; return; }
+  // Nothing to paint until the star data is in; its arrival wakes the loop.
+  if (_starsState !== 'ready' && _starsState !== 'failed') {
+    if (!_starsState) loadStars();
+    _running = false; return;
+  }
 
   // buildBg and bgCanvas/bgDirty/lastBgUpdate are owned by dso-render.js. The twinkle changes the
   // picture only when buildBg runs (~12 times a second); between builds, a frame with no satellite
@@ -175,10 +180,11 @@ window.applySkyPreset = function (ra, dec) {
 };
 
 // ── Load & init ───────────────────────────────────────────────────────
-// Always load the star data and start the loop (even if the page opened in nebula/image
-// mode) so the user can switch to starfield in-app without a reload. The loop idles via
-// the window._bgMode gate above until starfield is the active mode.
-{
+// The star data (~290 KB) loads the first time the starfield is the live mode: at once when the
+// page opens on it, or on the switch to it in-app. Other modes never fetch or parse it.
+let _starsState = '';   // '' not asked for yet, 'loading', 'ready', 'failed' (paints an empty sky)
+function loadStars() {
+  _starsState = 'loading';
   fetch('/static/stars-lite.json').then(r => r.json()).then(d => {
     STARS       = d.stars;
     STAR_COLORS = d.colors || {};
@@ -210,10 +216,13 @@ window.applySkyPreset = function (ra, dec) {
         ph:   phases[i],
       };
     });
+    _starsState = 'ready';
     bgDirty = true;
     resize();
   }).catch(() => {
+    _starsState = 'failed';
+    bgDirty = true;
     resize();
-    _running = true; requestAnimationFrame(draw);   // no star data: still paints 'dark'
   });
 }
+resize();
