@@ -1,0 +1,213 @@
+/* HANGAR window: draw and keep your own ships without leaving the game. Same frame, type, and
+   colors as the SETTINGS window; loaded only when someone opens it. */
+#hangar-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  background: rgba(0, 0, 0, 0.6);
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  box-sizing: border-box;
+}
+#hangar-overlay.open { display: flex; }
+
+#hangar-win {
+  position: relative;
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 236px;
+  width: 100%;
+  max-width: 1000px;
+  height: 640px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  background: rgba(8, 11, 16, 0.97);
+  border: 1px solid rgba(140, 160, 175, 0.28);
+  font-family: "Press Start 2P", monospace;
+  font-size: 10px;
+  color: rgba(175, 200, 238, 0.75);
+  box-sizing: border-box;
+}
+#hangar-win:focus { outline: none; }
+#hangar-win *, #hangar-win *::before, #hangar-win *::after { box-sizing: border-box; }
+
+.hg-note { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; line-height: 1.5; color: rgba(175, 200, 238, 0.55); }
+.hg-strong { color: rgba(215, 225, 248, 0.95); }
+.hg-k { font-size: 8px; color: rgba(175, 200, 238, 0.45); }
+
+/* ── Left: the hangar ─────────────────────────────────────────────── */
+.hg-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid rgba(140, 160, 175, 0.18);
+}
+.hg-title { padding: 16px 14px 12px; color: rgba(215, 225, 248, 0.95); }
+.hg-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 0 6px; }
+.hg-list > .hg-note { padding: 4px 14px; }
+.hg-ship {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-left: 2px solid transparent;
+  font: inherit;
+  font-size: 8px;
+  text-align: left;
+  color: rgba(175, 200, 238, 0.6);
+  padding: 6px 10px 6px 10px;
+  cursor: pointer;
+  min-height: 48px;
+}
+.hg-ship canvas { flex: none; width: 36px; height: 36px; }
+.hg-ship:hover { color: rgba(215, 225, 248, 0.95); }
+.hg-ship.on { color: rgba(50, 215, 120, 0.95); border-left-color: rgba(50, 215, 120, 0.8); background: rgba(50, 215, 120, 0.05); }
+.hg-ship-text { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.hg-ship-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hg-tag { font-size: 6px; color: rgba(240, 180, 76, 0.85); letter-spacing: 0.04em; }
+.hg-tag.bad { color: rgba(255, 110, 90, 0.9); }
+.hg-side-foot { padding: 8px 10px 12px; border-top: 1px solid rgba(140, 160, 175, 0.12); display: flex; flex-direction: column; gap: 8px; }
+.hg-count { font-size: 8px; color: rgba(175, 200, 238, 0.35); padding-left: 2px; }
+
+/* ── Middle: the drawing ──────────────────────────────────────────── */
+.hg-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 12px 10px; gap: 8px; }
+.hg-tools { display: flex; flex-wrap: wrap; gap: 4px; padding-right: 30px; }
+.hg-opts { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 6px 12px; height: 104px; overflow-y: auto; flex: none; }
+.hg-opts > .hg-note { flex: 1 1 100%; }
+.hg-opts > .hg-swatches { flex: 1 1 100%; }
+.hg-stage {
+  position: relative;
+  flex: 1;
+  min-height: 160px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.hg-grid { display: block; touch-action: none; cursor: crosshair; }
+.hg-grid:focus { outline: none; }
+.hg-grid:focus-visible { outline: 1px solid rgba(50, 215, 120, 0.6); outline-offset: 3px; }
+.hg-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.hg-group { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ── Right: how it flies, and saving ──────────────────────────────── */
+.hg-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 40px 14px 14px;
+  border-left: 1px solid rgba(140, 160, 175, 0.18);
+}
+.hg-preview { display: block; width: 100%; height: 170px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(140, 160, 175, 0.14); }
+.hg-field { display: flex; flex-direction: column; gap: 6px; }
+.hg-input, .hg-lines {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(140, 160, 175, 0.3);
+  color: rgba(215, 225, 248, 0.95);
+  padding: 9px 8px;
+  border-radius: 0;
+}
+.hg-input { font: 10px "Press Start 2P", monospace; text-transform: uppercase; }
+.hg-lines { font: 12px/1.45 'IBM Plex Mono', ui-monospace, monospace; resize: vertical; min-height: 64px; }
+.hg-input:focus, .hg-lines:focus { outline: none; border-color: rgba(50, 215, 120, 0.6); }
+.hg-checks { display: flex; flex-direction: column; gap: 3px; }
+.hg-checks .bad { color: rgba(255, 110, 90, 0.9); }
+.hg-checks .warn { color: rgba(240, 180, 76, 0.85); }
+.hg-checks .ok { color: rgba(50, 215, 120, 0.9); }
+.hg-status { min-height: 1.5em; }
+.hg-status.ok { color: rgba(50, 215, 120, 0.9); }
+.hg-status.warn { color: rgba(240, 180, 76, 0.9); }
+.hg-status.bad { color: rgba(255, 110, 90, 0.9); }
+.hg-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; }
+.hg-actions .hg-btn { flex: 1 1 auto; }
+
+/* ── Controls (SETTINGS' buttons and switch) ──────────────────────── */
+.hg-btn {
+  font: inherit;
+  font-size: 8px;
+  background: none;
+  border: 1px solid rgba(140, 160, 175, 0.3);
+  color: rgba(175, 200, 238, 0.75);
+  padding: 9px 10px;
+  min-height: 32px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hg-btn:hover { color: rgba(215, 225, 248, 0.95); border-color: rgba(140, 160, 175, 0.6); }
+.hg-btn:disabled { opacity: 0.35; cursor: default; }
+.hg-btn:disabled:hover { color: rgba(175, 200, 238, 0.75); border-color: rgba(140, 160, 175, 0.3); }
+.hg-btn.on, .hg-btn[aria-pressed="true"] { color: rgba(50, 215, 120, 0.95); border-color: rgba(50, 215, 120, 0.6); background: rgba(50, 215, 120, 0.06); }
+.hg-btn.go { color: rgba(50, 215, 120, 0.95); border-color: rgba(50, 215, 120, 0.6); }
+.hg-btn.go:hover { background: rgba(50, 215, 120, 0.1); }
+.hg-btn.danger:hover { color: rgba(255, 110, 90, 0.95); border-color: rgba(255, 110, 90, 0.6); }
+.hg-btn.sq { min-width: 32px; padding: 9px 0; }
+.hg-num { min-width: 22px; text-align: center; color: rgba(215, 225, 248, 0.95); font-size: 8px; }
+.hg-key { color: rgba(175, 200, 238, 0.35); margin-left: 6px; }
+.hg-tools .hg-btn.on .hg-key { color: rgba(50, 215, 120, 0.55); }
+.hg-sw { display: inline-flex; align-items: center; gap: 8px; font-size: 8px; cursor: pointer; background: none; border: 0; color: inherit; padding: 4px 0; font-family: inherit; min-height: 32px; }
+.hg-pill { flex: none; position: relative; width: 36px; height: 16px; border: 1px solid rgba(85, 88, 100, 0.6); background: rgba(30, 32, 40, 0.6); }
+.hg-pill::after { content: ""; position: absolute; left: 3px; top: 2px; width: 10px; height: 10px; background: rgba(130, 135, 150, 0.8); }
+.hg-sw[aria-checked="true"] .hg-pill { border-color: rgba(50, 215, 120, 0.6); background: rgba(50, 215, 120, 0.22); }
+.hg-sw[aria-checked="true"] .hg-pill::after { left: auto; right: 3px; background: rgba(80, 240, 150, 0.95); }
+.hg-range { width: 90px; accent-color: rgb(50, 215, 120); }
+.hg-close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  color: rgba(175, 200, 238, 0.55);
+  padding: 8px 10px;
+  cursor: pointer;
+  z-index: 1;
+}
+.hg-close:hover { color: rgba(215, 225, 248, 0.95); }
+.hg-btn:focus-visible, .hg-ship:focus-visible, .hg-sw:focus-visible, .hg-close:focus-visible, .hg-range:focus-visible {
+  outline: 1px solid rgba(50, 215, 120, 0.8); outline-offset: 2px;
+}
+
+/* Touch screens: no keyboard letters on the tools. */
+@media (hover: none) { .hg-key { display: none; } }
+
+/* Tablets: the panel drops under the drawing. */
+@media (max-width: 900px) {
+  #hangar-win { grid-template-columns: 132px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; height: 760px; }
+  .hg-side { grid-row: 1 / span 2; }
+  .hg-panel { border-left: 0; border-top: 1px solid rgba(140, 160, 175, 0.18); padding-top: 12px; display: grid; grid-template-columns: 200px 1fr; align-content: start; }
+  .hg-panel .hg-preview { grid-row: span 4; height: 150px; }
+  .hg-actions { margin-top: 0; }
+}
+/* Phones: one column that scrolls; the hangar becomes a strip across the top. */
+@media (max-width: 600px) {
+  #hangar-overlay { padding: 0; }
+  #hangar-win { display: flex; flex-direction: column; height: 100%; max-height: none; overflow-y: auto; border: 0; }
+  .hg-side { flex: none; border-right: 0; border-bottom: 1px solid rgba(140, 160, 175, 0.18); }
+  .hg-title { padding: 14px 12px 8px; }
+  .hg-list { display: flex; overflow-x: auto; overflow-y: hidden; padding: 0 6px; }
+  .hg-ship { flex: none; width: auto; flex-direction: column; gap: 4px; border-left: 0; border-bottom: 2px solid transparent; min-width: 64px; padding: 6px; text-align: center; }
+  .hg-ship.on { border-bottom-color: rgba(50, 215, 120, 0.8); }
+  .hg-ship-text { align-items: center; }
+  .hg-side-foot { flex-direction: row; align-items: center; justify-content: space-between; border-top: 0; }
+  .hg-main { flex: none; }
+  .hg-stage { flex: none; height: 56vh; }
+  .hg-panel { display: flex; overflow: visible; }
+  .hg-panel .hg-preview { height: 150px; }
+  .hg-tools { padding-right: 0; }
+}
+
+/* Palette swatches (paint, gun, and engine colors). */
+.hg-swatches { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 3px; max-width: 100%; }
+.hg-swatch { width: 16px; height: 16px; padding: 0; border: 1px solid rgba(0, 0, 0, 0.6); cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.hg-swatch:hover { outline: 1px solid rgba(215, 225, 248, 0.6); outline-offset: 1px; }
+.hg-swatch.on { outline: 2px solid rgba(50, 215, 120, 0.95); outline-offset: 1px; }
+.hg-swatch:focus-visible { outline: 2px solid rgba(50, 215, 120, 0.8); outline-offset: 2px; }
+.hg-btn.hg-sw-word { min-height: 22px; padding: 4px 7px; font-size: 7px; }
+@media (hover: none) { .hg-swatch { width: 24px; height: 24px; } .hg-opts { height: auto; min-height: 104px; } }

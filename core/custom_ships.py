@@ -1,4 +1,4 @@
-"""The hangar: ships drawn in the ship editor (/static/ship-editor.html).
+"""The hangar: ships drawn in the HANGAR window (static/js/hangar.js).
 
 Ships are stored as one JSON file in the data volume, so every screen that loads
 this instance sees the same ships. Everything arriving from the browser is
@@ -12,9 +12,11 @@ A drawing is never lost on the server side:
 A ship looks like:
     {"id": "a1b2c3d4", "name": "MY SHIP",
      "rows": ["00100", "01310", ...],            # 0 = empty, 1-9a-o = palette color, nose at row 0
-     "gunL": 1, "gunR": 3, "gunRow": 2, "nose": 2,
-     "flares": [{"c": 2, "r": 9, "size": 1.5, "len": 1.5, "shape": "arch", "fire": false}],
+     "guns": [{"c": 1, "r": 2, "type": "laser", "color": 8}, ...],   # laser, beam, or seeker; color optional
+     "flares": [{"c": 2, "r": 9, "size": 1.5, "len": 1.5, "shape": "arch", "fire": false, "color": 6}],
      "split": null,                               # flare split row, or null
+     # optional: flare dx/dy (+-1.5 px), taper, wobble; blast {"dy", "hw"}
+     # older ships with gunL/gunR/gunRow/nose/noseRow are read as four guns
      "quotes": ["Speech-bubble line", ...],
      "savedAt": 1764547200}                       # set by the server
 """
@@ -34,6 +36,7 @@ SHIPS_FILE = Path("/app/data/hangar.json")
 MAX_SHIPS = 12
 MIN_DIM, MAX_COLS, MAX_ROWS = 3, 29, 40
 MAX_FLARES = 8
+MAX_GUNS = 8
 MAX_QUOTES = 8
 MAX_QUOTE_LEN = 140
 NAME_MAX = 10                       # fits the picker slot in the 8px HUD font
@@ -46,6 +49,7 @@ TRASH_DAYS = 30
 _NAME_RE = re.compile(r"^[A-Z0-9 .\-!'?]+$")
 _ID_RE = re.compile(r"^[a-z0-9]{6,16}$")
 _SHAPES = ("arch", "column")
+_GUN_TYPES = ("laser", "beam", "seeker")
 _PIXELS = frozenset(PIXEL_CHARS)
 
 _now = time.time
@@ -102,10 +106,38 @@ def validate(raw) -> dict:
         raise ShipError("the drawing is empty")
     n_rows = len(rows)
 
-    gun_l = _int_in(raw.get("gunL"), 0, cols - 1, "left gun column")
-    gun_r = _int_in(raw.get("gunR"), 0, cols - 1, "right gun column")
-    gun_row = _int_in(raw.get("gunRow"), 0, n_rows - 1, "gun row")
-    nose = _int_in(raw.get("nose"), 0, cols - 1, "nose column")
+    guns_raw = raw.get("guns")
+    if guns_raw is None:
+        # Ships saved before guns were a list: two side guns on one row and a nose.
+        gun_l = _int_in(raw.get("gunL"), 0, cols - 1, "left gun column")
+        gun_r = _int_in(raw.get("gunR"), 0, cols - 1, "right gun column")
+        gun_row = _int_in(raw.get("gunRow"), 0, n_rows - 1, "gun row")
+        nose = _int_in(raw.get("nose", cols // 2), 0, cols - 1, "nose column")
+        nose_row = raw.get("noseRow")
+        nose_row = 0 if nose_row is None else _int_in(nose_row, 0, n_rows - 1, "nose row")
+        guns_raw = [{"c": gun_l, "r": gun_row, "type": "laser"}, {"c": nose, "r": nose_row, "type": "beam"},
+                    {"c": gun_r, "r": gun_row, "type": "laser"}, {"c": nose, "r": nose_row, "type": "seeker"}]
+    if not isinstance(guns_raw, list) or not 1 <= len(guns_raw) <= MAX_GUNS:
+        raise ShipError(f"a ship needs 1 to {MAX_GUNS} guns")
+    guns = []
+    for g in guns_raw:
+        if not isinstance(g, dict):
+            raise ShipError("each gun must be an object")
+        if g.get("type", "laser") not in _GUN_TYPES:
+            raise ShipError("gun type must be laser, beam, or seeker")
+        gun = {"c": _int_in(g.get("c"), 0, cols - 1, "gun column"),
+               "r": _int_in(g.get("r"), 0, n_rows - 1, "gun row"),
+               "type": g.get("type", "laser")}
+        if g.get("color") is not None:
+            gun["color"] = _int_in(g.get("color"), 1, PALETTE_SIZE, "gun color")
+        guns.append(gun)
+
+    blast = raw.get("blast")
+    if blast is not None:
+        if not isinstance(blast, dict):
+            raise ShipError("launch blast must be an object")
+        blast = {"dy": _num_in(blast.get("dy"), -120, 20, "launch blast offset"),
+                 "hw": _num_in(blast.get("hw"), 0.5, 20, "launch blast width")}
 
     split = raw.get("split")
     if split is not None:
@@ -121,14 +153,22 @@ def validate(raw) -> dict:
         shape = f.get("shape", "arch")
         if shape not in _SHAPES:
             raise ShipError("flare shape must be arch or column")
-        flares.append({
+        flare = {
             "c": _int_in(f.get("c"), 0, cols - 1, "flare column"),
             "r": _int_in(f.get("r"), 0, n_rows - 1, "flare row"),
             "size": _num_in(f.get("size", 1), 0.3, 5, "flare size"),
             "len": _num_in(f.get("len", f.get("size", 1)), 0.3, 5, "flare length"),
             "shape": shape,
             "fire": f.get("fire") is True,
-        })
+        }
+        if f.get("color") is not None:
+            flare["color"] = _int_in(f.get("color"), 1, PALETTE_SIZE, "flare color")
+        # Optional fine-tuning the stock ships use; left out when not set.
+        for key, lo, hi, what in (("dx", -1.5, 1.5, "flare x nudge"), ("dy", -1.5, 1.5, "flare y nudge"),
+                                  ("taper", 0.1, 1, "flare taper"), ("wobble", 0, 2, "flare wobble")):
+            if f.get(key) is not None:
+                flare[key] = _num_in(f.get(key), lo, hi, what)
+        flares.append(flare)
 
     quotes_raw = raw.get("quotes") or []
     if not isinstance(quotes_raw, list):
@@ -149,9 +189,11 @@ def validate(raw) -> dict:
     saved_at = raw.get("savedAt")
     saved_at = saved_at if isinstance(saved_at, int) and not isinstance(saved_at, bool) and saved_at >= 0 else 0
 
-    return {"id": ship_id, "name": name, "rows": list(rows), "gunL": gun_l, "gunR": gun_r,
-            "gunRow": gun_row, "nose": nose, "flares": flares, "split": split, "quotes": quotes,
-            "savedAt": saved_at}
+    ship = {"id": ship_id, "name": name, "rows": list(rows), "guns": guns, "flares": flares, "split": split,
+            "quotes": quotes, "savedAt": saved_at}
+    if blast is not None:
+        ship["blast"] = blast
+    return ship
 
 
 def _clean_list(items, what: str) -> list[dict]:
