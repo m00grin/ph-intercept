@@ -10,7 +10,7 @@
 // ships.js can fly them without waiting on IndexedDB at page load.
 (function () {
   'use strict';
-  const DB_NAME = 'ph-hangar', DB_VERSION = 1;
+  const DB_NAME = 'ph-hangar', DB_VERSION = 2;   // 2: rebuilds the stores if a version 1 database came up empty
   const LOCAL_KEY = 'ph_hangar_local';
   const NOTICE_KEY = 'ph_hangar_local_notice';
   const TRASH_MS = 30 * 86400 * 1000;
