@@ -47,6 +47,35 @@
     mixedPair(S) { return S.twoPlayerMode === 'local' && C.P2_PROVIDER !== C.PROVIDER; },
     // Provider icon box for a menu row. A grid icon is sized to whole device pixels per cell and
     // placed on the device-pixel grid, so its edges stay sharp instead of blending.
+    // Panel frame: a faint 1px edge with short, square corner marks, all inside the box and on
+    // whole pixels, so it stays crisp and never pokes past the panel's fill.
+    frame(ctx, x, y, w, h, o = {}) {
+      x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
+      const a = o.arm || 8, t = 2;
+      // Every piece is its own rectangle with no overlaps, so translucent strokes never double up.
+      if (o.edge !== false) {
+        ctx.fillStyle = 'rgba(140,160,175,0.16)';
+        ctx.fillRect(x + a, y, w - 2 * a, 1); ctx.fillRect(x + a, y + h - 1, w - 2 * a, 1);
+        ctx.fillRect(x, y + a, 1, h - 2 * a); ctx.fillRect(x + w - 1, y + a, 1, h - 2 * a);
+      }
+      ctx.fillStyle = 'rgba(160,180,200,0.55)';
+      ctx.fillRect(x, y, a, t);             ctx.fillRect(x, y + t, t, a - t);
+      ctx.fillRect(x + w - a, y, a, t);     ctx.fillRect(x + w - t, y + t, t, a - t);
+      ctx.fillRect(x, y + h - t, a, t);     ctx.fillRect(x, y + h - a, t, a - t);
+      ctx.fillRect(x + w - a, y + h - t, a, t); ctx.fillRect(x + w - t, y + h - a, t, a - t);
+    },
+    // Pointer for rows that open more: a small solid pixel triangle (like the font's own glyphs).
+    arrow(ctx, x, cy, color) {
+      ctx.fillStyle = color;
+      x = Math.round(x); const y = Math.round(cy);
+      for (let i = 0; i < 5; i++) ctx.fillRect(x + i, y - 4 + i, 1, 9 - 2 * i);
+    },
+    // Vertical middle of a line of text drawn at baselineY in the current font, from the glyphs'
+    // real ink (the pixel font sits high in its em box), so an arrow beside it lines up exactly.
+    inkMid(ctx, text, baselineY) {
+      const m = ctx.measureText(text);
+      return baselineY - (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2;
+    },
     iconBox(x, rowY, rowH, side = 1) {
       const h = rowH - 8;
       const aspect = side === 2 ? C.P2_PROVIDER_ICON_ASPECT : C.PROVIDER_ICON_ASPECT;
@@ -172,21 +201,13 @@
 
       // Bracket corners on outer strip + module divider tick marks
       const _arm = Math.round(18 * SH / 108);
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = 'rgba(140,160,175,0.42)'; ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(_arm, SY);     ctx.lineTo(0, SY);     ctx.lineTo(0, SY + _arm);
-      ctx.moveTo(S.W - _arm, SY); ctx.lineTo(S.W, SY);     ctx.lineTo(S.W, SY + _arm);
-      ctx.moveTo(0, SY + SH - _arm); ctx.lineTo(0, SY + SH); ctx.lineTo(_arm, SY + SH);
-      ctx.moveTo(S.W, SY + SH - _arm); ctx.lineTo(S.W, SY + SH); ctx.lineTo(S.W - _arm, SY + SH);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(140,160,175,0.18)'; ctx.lineWidth = 1.5;
+      HUD.frame(ctx, 0, SY, S.W, SH, { edge: false, arm: Math.round(_arm * 0.6) });
+      ctx.fillStyle = 'rgba(140,160,175,0.18)';
       const _dividers = OPT_W > 0 ? [INT_W, TDB_X, OPT_X] : [INT_W, TDB_X];
       for (const _dx of _dividers) {
-        ctx.beginPath();
-        ctx.moveTo(_dx, SY);         ctx.lineTo(_dx, SY + _arm);
-        ctx.moveTo(_dx, SY + SH);    ctx.lineTo(_dx, SY + SH - _arm);
-        ctx.stroke();
+        const dx = Math.round(_dx);
+        ctx.fillRect(dx, Math.round(SY), 1, _arm);
+        ctx.fillRect(dx, Math.round(SY + SH) - _arm, 1, _arm);
       }
 
       ctx.globalAlpha = 1;
@@ -300,13 +321,7 @@
         _menuGlow.addColorStop(0, 'rgba(140,160,175,0.07)'); _menuGlow.addColorStop(1, 'rgba(140,160,175,0)');
         ctx.fillStyle = _menuGlow; ctx.fillRect(menuX, menuY + 1, mw, 24);
         const _ma = 14;
-        ctx.strokeStyle = 'rgba(140,160,175,0.42)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(menuX + _ma, menuY);        ctx.lineTo(menuX, menuY);        ctx.lineTo(menuX, menuY + _ma);
-        ctx.moveTo(menuX + mw - _ma, menuY);   ctx.lineTo(menuX + mw, menuY);   ctx.lineTo(menuX + mw, menuY + _ma);
-        ctx.moveTo(menuX, menuY + mh - _ma);   ctx.lineTo(menuX, menuY + mh);   ctx.lineTo(menuX + _ma, menuY + mh);
-        ctx.moveTo(menuX + mw, menuY + mh - _ma); ctx.lineTo(menuX + mw, menuY + mh); ctx.lineTo(menuX + mw - _ma, menuY + mh);
-        ctx.stroke();
+        HUD.frame(ctx, menuX, menuY, mw, mh);
         ctx.font = `${_fSub}px "Press Start 2P", monospace`;
         C.P1.shieldMenuPopupBox = { x: menuX, y: menuY, w: mw, h: mh };
         C.P1.shieldMenuItems = C.DISABLE_OPTIONS.map((opt, idx) => {
@@ -345,11 +360,14 @@
                           url: (document.getElementById('pihole-link') || { dataset: {} }).dataset.href || '' }];
         if (S.twoPlayerMode === 'local') _links.push({ side: 2, img: C._p2Icon, key: 'pihole-link-2', url: window.P2_DASHBOARD || '' });
         const _numbered = _links.length > 1;
-        for (const L of _links) L.w = HUD.iconBox(0, 0, smLinkRowH, L.side).w + 12 + (_numbered ? 12 : 0);
-        const _linksW = _links.reduce((a, L) => a + L.w + 8, 0);
+        // Logos are drawn bare (no button box); two players get slightly smaller ones so both fit
+        // beside SETTINGS. The whole row height stays clickable.
+        const _iconRowH = _numbered ? 30 : 34;
+        for (const L of _links) L.w = HUD.iconBox(0, 0, _iconRowH, L.side).w + 8 + (_numbered ? 10 : 0);
+        const _linksW = _links.reduce((a, L) => a + L.w, 0) + 2 * (_links.length - 1);
         ctx.font = `${_fSub}px "Press Start 2P", monospace`;
-        const _setW = Math.ceil(ctx.measureText('SETTINGS').width) + 34;
-        const _setOwnRow = 10 + _linksW + _setW > smw - 10;
+        const _setTextW = Math.ceil(ctx.measureText('SETTINGS').width);
+        const _setOwnRow = 8 + _linksW + 10 + _setTextW + 24 > smw;
         const smh = smPad + _togH + _bgRows * smItemH + smItemH + smDivH + (_setOwnRow ? smItemH : 0) + smLinkRowH + smPad;
         const smX = 6, smY = SY - smh - 6;
         HUD.settingsMenuPopupBox = { x: smX, y: smY, w: smw, h: smh };
@@ -359,13 +377,7 @@
         _smGlow.addColorStop(0, 'rgba(140,160,175,0.07)'); _smGlow.addColorStop(1, 'rgba(140,160,175,0)');
         ctx.fillStyle = _smGlow; ctx.fillRect(smX, smY + 1, smw, 24);
         const _sma = 14;
-        ctx.strokeStyle = 'rgba(140,160,175,0.42)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(smX + _sma, smY);         ctx.lineTo(smX, smY);         ctx.lineTo(smX, smY + _sma);
-        ctx.moveTo(smX + smw - _sma, smY);   ctx.lineTo(smX + smw, smY);   ctx.lineTo(smX + smw, smY + _sma);
-        ctx.moveTo(smX, smY + smh - _sma);   ctx.lineTo(smX, smY + smh);   ctx.lineTo(smX + _sma, smY + smh);
-        ctx.moveTo(smX + smw, smY + smh - _sma); ctx.lineTo(smX + smw, smY + smh); ctx.lineTo(smX + smw - _sma, smY + smh);
-        ctx.stroke();
+        HUD.frame(ctx, smX, smY, smw, smh);
         let siy = smY + smPad;
         HUD.settingsMenuItems = [];
         ctx.font = `${_fSub}px "Press Start 2P", monospace`;
@@ -412,12 +424,7 @@
           ctx.textAlign = 'left';
           ctx.fillStyle = _bgHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
           ctx.fillText('BACKGROUND', smX + 12, siy + 19);
-          const _bAx = smX + smw - 14, _bAy = siy + smItemH / 2;
-          ctx.strokeStyle = _bgHov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.32)';
-          ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(_bAx - 4, _bAy - 4); ctx.lineTo(_bAx + 4, _bAy); ctx.lineTo(_bAx - 4, _bAy + 4);
-          ctx.stroke();
+          HUD.arrow(ctx, smX + smw - 16, HUD.inkMid(ctx, 'BACKGROUND', siy + 19), _bgHov ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
           HUD.settingsMenuItems.push({ key: 'bg-mode', hitbox: _bgHb });
           _bgModeRowY = siy;
           siy += smItemH;
@@ -432,11 +439,14 @@
           ctx.textAlign = 'left';
           ctx.fillStyle = rowHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
           ctx.fillText('READ TIME', smX + 12, siy + 19);
+          // The bars stay compact; each one's target reaches halfway to its neighbors and well past the
+          // outer bars, so a level is easy to hit by touch.
           const n = S.readLevels, barW = 6, gap = 5, base = siy + smItemH / 2 + 7;
           const x0 = smX + smw - 12 - (n * barW + (n - 1) * gap);
           for (let i = 0; i < n; i++) {
             const bx = x0 + i * (barW + gap), bh = 6 + i * 4;
-            const hb = { x: bx - gap / 2, y: siy, w: barW + gap, h: smItemH };
+            const left = i === 0 ? bx - 14 : bx - gap / 2, right = i === n - 1 ? smX + smw : bx + barW + gap / 2;
+            const hb = { x: left, y: siy, w: right - left, h: smItemH };
             const hov = _in(hb), on = i <= S.readLevel;
             ctx.fillStyle = on ? (hov ? 'rgba(80,240,150,1)' : 'rgba(50,215,120,0.85)')
                                : (hov ? 'rgba(135,140,155,0.55)' : 'rgba(30,32,40,0.55)');
@@ -456,50 +466,36 @@
         ctx.moveTo(smX + 10, siy + smDivH / 2); ctx.lineTo(smX + smw - 10, siy + smDivH / 2);
         ctx.stroke();
         siy += smDivH;
-        // SETTINGS: opens the settings window (sound, players).
+        // SETTINGS: opens the settings window (sound, players). Text and a pointer, like the rows above.
         {
           const own = _setOwnRow;
-          const hb = own ? { x: smX, y: siy, w: smw, h: smItemH }
-                         : { x: smX + smw - 10 - _setW, y: siy + 5, w: _setW, h: smLinkRowH - 10 };
+          const tx = own ? smX + 12 : smX + smw - 22 - _setTextW;
+          const hb = own ? { x: smX, y: siy, w: smw, h: smItemH } : { x: tx - 8, y: siy, w: smX + smw - (tx - 8), h: smLinkRowH };
           const hov = S.mouseX >= hb.x && S.mouseX <= hb.x + hb.w && S.mouseY >= hb.y && S.mouseY <= hb.y + hb.h;
-          if (hov) { ctx.fillStyle = own ? 'rgba(140,160,175,0.08)' : 'rgba(140,160,175,0.10)'; ctx.fillRect(hb.x, hb.y, hb.w, hb.h); }
-          if (!own) {
-            ctx.strokeStyle = hov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.35)'; ctx.lineWidth = 1;
-            ctx.strokeRect(hb.x + 0.5, hb.y + 0.5, hb.w - 1, hb.h - 1);
-          }
+          if (hov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(hb.x, hb.y, hb.w, hb.h); }
           ctx.textAlign = 'left';
           ctx.font = `${_fSub}px "Press Start 2P", monospace`;
-          ctx.fillStyle = hov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.55)';
-          ctx.fillText('SETTINGS', hb.x + (own ? 12 : 10), hb.y + hb.h / 2 + Math.round(_fSub / 2) - 1);
-          const ax = hb.x + hb.w - (own ? 14 : 11), ay = hb.y + hb.h / 2;
-          ctx.strokeStyle = hov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.32)';
-          ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(ax - 4, ay - 4); ctx.lineTo(ax + 4, ay); ctx.lineTo(ax - 4, ay + 4);
-          ctx.stroke();
+          ctx.fillStyle = hov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
+          const by = own ? siy + 19 : hb.y + hb.h / 2 + Math.round(_fSub / 2);
+          ctx.fillText('SETTINGS', tx, by);
+          HUD.arrow(ctx, smX + smw - 16, HUD.inkMid(ctx, 'SETTINGS', by), hov ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
           HUD.settingsMenuItems.push({ key: 'settings', hitbox: hb });
           if (own) siy += smItemH;
         }
-        // Dashboard row: one logo button per player, no text. A logo with nothing to open
-        // (BLOCKER_DASHBOARD not http(s), or READ_ONLY) stays as a dim, inert indicator.
+        // Dashboard logos, one per player, no text. A logo with nothing to open (BLOCKER_DASHBOARD
+        // not http(s), or READ_ONLY) stays as a dim, inert indicator.
         {
-          const btnH = smLinkRowH - 10;
-          let bx = smX + 10;
+          let bx = smX + 8;
           for (const L of _links) {
             const live = !window.READ_ONLY && /^https?:\/\//i.test(L.url);
-            const ib = HUD.iconBox(bx + 6, siy, smLinkRowH, L.side);
-            const btnW = L.w;
-            const hb = { x: bx, y: siy + 5, w: btnW, h: btnH };
+            const ib = HUD.iconBox(bx + 4, siy + (smLinkRowH - _iconRowH) / 2, _iconRowH, L.side);
+            const hb = { x: bx, y: siy, w: L.w, h: smLinkRowH };
             const hov = live && S.mouseX >= hb.x && S.mouseX <= hb.x + hb.w && S.mouseY >= hb.y && S.mouseY <= hb.y + hb.h;
-            if (live) {
-              if (hov) { ctx.fillStyle = 'rgba(140,160,175,0.10)'; ctx.fillRect(hb.x, hb.y, hb.w, hb.h); }
-              ctx.strokeStyle = hov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.35)'; ctx.lineWidth = 1;
-              ctx.strokeRect(hb.x + 0.5, hb.y + 0.5, hb.w - 1, hb.h - 1);
-              HUD.settingsMenuItems.push({ key: L.key, hitbox: hb });
-            }
+            if (hov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(hb.x, hb.y, hb.w, hb.h); }
+            if (live) HUD.settingsMenuItems.push({ key: L.key, hitbox: hb });
             if (L.img.complete && L.img.naturalWidth > 0) {
               ctx.save();
-              ctx.globalAlpha = !live ? 0.22 : hov ? 0.95 : 0.6;
+              ctx.globalAlpha = !live ? 0.22 : hov ? 1 : 0.7;
               ctx.drawImage(L.img, ib.x, ib.y, ib.w, ib.h);
               ctx.restore();
             }
@@ -509,9 +505,9 @@
               ctx.textAlign = 'left';
               const a = !live ? 0.35 : hov ? 0.95 : 0.75;
               ctx.fillStyle = L.side === 1 ? `rgba(100,155,220,${a})` : `rgba(55,190,170,${a})`;
-              ctx.fillText(String(L.side), ib.x + ib.w + 4, hb.y + hb.h - 6);
+              ctx.fillText(String(L.side), ib.x + ib.w + 3, ib.y + ib.h);
             }
-            bx += btnW + 8;
+            bx += L.w + 2;
           }
         }
         // ── Background flyouts: mode list, with a sky-preset list cascading off STARS ──
@@ -531,13 +527,7 @@
             ctx.fillStyle = 'rgba(8,11,16,0.96)';
             ctx.fillRect(fx, fy, fw, fh);
             const a = 12;
-            ctx.strokeStyle = 'rgba(140,160,175,0.42)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.moveTo(fx + a, fy);        ctx.lineTo(fx, fy);        ctx.lineTo(fx, fy + a);
-            ctx.moveTo(fx + fw - a, fy);   ctx.lineTo(fx + fw, fy);   ctx.lineTo(fx + fw, fy + a);
-            ctx.moveTo(fx, fy + fh - a);   ctx.lineTo(fx, fy + fh);   ctx.lineTo(fx + a, fy + fh);
-            ctx.moveTo(fx + fw, fy + fh - a); ctx.lineTo(fx + fw, fy + fh); ctx.lineTo(fx + fw - a, fy + fh);
-            ctx.stroke();
+            HUD.frame(ctx, fx, fy, fw, fh);
             ctx.font = `${_fSub}px "Press Start 2P", monospace`;
             // Center label, active dot and arrow on one line via a middle baseline.
             ctx.textBaseline = 'middle';
@@ -559,10 +549,7 @@
                             : hov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.6)';
               ctx.fillText(opt.label, fx + 24, cy);
               if (opt.arrow) {
-                const ax = fx + fw - 12;
-                ctx.strokeStyle = hov || S.bgSkyOpen ? 'rgba(215,225,248,0.7)' : 'rgba(140,160,175,0.4)';
-                ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-                ctx.beginPath(); ctx.moveTo(ax - 4, cy - 4); ctx.lineTo(ax + 3, cy); ctx.lineTo(ax - 4, cy + 4); ctx.stroke();
+                HUD.arrow(ctx, fx + fw - 14, HUD.inkMid(ctx, opt.label, cy), hov || S.bgSkyOpen ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
               }
               return { key: opt.key, hitbox: hb, disabled };
             });
@@ -747,13 +734,7 @@
         _shipMenuGlow.addColorStop(0, 'rgba(140,160,175,0.07)'); _shipMenuGlow.addColorStop(1, 'rgba(140,160,175,0)');
         ctx.fillStyle = _shipMenuGlow; ctx.fillRect(_mX, _mY + 1, _mw, 24);
         const _ma2 = 14;
-        ctx.strokeStyle = 'rgba(140,160,175,0.42)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(_mX + _ma2, _mY);        ctx.lineTo(_mX, _mY);        ctx.lineTo(_mX, _mY + _ma2);
-        ctx.moveTo(_mX + _mw - _ma2, _mY);  ctx.lineTo(_mX + _mw, _mY);  ctx.lineTo(_mX + _mw, _mY + _ma2);
-        ctx.moveTo(_mX, _mY + _mh - _ma2);  ctx.lineTo(_mX, _mY + _mh);  ctx.lineTo(_mX + _ma2, _mY + _mh);
-        ctx.moveTo(_mX + _mw, _mY + _mh - _ma2); ctx.lineTo(_mX + _mw, _mY + _mh); ctx.lineTo(_mX + _mw - _ma2, _mY + _mh);
-        ctx.stroke();
+        HUD.frame(ctx, _mX, _mY, _mw, _mh);
         C.P1.shipMenuPopupBox = { x: _mX, y: _mY, w: _mw, h: _mh };
         let _anyHov = false;
         C.P1.shipMenuItems = _ships.map((s, i) => {
@@ -881,13 +862,7 @@
           _p2mGlow.addColorStop(0, 'rgba(140,160,175,0.07)'); _p2mGlow.addColorStop(1, 'rgba(140,160,175,0)');
           ctx.fillStyle = _p2mGlow; ctx.fillRect(_p2menuX, _p2menuY + 1, _p2mw, 24);
           const _p2ma = 14;
-          ctx.strokeStyle = 'rgba(140,160,175,0.42)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(_p2menuX + _p2ma, _p2menuY);       ctx.lineTo(_p2menuX, _p2menuY);           ctx.lineTo(_p2menuX, _p2menuY + _p2ma);
-          ctx.moveTo(_p2menuX + _p2mw - _p2ma, _p2menuY); ctx.lineTo(_p2menuX + _p2mw, _p2menuY); ctx.lineTo(_p2menuX + _p2mw, _p2menuY + _p2ma);
-          ctx.moveTo(_p2menuX, _p2menuY + _p2mh - _p2ma); ctx.lineTo(_p2menuX, _p2menuY + _p2mh); ctx.lineTo(_p2menuX + _p2ma, _p2menuY + _p2mh);
-          ctx.moveTo(_p2menuX + _p2mw, _p2menuY + _p2mh - _p2ma); ctx.lineTo(_p2menuX + _p2mw, _p2menuY + _p2mh); ctx.lineTo(_p2menuX + _p2mw - _p2ma, _p2menuY + _p2mh);
-          ctx.stroke();
+          HUD.frame(ctx, _p2menuX, _p2menuY, _p2mw, _p2mh);
           ctx.font = `${_fSub}px "Press Start 2P", monospace`;
           C.P2.shieldMenuPopupBox = { x: _p2menuX, y: _p2menuY, w: _p2mw, h: _p2mh };
           C.P2.shieldMenuItems = C.P2_DISABLE_OPTIONS.map((opt, idx) => {
@@ -1023,13 +998,7 @@
           _p2smGlow.addColorStop(0, 'rgba(140,160,175,0.07)'); _p2smGlow.addColorStop(1, 'rgba(140,160,175,0)');
           ctx.fillStyle = _p2smGlow; ctx.fillRect(_p2mX, _p2mY + 1, _p2mw, 24);
           const _p2sma = 14;
-          ctx.strokeStyle = 'rgba(140,160,175,0.42)'; ctx.lineWidth = 2; ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(_p2mX + _p2sma, _p2mY);       ctx.lineTo(_p2mX, _p2mY);       ctx.lineTo(_p2mX, _p2mY + _p2sma);
-          ctx.moveTo(_p2mX + _p2mw - _p2sma, _p2mY); ctx.lineTo(_p2mX + _p2mw, _p2mY); ctx.lineTo(_p2mX + _p2mw, _p2mY + _p2sma);
-          ctx.moveTo(_p2mX, _p2mY + _p2mh - _p2sma); ctx.lineTo(_p2mX, _p2mY + _p2mh); ctx.lineTo(_p2mX + _p2sma, _p2mY + _p2mh);
-          ctx.moveTo(_p2mX + _p2mw, _p2mY + _p2mh - _p2sma); ctx.lineTo(_p2mX + _p2mw, _p2mY + _p2mh); ctx.lineTo(_p2mX + _p2mw - _p2sma, _p2mY + _p2mh);
-          ctx.stroke();
+          HUD.frame(ctx, _p2mX, _p2mY, _p2mw, _p2mh);
           C.P2.shipMenuPopupBox = { x: _p2mX, y: _p2mY, w: _p2mw, h: _p2mh };
           let _p2anyHov = false;
           C.P2.shipMenuItems = _p2ships.map((s, i) => {

@@ -31,12 +31,16 @@ function buildBg(t) {
       else if (Math.random() < 0.0003) p.spike = 0.3 + Math.random() * 0.4;
     }
     const op = sc.bop * tw;
-    bgCtx.fillStyle = sc.cpfx + op + ')';
+    // The star's colour is a fixed string (parsed once and cached by the browser) and the twinkle goes
+    // through globalAlpha; building a new rgba() string per star per rebuild cost half the rebuild.
+    bgCtx.globalAlpha = op < 0 ? 0 : op > 1 ? 1 : op;
+    bgCtx.fillStyle = sc.rgb || (sc.rgb = sc.cpfx.replace('rgba(', 'rgb(').replace(/,\s*$/, ')'));
     if (sc.rect) {
       bgCtx.fillRect(x - sc.r, y - sc.r, sc.r * 2, sc.r * 2);
     } else {
       bgCtx.beginPath(); bgCtx.arc(x, y, sc.r, 0, Math.PI * 2); bgCtx.fill();
     }
+    bgCtx.globalAlpha = 1;
     if (sc.glow) {
       const r3 = sc.r * 3;
       bgCtx.beginPath(); bgCtx.arc(x, y, r3, 0, Math.PI * 2);

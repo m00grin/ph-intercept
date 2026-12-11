@@ -2095,7 +2095,9 @@
         const pulse = 0.75 + 0.25 * Math.sin(age * 0.005);
         const [colFull, glow, rcol, rglow] = ENTITY_TIER_COLORS[tier >= 3 ? 2 : tier === 2 ? 1 : 0];
         // Mutation scale pulse
-        const mp = e.mutateAt > 0 ? Math.min(1, (t - e.mutateAt) / 500) : 1;
+        // mutateAt comes from performance.now() and t is the frame's start, which on a slow device can be
+        // earlier, so the age is clamped at 0 (a negative radius makes arc() throw).
+        const mp = e.mutateAt > 0 ? Math.max(0, Math.min(1, (t - e.mutateAt) / 500)) : 1;
         const mutActive = mp < 1;
         ctx.save();
         ctx.translate(ex, ey);
@@ -3814,8 +3816,10 @@
     }).catch(() => {});
   }
 
+  // A box with no size hasn't been laid out yet (they all start at 0,0 0x0), so nothing is in it;
+  // otherwise a pointer at the top-left corner before the first HUD layout hovers or clicks them all.
   function _inBox(mx, my, box) {
-    return mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h;
+    return box.w > 0 && box.h > 0 && mx >= box.x && mx <= box.x + box.w && my >= box.y && my <= box.y + box.h;
   }
 
   function _closeSettingsBtnAnimated() {
@@ -4209,7 +4213,7 @@
     window.enterPiholeMode();
   });
 
-  // Called by 2p.js when the modal closes, so mode changes take effect immediately
+  // Called by the settings window (settings.js) when it closes after a 2-player change, so mode changes take effect immediately
   window._game2PReconnect = function() {
     if (!active) return;
     _disconnectP2();
