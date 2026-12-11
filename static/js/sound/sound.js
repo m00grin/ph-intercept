@@ -462,7 +462,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 20000 }, bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 20000 }, bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, subLevel: 0.8, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -474,13 +474,13 @@
     // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
     // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
     // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
-    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [20000, 10000], rest: [12000, 8000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.6, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 20, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4,
+    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [20000, 10000], rest: [12000, 8000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.6, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 20, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7,
             arp: 1, noteEvery: 1, blockedShift: -12, fallback: 'E',
             mix: { ambienceRoom: 'space_echo', ambienceWash: 0.58, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13,
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13, subLevel: 0.8,
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -1002,13 +1002,16 @@
     }
     // A felt foundation for good headphones and speakers: a soft sine an octave or two below the
     // busiest owner's note (40 to 100 Hz), at a low level. It rests and returns with its owner.
+    // subLevel sets how much room the felt sines take in each mood's mix (Michael, 2026-12-10: still
+    // there on big systems and headphones, a little less of the mix, Deep space most).
+    const subLv = scape().subLevel ?? 1;
     if (ranked.length) {
       const [k, x] = ranked[0];
       let hz = noteHz(x, 0);
       while (hz > 100) hz /= 2;
       if (chord === 'home') {
-        want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35 * lt.sub, hz, sub: true });
-        if (scape().subOctave && hz / 2 >= 27) want.set(`${k}#sub2`, { x, inst: 'sine', steps: 0, gain: 0.35 * scape().subOctave, hz: hz / 2, sub: true });
+        want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35 * lt.sub * subLv, hz, sub: true });
+        if (scape().subOctave && hz / 2 >= 27) want.set(`${k}#sub2`, { x, inst: 'sine', steps: 0, gain: 0.35 * scape().subOctave * subLv, hz: hz / 2, sub: true });
       }
     }
     if (chord !== 'home' && mix.friendlies) {
@@ -1018,8 +1021,8 @@
       let e = 0; for (const o of energy.values()) e = Math.max(e, o.e);
       if (e > 0.15) {
         const x = { e }, root = chordSub(chord);
-        want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * lt.sub, hz: root, sub: true });
-        if (scape().subOctave && root / 2 >= 27) want.set(`chord#sub2@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * scape().subOctave, hz: root / 2, sub: true });
+        want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * lt.sub * subLv, hz: root, sub: true });
+        if (scape().subOctave && root / 2 >= 27) want.set(`chord#sub2@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * scape().subOctave * subLv, hz: root / 2, sub: true });
         // The bass pad breathes: on for about 60 s, out for about 30 (the sub holds the root meanwhile),
         // so a long away stretch moves instead of droning on one held tone.
         const bassKey = `chord#bass@${chord}`, others = slots.filter(sl => sl.key && sl.key !== bassKey && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
