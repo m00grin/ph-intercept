@@ -462,7 +462,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 20000 }, bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, subLevel: 0.8, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 40000 }, bed: { hold: [8000, 5000], rest: [8000, 5000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, subLevel: 0.8, fatigue: [30000, 20000], bedVib: 3, homeThird: true, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -474,13 +474,13 @@
     // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
     // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
     // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
-    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [20000, 10000], rest: [12000, 8000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.6, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 20, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7,
+    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 20, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
             arp: 1, noteEvery: 1, blockedShift: -12, fallback: 'E',
             mix: { ambienceRoom: 'space_echo', ambienceWash: 0.58, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13, subLevel: 0.8,
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 24000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13, subLevel: 0.8, fatigue: [30000, 20000],
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -535,9 +535,11 @@
   // (Michael, 2026-12-01): every one has the same loudness above 150 Hz (BS.1770 after a 4th-order Butterworth
   // high-pass at 150 Hz, what ears at normal levels, earbuds, and small speakers mostly hear) as Nebula with both
   // sides on, which stays at -24 LUFS full range. Plain LUFS counts bass almost fully, so Deep space, with 39% of its
-  // energy below 120 Hz, sounded quieter at the same LUFS. Measured on the 3 min recorded traffic played the way the
-  // game paces it (one ship every 130 ms, shot and exploding 3.4 s after it appears); true peaks -3 dBTP or lower.
-  const MODE_TRIM_DB = { nebula: { both: 0.33, enemies: 0.62, friendlies: 2.19 }, deep: { both: 3.89, enemies: 6.02, friendlies: 4.61 }, crystal: { both: 1.22, enemies: -0.15, friendlies: 4.31 } };
+  // energy below 120 Hz, sounded quieter at the same LUFS. The standard since 2026-12-14 (Michael: "keep traffic match"):
+  // each mood and mode, averaged over light, typical, and busy traffic (20, 86, and 270 allowed a minute, 5 min each,
+  // paced like the game: one ship every 130 ms, shot and exploding 3.4 s after it appears), matches Nebula's by-ear
+  // level in the same mode as dialed at sound v150. Deep space enemies-only sits 0.6 dB under it, trimmed for peaks.
+  const MODE_TRIM_DB = { nebula: { both: 1.33, enemies: 0.82, friendlies: 3.65 }, deep: { both: 4.62, enemies: 5.52, friendlies: 6.41 }, crystal: { both: 1.89, enemies: 0.18, friendlies: 5.38 } };
   const playMode = () => mix.enemies && mix.friendlies ? 'both' : mix.enemies ? 'enemies' : mix.friendlies ? 'friendlies' : 'both';
   const modeTrimDb = () => (MODE_TRIM_DB[mix.scape] || {})[playMode()] || 0;
   const masterTarget = () => mix.master * Math.pow(10, (((scape().hw === 'ps2' && engineNow !== 'n64') ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb() + volDb) / 20);
@@ -661,6 +663,16 @@
 
   // Loudness correction per timbre, measured as perceived (K-weighted) loudness on the same notes.
   // The pluck's excitation is smoothed, so it no longer needs a cap.
+  // Per-mood timbre trims for peaks: on the N64, speccustom (a blocked-ship timbre with a high peak for its
+  // loudness) set Crystal's and Deep space's loudest moments, over the -3 dBTP standard on busy traffic (2026-12-13).
+  // Deep space's explosions (mostly sub thump, so barely part of the by-ear level) come down 1.5 dB for the same reason.
+  const BOOM_TRIM = { deep: 0.84 };
+  const PEAK_TRIM = { nebula: { speccustom: 0.6 }, crystal: { speccustom: 0.6 }, deep: { speccustom: 0.6 } };
+  // Friendlies layer (chord bed, friendly notes) per mood, matched by ear across light, typical, and busy traffic
+  // (2026-12-13): Deep space's sat 4.7 dB and Crystal's 0.8 dB under Nebula's while their enemies matched, so the
+  // layer comes up rather than the whole mix (whose peaks are the enemy arrivals).
+  const AMB_TRIM_DB = { deep: 4.5, crystal: 0.8 };
+  const ambTrim = () => Math.pow(10, (AMB_TRIM_DB[mix.scape] || 0) / 20);
   const TIMBRE_GAIN = { sine: 1, tri: 1.2, square: 0.89, saw: 0.956, pluck: 1.24, bell: 0.76, specsq: 0.75, speccustom: 1.19, pad: 1.04, glass: 0.86, warm: 0.97,
     // ship pings, matched by perceived loudness (each ship's overtone recipe differs)
     ping_protector: 1.074, ping_falcon: 0.967, ping_swordfish: 0.951, ping_enterprise: 0.971, ping_serenity: 1.029, ping_normandy: 0.954, ping_pes: 0.966, ping_inbound: 1.100 };
@@ -721,7 +733,7 @@
     for (const up of ['_hi', '_hi2']) if (o.hz / inst.hz * 0x1000 > 0x3FFF && bank[core][o.inst + up]) inst = bank[core][o.inst + up];
     if (o.hz / inst.hz * 0x1000 > 0x3FFF) clamped++;
     const [l, r] = pan(o.x);
-    const vol = Math.min(0x3FFF, STAGE * o.vol * (TIMBRE_GAIN[o.inst] || 1) * (o.tilt ? tiltGain(o.hz) : 1) * (core === AMB && o.tilt ? topGain(o.hz) : 1) * (o.steady ? 1 : density())
+    const vol = Math.min(0x3FFF, STAGE * o.vol * (TIMBRE_GAIN[o.inst] || 1) * (PEAK_TRIM[mix.scape]?.[String(o.inst).replace(/_hi2?$/, '')] ?? 1) * (o.tilt ? tiltGain(o.hz) : 1) * (core === AMB && o.tilt ? topGain(o.hz) : 1) * (o.steady ? 1 : density())
                                 * (core === ACT && !o.noBurst ? burstGain() : 1));
     const pitch = Math.max(1, Math.min(0x3FFF, Math.round(o.hz / inst.hz * 0x1000)));
     non[core] = o.noise ? non[core] | (1 << n) : non[core] & ~(1 << n);
@@ -753,7 +765,9 @@
     // capped and plays flat (Michael heard flat baddies popping in; 8 capped notes in 3 min of real traffic).
     const b = bank[o.core], hz = o.hz * 2;
     if (![o.inst, o.inst + '_hi', o.inst + '_hi2'].some(k => b[k] && hz / b[k].hz * 0x1000 <= 0x3FFF)) return;
-    play({ ...o, hz, vol: o.vol * sp.gain, lenMs: Math.min(o.lenMs, sp.lenMs), prio: 0, follow: undefined });
+    // 30 ms after the note: the same glassy edge, but its attack no longer lands on the note's (the two attacks
+    // together pushed Crystal's peaks past -3 dBTP on busy traffic).
+    play({ ...o, hz, vol: o.vol * sp.gain, lenMs: Math.min(o.lenMs, sp.lenMs), prio: 0, follow: undefined, delayMs: (o.delayMs || 0) + 30 });
   }
 
   // Per-kind rate limits, so heavy traffic stays musical.
@@ -790,7 +804,7 @@
     if (!on || !domain || !allow('ship', 12)) return;
     shipTimes.push(performance.now());
     const quietFor = performance.now() - lastAllowedAt; // how long since the last allowed query
-    lastQueryAt = performance.now(); if (!blocked) lastAllowedAt = lastQueryAt;
+    lastQueryAt = performance.now(); if (!blocked) { lastAllowedAt = lastQueryAt; allowedRate += 1; }
     tapEv({ kind: blocked ? 'blocked' : 'allowed', domain, client });
     feedDevice(client, parseDomain(domain).owner || 'ip');
     const v = familyVoice(domain, blocked, side);
@@ -829,10 +843,14 @@
       for (let k = 0; k < arp; k++) {
         const step = k0 + k, semi = base + 12 * Math.floor(step / 5) + PENTA[step % 5];
         const note = { core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: arp > 1 ? 500 : (sc.holdMs || 900),
-               vol: 670 * mix.ambience * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
+               vol: 670 * mix.ambience * ambTrim() * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
                reverb: true, tilt: true, steady: true, follow,
                adsr1: ((sc.attack + v.fl.attack) << 10) | ((sc.attackStep || 0) << 8) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | ((sc.sustainStep ?? 2) << 6) | (1 << 5) | rel };
-        play(note);
+        // The same pitch again while the last one still rings (a busy owner): 4 dB softer, so it doesn't hammer one note.
+        const nowF = performance.now();
+        if (lastFriendly.some(f => nowF - f.at < 2500 && Math.abs(f.hz / note.hz - 1) < 0.02)) note.vol *= 0.63;
+        lastFriendly.push({ hz: note.hz, at: nowF }); if (lastFriendly.length > 16) lastFriendly.shift();
+        play(note); makeRoom(note.hz, note.delayMs + note.lenMs);
       }
       return;
     }
@@ -852,6 +870,13 @@
   // Voices 0-7 hold owners, companions, and the home sub; 8-13 are the away chord's foundation, room
   // for one chord fading out while the next fades in, so a chord change is always heard at once.
   const BED_VOICES = 14, BED_VOL = 600, OWNER_SLOTS = 8;
+  // Bed level per mood (dB): with the companion fix, Nebula's friendlies read 0.85 dB under their calibrated
+  // level on two different traffic samples; Deep space and Crystal moved inconsistently (within 0.1 dB on one), so no trim.
+  const BED_TRIM_DB = { nebula: 0.85 };
+  // Measured at normal traffic, so it applies there only: it glides out (5 s) in a quiet stretch and stays
+  // out for the first minute after sound starts (the bed is thinner in both, so it was never quieter there).
+  let bedTrimDb = 0;
+  const bedTrim = () => Math.pow(10, bedTrimDb / 20);
   const PANS = [-0.45, 0.45, -0.25, 0.25, -0.6, 0.6, -0.1, 0.1, 0, 0, 0, 0, 0, 0];
   const slots = PANS.map(pan => ({ key: null, level: 0, target: 0, inst: 'pad', hz: 220, pan, written: -1 }));
   const energy = new Map();
@@ -899,8 +924,8 @@
   }
   // Home is the center: an away chord holds 4-7 minutes and then always comes home; home holds 5-8
   // minutes, then goes to the chord of the busiest device that has one (the next busiest if the
-  // busiest maps to home). If every active device maps home, after 12 minutes (Nebula 10, Crystal 8) it goes to Fmaj13
-  // anyway, so it never sits on one chord forever. Changes wait for a lull.
+  // busiest maps to home). If every active device maps home, after 12 minutes (Nebula 10, Crystal 8) it goes to its
+  // mood's fallback anyway (Fmaj13; Deep space Em7b6(11)), so it never sits on one chord forever. Changes wait for a lull.
   const deviceChord = d => DEVICE_CHORDS[fnv1a(d + '#chord') % DEVICE_CHORDS.length];
   // Where the chord goes next, and which device pulls it there (shared with the Sound lab readout).
   // The scape tints the away chords a little (Deep space darker, Crystal brighter): one swap each.
@@ -923,8 +948,8 @@
     tapEv({ kind: 'chord', chord, lead });
   }
   // Each owner remembers which of its notes it has been playing (decaying counts), so when
-  // its voice returns it can come back on a different note. A voice holds for 12 to 20 s
-  // (by name), then steps aside (a 4 s fade) and rests 12 to 20 s, so constantly busy owners take turns instead of
+  // its voice returns it can come back on a different note. A voice holds for its mood's bed.hold (Nebula 8 to 13 s,
+  // Deep space 10 to 16, Crystal 7 to 11, by name), then steps aside and rests (bed.rest), so constantly busy owners take turns instead of
   // droning one note.
   const softFor = owner => { const S = scape().soft; return S[fnv1a(owner) % S.length]; };
   // How each mood's chord moves: how long an owner's voice holds before resting, how long it rests, how
@@ -933,6 +958,62 @@
   // Nebula moves a little and stays soft, Deep space is the slowest, Crystal moves the most (Michael, 2026-12-03).
   // (Nebula keeps the 12-20 s hold: 10-16 s pushed its busy-traffic loudest 3 s up 2.8 dB.)
   const BED_DEFAULT = { hold: [12000, 8000], rest: [12000, 8000], restTau: 6000, back: 0.015 };
+  // Note fatigue: owners share the pentatonic notes, so as one voice rests another owner (or a companion) on the
+  // same note took over and the tone itself never stopped (sparse traffic: some note sounding 30 s+ for 48 to 87%
+  // of the time, mid notes for up to 2.5 min). Each note's continuous run across all chord voices is tracked; past
+  // the mood's fatigue[0] no new voice starts on it, past 1.5x the voices holding it rest one at a time, and once
+  // it stops it sits out fatigue[1]. No owner's note changes: an owner on a tired note just waits its turn.
+  // In a quiet stretch, where the bed is exposed, a voice below E4 doesn't start a whole step from one sounding.
+  const FATIGUE_DEFAULT = [45000, 30000];
+  const fatigueOf = () => scape().fatigue || FATIGUE_DEFAULT;
+  const midiOf = hz => Math.round(69 + 12 * Math.log2(hz / 440));
+  const noteRuns = new Map(), noteTired = new Map();
+  // Quiet: fewer than about 12 allowed queries a minute (a 60 s running count), or none for 20 s.
+  let quietBed = false, sinceFatigue = 0, allowedRate = 0;
+  const isFoundation = k => /^chord#|#(sub|sub2|bass)(@|$)/.test(k || '');
+  function noteTiredNow(m, nowMs) {
+    const r = noteRuns.get(m);
+    return (r && nowMs - r.start > fatigueOf()[0]) || (noteTired.get(m) || 0) > nowMs;
+  }
+  function trackNotes(nowMs) {
+    const here = new Set();
+    for (const sl of slots) if (sl.key && sl.level > 0.02 && !isFoundation(sl.key)) here.add(midiOf(pitchOf(sl)));
+    for (const m of here) { const r = noteRuns.get(m); if (r && nowMs - r.last <= 1500) r.last = nowMs; else noteRuns.set(m, { start: nowMs, last: nowMs }); }
+    for (const [m, r] of noteRuns) if (nowMs - r.last > 1500) {
+      if (r.last - r.start > fatigueOf()[0]) noteTired.set(m, r.last + fatigueOf()[1]);
+      noteRuns.delete(m);
+    }
+    for (const [m, u] of noteTired) if (u <= nowMs) noteTired.delete(m);
+    // Past 1.5x fatigue, the longest-sounding voice on that note steps aside (one every 4 s).
+    // At fatigue[0], every voice on that note steps aside together over 2.5 s (checked every 2 s): resting them one
+    // at a time from 1.5x, each over its slow rest fade, let a note handed from owner to owner run 80 s (2026-12-14).
+    if ((sinceFatigue += 1) < 2) return; // called once a second
+    sinceFatigue = 0;
+    let worst = null, age = fatigueOf()[0];
+    for (const [m, r] of noteRuns) if (nowMs - r.start > age) { age = nowMs - r.start; worst = m; }
+    if (worst === null) return;
+    for (const sl of slots.filter(o => o.key && o.target > 0 && !isFoundation(o.key) && midiOf(pitchOf(o)) === worst)) {
+      const x = energy.get(sl.key.split('#')[0]);
+      if (x) x.restUntil = nowMs + restOf(x);
+      for (const o of slots) if (o === sl || (o.key || '').startsWith(sl.key.split('#')[0] + '#')) { if (!isFoundation(o.key)) { o.target = 0; o.resting = true; o.tiredOut = true; } }
+    }
+    noteTired.set(worst, nowMs + fatigueOf()[1]); noteRuns.delete(worst);
+  }
+  // The friendlies are the music: a chord voice never lands a whole step (or less) from another chord voice
+  // under RUB_TOP, in every mood, at every traffic level (Michael, 2026-12-14: "the hanging dissonance is the worst
+  // part about the sound right now"). Voices placed in the same pass count, not only ones already sounding.
+  const RUB_TOP = 523;
+  const rubs = (a, b) => Math.min(a, b) < RUB_TOP && (c => c > 0.5 && c < 2.5)(Math.abs(12 * Math.log2(a / b)));
+  // A friendly note is its owner's own pitch and never moves, so when it lands a whole step (or less) from a chord
+  // voice, that chord voice makes room: it dips 12 dB for the note's length plus a second, then comes back.
+  const lastFriendly = [];
+  function makeRoom(hz, ms) {
+    const until = performance.now() + ms + 1000;
+    for (const sl of slots) if (sl.key && sl.level > 0.02 && rubs(hz, pitchOf(sl))) sl.duckUntil = Math.max(sl.duckUntil || 0, until);
+  }
+  function exposedRub(hz, n) {
+    return slots.some((o, j) => j !== n && o.key && (o.level > 0.02 || o.target > 0) && rubs(hz, pitchOf(o)));
+  }
   const bedOf = () => scape().bed || BED_DEFAULT;
   const holdOf = x => bedOf().hold[0] + x.hf * bedOf().hold[1];
   const restOf = x => bedOf().rest[0] + x.rf * bedOf().rest[1];
@@ -972,7 +1053,7 @@
     // for over 3 minutes because a rest never got low before its owner came back). The voice only has to reach its
     // mood's floor (bed.back), not silence, so a rest dips low without the chord going quiet.
     const fading = new Set(); for (const sl of slots) if (sl.key && sl.resting && !sl.key.includes('#') && sl.level >= bedOf().back) fading.add(sl.key);
-    const ranked = !mix.friendlies ? [] : [...energy].filter(([k, x]) => x.e > 0.15 && now >= x.restUntil && !fading.has(k)).sort((a, b) => b[1].e - a[1].e).slice(0, chord === 'home' ? 5 : 4);
+    const ranked = !mix.friendlies ? [] : [...energy].filter(([k, x]) => x.e > 0.15 && now >= x.restUntil && !fading.has(k) && (!noteTiredNow(midiOf(noteHz(x, 0)), now) || slots.some(sl => sl.key === k && sl.level > 0.02 && !sl.resting))).sort((a, b) => b[1].e - a[1].e).slice(0, quietBed ? 3 : chord === 'home' ? 5 : 4);
     const want = new Map();
     // An owner's chord voice takes the current scape's timbre for that owner (as its notes do), not the one it was
     // first heard with: after a scape switch the old scape's timbre may not exist on the new chip.
@@ -982,8 +1063,10 @@
     for (const sl of slots) {
       if (!sl.key || !sl.resting || !want.has(sl.key)) continue;
       if (sl.level < 0.003) { sl.key = null; continue; }
+      // Its note gone tired while it rested: it stays out until the note has had its rest.
+      if (!isFoundation(sl.key) && noteTiredNow(midiOf(pitchOf(sl)), now)) { want.delete(sl.key); continue; }
       const x = want.get(sl.key).x;
-      x.since = now; x.turn = (x.turn || 0) + 1; sl.resting = false;
+      x.since = now; x.turn = (x.turn || 0) + 1; sl.resting = false; sl.tiredOut = false;
       if (sl.home && !sl.bend) { sl.bend = { from: sl.hz, to: sl.home, t0: performance.now(), ms: 1500 }; sl.home = null; }
     }
     // Quiet moments: with fewer than three voices, the busiest owners add two companions above
@@ -994,10 +1077,14 @@
     const SHAPES = [[1, 3], [2, 4], [3, 5], [2, 5]];
     const lt = { sub: 1, low: 'pad', ...scape().light };
     fill: for (const [k, x] of ranked) {
-      const shape = SHAPES[(x.turn || 0) % SHAPES.length];
+      // An owner placed this pass moves to its next turn as it's placed: name its companions for that turn now.
+      // (Named for the old turn, they were renamed on the next pass and the first set was left fading: two owners
+      // at startup filled all eight owner voices with near-silent companions, so one owner sat alone at full level.)
+      const turn = (x.turn || 0) + (slots.some(sl => sl.key === k) ? 0 : 1);
+      const shape = SHAPES[turn % SHAPES.length];
       for (let c = 0; c < 2; c++) {
-        if (want.size >= 3) break fill;
-        want.set(`${k}#${x.turn || 0}.${c}`, { x, inst: SOFT_ALL[(SOFT_ALL.indexOf(softFor(k)) + 1 + c) % SOFT_ALL.length], steps: shape[c], gain: 0.5 });
+        if (want.size >= (quietBed ? 2 : 3)) break fill; // quiet: a thinner bed
+        want.set(`${k}#${turn}.${c}`, { x, inst: SOFT_ALL[(SOFT_ALL.indexOf(softFor(k)) + 1 + c) % SOFT_ALL.length], steps: shape[c], gain: 0.5 });
       }
     }
     // A felt foundation for good headphones and speakers: a soft sine an octave or two below the
@@ -1009,9 +1096,12 @@
       const [k, x] = ranked[0];
       let hz = noteHz(x, 0);
       while (hz > 100) hz /= 2;
-      if (chord === 'home') {
+      // The home sub breathes too (40 s on in 60, every mood): a pure sine passed from owner to owner held 86 s.
+      if (chord === 'home' && (now - bedStartedAt) % 60000 < 40000) {
         want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35 * lt.sub * subLv, hz, sub: true });
         if (scape().subOctave && hz / 2 >= 27) want.set(`${k}#sub2`, { x, inst: 'sine', steps: 0, gain: 0.35 * scape().subOctave * subLv, hz: hz / 2, sub: true });
+        const third = scape().homeThird && homeThird(ranked, now);
+        if (third) want.set(`chord#third@${third.pc}`, { x: { e: x.e }, inst: 'pad', steps: 0, gain: 0.35, hz: third.hz });
       }
     }
     if (chord !== 'home' && mix.friendlies) {
@@ -1021,12 +1111,19 @@
       let e = 0; for (const o of energy.values()) e = Math.max(e, o.e);
       if (e > 0.15) {
         const x = { e }, root = chordSub(chord);
-        want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * lt.sub * subLv, hz: root, sub: true });
-        if (scape().subOctave && root / 2 >= 27) want.set(`chord#sub2@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * scape().subOctave * subLv, hz: root / 2, sub: true });
+        // The foundation breathes in every mood at every traffic level (about 50 s on, 25 s out), so the away
+        // chord's root isn't one tone held for minutes.
+        const breathOut = (now - chordSince) % 75000 >= 50000;
+        if (!breathOut) want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * lt.sub * subLv, hz: root, sub: true });
+        if (!breathOut && scape().subOctave && root / 2 >= 27) want.set(`chord#sub2@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * scape().subOctave * subLv, hz: root / 2, sub: true });
         // The bass pad breathes: on for about 60 s, out for about 30 (the sub holds the root meanwhile),
         // so a long away stretch moves instead of droning on one held tone.
         const bassKey = `chord#bass@${chord}`, others = slots.filter(sl => sl.key && sl.key !== bassKey && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
-        if (!scape().bassBreath || (now - chordSince) % 90000 < 60000 || others < 2) want.set(`chord#bass@${chord}`, { x, inst: lt.low, steps: 0, gain: 0.75, hz: root * 2, sub: true });
+        // bassBreath: true is about 60 s on in 90; a mood can set its own [on, cycle] (Deep space breathes sooner:
+        // its low E sat under the whole first minute, Michael: "what it sits on so often is just.. not cool").
+        const bb = scape().bassBreath, [bOn, bCyc] = Array.isArray(bb) ? bb : [60000, 90000];
+        // (A mood with its own [on, cycle] breathes even over a thin chord: Deep space's bass held on through it.)
+        if (!breathOut && (!bb || (now - chordSince) % bCyc < bOn || (others < 2 && !Array.isArray(bb)))) want.set(`chord#bass@${chord}`, { x, inst: lt.low, steps: 0, gain: 0.75, hz: root * 2, sub: true });
       }
       // Above the foundation, the busiest owner's own note, voiced into the chord (160-330 Hz). It rests
       // and rotates with that owner, so the away chord's colour moves with live traffic like home does.
@@ -1037,7 +1134,10 @@
       }
     }
     const level = w => Math.min(1, Math.sqrt(w.x.e / 4)) * w.gain;
-    for (const sl of slots) { const w = sl.key && want.get(sl.key); sl.target = w ? level(w) : 0; }
+    for (const sl of slots) { const w = sl.key && want.get(sl.key); sl.target = w ? level(w) : 0; if (w) sl.tiredOut = false; }
+    // A foundation voice breathing out (the sub and bass of this chord, or the home sub) fades over about 4 s: on the
+    // 10 s chord-change fade it never got quiet before breathing back in (bass held 60 s+, 2026-12-14).
+    for (const sl of slots) if (sl.key && sl.target === 0 && (sl.key.endsWith(`@${chord}`) || (chord === 'home' && /#sub2?$/.test(sl.key)))) sl.breathOut = true; else if (sl.target > 0) sl.breathOut = false;
     const list = [], gens = [];
     // The chord's foundation (sub and bass) claims a free voice first, so a chord change is heard at once.
     for (const [k, w] of [...want].sort((p, q) => (q[1].sub ? 1 : 0) - (p[1].sub ? 1 : 0))) {
@@ -1078,8 +1178,10 @@
           }
         }
       }
+      // The felt sub and the bass sit below every owner note; the colour voice (160-330 Hz) is checked like the rest.
+      if ((!w.sub || k.includes('#color@')) && (noteTiredNow(midiOf(hz), now) || exposedRub(hz, n))) continue;
       if (!w.steps && !w.sub) { w.x.since = now; w.x.turn = (w.x.turn || 0) + 1; }
-      Object.assign(sl, { key: k, inst: w.inst, hz, home: null, bend: null, bent: false, level: 0, target: level(w), written: 0, resting: false, quick: false, pitchReg: -1, keyed: true, driftOf: lockTo >= 0 ? (slots[lockTo].driftOf ?? lockTo) : n, pan: w.sub ? 0 : PANS[n] });
+      Object.assign(sl, { key: k, inst: w.inst, hz, home: null, bend: null, bent: false, duck: 1, duckUntil: 0, level: 0, target: level(w), written: 0, resting: false, quick: false, tiredOut: false, breathOut: false, pitchReg: -1, keyed: true, driftOf: lockTo >= 0 ? (slots[lockTo].driftOf ?? lockTo) : n, pan: w.sub ? 0 : PANS[n] });
       voiceRole[n] = /#(sub|bass)/.test(k) ? 2 : 1;
       // Silent retune: volume is already zero, then the voice restarts on the new note and timbre.
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(hz / inst.hz * 0x1000)], ...SSA(n, inst.addr),
@@ -1096,11 +1198,43 @@
   // (smootherstep), so the passing pitches go by fast. A bent voice glides home when it returns from a rest.
   let lastBendAt = -1e9;
   const pitchOf = o => o.bend ? o.bend.to : o.hz;
+  // A mood with homeThird fills in a bare home chord. The busiest owners on most networks (Apple, Google, Akamai)
+  // land on G and D, so the home chord was often only fifths, hollow and droning (Michael, 2026-12-13). When the
+  // owners' notes hold no third between them, a soft chord voice adds the scale note that makes one, at least a
+  // minor third from every owner note so it never rubs. Owner notes never change. It breathes (14 s on in 40; with its fade, about 25 s heard), so it
+  // never becomes the held tone itself.
+  function homeThird(ranked, nowMs) {
+    if (!mix.friendlies || (nowMs - bedStartedAt) % 40000 >= 14000) return null;
+    const hzs = ranked.map(([, x]) => noteHz(x, 0));
+    for (const sl of slots) if (sl.key && !sl.key.includes('#') && sl.level > 0.05) hzs.push(pitchOf(sl));
+    if (hzs.length < 2) return null;
+    const pcs = [...new Set(hzs.map(h => ((midiOf(h) % 12) + 12) % 12))];
+    const isThird = d => [3, 4, 8, 9].includes(((d % 12) + 12) % 12);
+    if (pcs.some((a, i) => pcs.some((b, j) => j > i && isThird(a - b)))) return null;
+    const scalePcs = PENTA.map(p => (((midiOf(220) + p + scape().bedShift) % 12) + 12) % 12);
+    let best = null;
+    for (const pc of scalePcs) {
+      if (pcs.includes(pc)) continue;
+      const thirds = pcs.filter(q => isThird(pc - q)).length;
+      if (!thirds) continue;
+      // The note's octave in 150 to 700 Hz that sits furthest from every owner note (none closer than 2.5 semitones;
+      // over G and D in two octaves, only the E above them is clear of both D's).
+      for (let m = midiOf(150); m <= midiOf(700); m++) {
+        if (((m % 12) + 12) % 12 !== pc) continue;
+        const hz = 440 * Math.pow(2, (m - 69) / 12), gap = Math.min(...hzs.map(h => Math.abs(12 * Math.log2(hz / h))));
+        if (gap < 2.5 || noteTiredNow(m, nowMs)) continue;
+        const score = thirds * 10 + Math.min(gap, 7);
+        if (!best || score > best.score) best = { pc, hz, score };
+      }
+    }
+    return best;
+  }
   function clashes(sl, to) {
     for (const o of slots) {
       if (o === sl || !o.key || o.level <= 0.02) continue;
       const st = 12 * Math.log2(to / pitchOf(o)), pc = ((st % 12) + 12) % 12;
       if (Math.abs(st) < 0.5) return true; // doubles a held note
+      if (rubs(to, pitchOf(o))) return true; // a whole step or less from a held note
       if ([1, 6, 11].some(b => Math.abs(pc - b) < 0.5)) return true;
     }
     return false;
@@ -1141,7 +1275,11 @@
       for (const [pc, n] of x.notes) { const m = n * noteDecay; if (m < 0.02) x.notes.delete(pc); else x.notes.set(pc, m); }
       if (x.e < 0.01 && performance.now() >= x.restUntil) energy.delete(k);
     }
-    if ((sinceChord += dt) >= 1000) { sinceChord = 0; nextChord(performance.now()); chooseChord(); }
+    allowedRate *= Math.exp(-dt / 60000);
+    quietBed = slow || (allowedRate < 12 && performance.now() - bedStartedAt > 60000); // the count needs a minute to fill
+    const trimTo = quietBed || performance.now() - bedStartedAt < 60000 ? 0 : (BED_TRIM_DB[mix.scape] || 0);
+    bedTrimDb += (trimTo - bedTrimDb) * (1 - Math.exp(-dt / 5000));
+    if ((sinceChord += dt) >= 1000) { sinceChord = 0; trackNotes(performance.now()); nextChord(performance.now()); chooseChord(); }
     if (scape().bedArp) bedArpTick(dt);
     moveFollowers();
     // A lone chord voice with nothing else sounding (no other chord voice, no soft note) fades out
@@ -1181,7 +1319,7 @@
     for (const sl of slots) {
       const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
       // Friendlies switched off: a quick fade (0.9 dB steps, about 1.2 s to silence, still no ticks).
-      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : bedOf().rise ?? 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? bedOf().restTau : bedOf().fall ?? 10000;
+      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : bedOf().rise ?? 2500) : sl.quick ? 1000 : sl.tiredOut ? 2500 : sl.breathOut ? 4000 : moodVoice ? 7000 : sl.resting ? bedOf().restTau : bedOf().fall ?? 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
       else next = Math.max(sl.level / maxStep, Math.min(sl.level * maxStep, next));
@@ -1195,7 +1333,8 @@
     const list = [], t = performance.now() / 1000;
     const gk = 1 - Math.exp(-dt / 300);
     bedGlide.tilt = bedGlide.tilt === null ? mix.tilt : bedGlide.tilt + (mix.tilt - bedGlide.tilt) * gk;
-    bedGlide.amb = bedGlide.amb === null ? mix.ambience : bedGlide.amb + (mix.ambience - bedGlide.amb) * gk;
+    const ambTo = mix.ambience * ambTrim();
+    bedGlide.amb = bedGlide.amb === null ? ambTo : bedGlide.amb + (ambTo - bedGlide.amb) * gk;
     // The scape's chord width and drift glide too (snapped on a switch, they jumped every voice's pan: a click).
     bedGlide.w = bedGlide.w == null ? (scape().bedWidth || 1) : bedGlide.w + ((scape().bedWidth || 1) - bedGlide.w) * gk;
     bedGlide.d = bedGlide.d == null ? (scape().bedDrift || 0) : bedGlide.d + ((scape().bedDrift || 0) - bedGlide.d) * gk;
@@ -1204,13 +1343,19 @@
       const [gl, gr] = panPos(Math.max(-1, Math.min(1, (sl.pan + sd * Math.sin(2 * Math.PI * t / (40 + ((n * 7.3) % 40)) + n * 1.7)) * sw)));
       // Slow breathing, about +-1.5 dB over 9 to 14 s, different for each voice.
       const breathe = 1 + 0.18 * Math.sin(2 * Math.PI * t / (9 + n * 0.7) + n * 1.3);
-      const v = Math.min(0x3FFF, STAGE * BED_VOL * sl.level * breathe * norm * bedGlide.amb * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz, bedGlide.tilt) * topGain(sl.hz));
+      // Making room for a friendly note: down in about 150 ms, back over about 1.2 s.
+      const duckTo = nowMs < (sl.duckUntil || 0) ? 0.25 : 1;
+      sl.duck = (sl.duck ?? 1) + (duckTo - (sl.duck ?? 1)) * (1 - Math.exp(-dt / (duckTo < (sl.duck ?? 1) ? 150 : 1200)));
+      const v = Math.min(0x3FFF, STAGE * BED_VOL * bedTrim() * startSwell(nowMs) * sl.level * sl.duck * breathe * norm * bedGlide.amb * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz, bedGlide.tilt) * topGain(sl.hz));
       // Living tone: each voice drifts up to 2 cents at its own slow pace (25 to 70 s a cycle), so
       // the voices shimmer against each other like real instruments in a room, always back in tune.
       const inst = sl.key && sl.level > 0.002 && bank[AMB][sl.inst];
       if (inst) {
         const dn = sl.driftOf ?? n; // a locked unison drifts with its twin
-        const cents = 2 * Math.sin(2 * Math.PI * t / (25 + dn * 3.4) + dn * 2.1);
+        // A mood with bedVib moves more: up to that many cents over 12 to 30 s, so a held note never sits as one
+        // steady test tone (Michael, 2026-12-13: Nebula's "single-tone with no vibrato drone"; 2026-12-14, halved
+        // and slowed from 6 cents over 6 to 13 s: "a little too womp wompy").
+        const vib = scape().bedVib, cents = vib ? vib * Math.sin(2 * Math.PI * t / (12 + dn * 1.3) + dn * 2.1) : 2 * Math.sin(2 * Math.PI * t / (25 + dn * 3.4) + dn * 2.1);
         if (!low) bendCheck(sl, inst, nowMs);
         let hzNow = sl.hz;
         if (sl.bend) {
@@ -1282,13 +1427,18 @@
     arp.i += arp.dir; if (arp.i >= notes.length - 1 || arp.i <= 0) arp.dir = -arp.dir; arp.i = Math.max(0, Math.min(notes.length - 1, arp.i));
     let hz = sl.hz; while (hz < 300) hz *= 2; while (hz > 900) hz /= 2;
     const sc = scape();
-    play({ core: AMB, inst: 'glass', hz, x: 0.5 + sl.pan / 2, lenMs: 400, vol: 670 * mix.ambience * 0.32, reverb: true, tilt: true, steady: true,
+    play({ core: AMB, inst: 'glass', hz, x: 0.5 + sl.pan / 2, lenMs: 400, vol: 670 * mix.ambience * ambTrim() * 0.32, reverb: true, tilt: true, steady: true,
            adsr1: (sc.attack << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | (2 << 6) | (1 << 5) | sc.release });
   }
   // After an engine restart (switching to or from Crystal) the network's memory is still here, so the chord
   // comes straight back: its voices are placed at once and rise quickly (0.6 s) for the first 4 s, instead of
   // rebuilding from silence over several seconds.
   let bedQuickUntil = 0;
+  // First impression: on a fresh start (sound turned on, or remembered on load; not a mood switch's engine
+  // restart) the whole bed swells in from -12 dB over 15 s on a smooth curve, so the chord arrives as one
+  // gentle swell while it forms, instead of the first owner's note standing alone up front.
+  let freshStartAt = -1e9;
+  const startSwell = nowMs => { const x = Math.min(1, Math.max(0, (nowMs - freshStartAt) / 15000)); return 0.25 + 0.75 * x * x * (3 - 2 * x); };
   function startBed() {
     const pad = bank[AMB].pad, list = [];
     slots.forEach((sl, n) => {
@@ -1302,6 +1452,7 @@
     regs(AMB, list.concat([...sendList(AMB), [A.KON0, (1 << BED_VOICES) - 1]]));
     bedStartedAt = chordSince = performance.now(); chord = carryChord || startChordOf(); carryChord = null; chordHold = holdFor(chord, chordSince);
     if (energy.size) { bedQuickUntil = performance.now() + 4000; sinceChord = 1000; } // a restart: re-place the chord on the first tick
+    else freshStartAt = performance.now();
     bedRunning = true; // from now on bedTick runs on every status message from the audio thread
   }
 
@@ -1393,7 +1544,7 @@
     const v = familyVoice(domain, true, side || 1);
     const variant = 'boom' + Math.floor(Math.random() * 3);
     play({ core: ACT, inst: variant, hz: 110 * Math.pow(2, v.rootSemi / 12) * v.tune * jitterTune(), x: xFrac, lenMs: 1600,
-           vol: 2250 * mix.explosions * jitterLevel(), reverb: true, prio: 2, ...HOLD });
+           vol: 2250 * mix.explosions * (BOOM_TRIM[mix.scape] || 1) * jitterLevel(), reverb: true, prio: 2, ...HOLD });
   }
 
   // ── Start, stop, and the SETTINGS window's controls ─────────────────────
