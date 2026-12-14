@@ -10,11 +10,11 @@ import httpx
 from .config import (
     p2_name, p2_name_cap,
     ADGUARD_BASE, ADGUARD_USERNAME, ADGUARD_PASSWORD, ADGUARD2_BASE,
-    ADGUARD2_USERNAME, ADGUARD2_PASSWORD, HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
+    ADGUARD2_USERNAME, ADGUARD2_PASSWORD, P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
 from .notice import clear, unreachable, warn_once
 from .settings import display_url
-from .redact import public_domain
+from .fanout import send
 
 logger = logging.getLogger("ph-intercept")
 
@@ -356,16 +356,7 @@ async def trigger_p2_gravity_update(http_client: httpx.AsyncClient) -> dict:
 async def _broadcast(events: list[dict], clients: set | None = None) -> None:
     if clients is None:
         clients = _adguard_ws_clients
-    if not events or not clients:
-        return
-    payload = json.dumps(events)
-    for q in list(clients):
-        try:
-            q.put_nowait(payload)
-        except asyncio.QueueFull:
-            q.get_nowait()   # full: make room, so the close sentinel always lands
-            q.put_nowait(None)
-            clients.discard(q)
+    send(clients, events)
 
 
 def add_ws_client(q: asyncio.Queue) -> None:
@@ -482,10 +473,10 @@ async def _poll_tick(
         else:
             source = "upstream"
         events.append({
-            "domain": public_domain(domain),
+            "domain": domain,
             "status": "blocked" if is_blocked else "allowed",
             "source": source,
-            "client": "" if HIDE_CLIENT else client_label,
+            "client": client_label,
         })
     return new_watermark, events
 

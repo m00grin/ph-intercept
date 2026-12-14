@@ -23,17 +23,19 @@ from starlette.templating import Jinja2Templates
 
 from core.config import (
     BG_MODE, BG_IMAGE, PROVIDER, READ_ONLY, RETURN_URL, SKY_PRESET, SKY_PRESETS,
-    HIDE_CLIENT, HIDE_DOMAIN, SIDE1, SIDE2, RESOLVED, DASHBOARD_OVERRIDE,
+    SIDE1, SIDE2, RESOLVED, DASHBOARD_OVERRIDE,
     TWO_PLAYER_LOCAL_CONFIGURED, TWO_PLAYER_ENABLED, P2_DASHBOARD, P2_VERIFY_SSL,
 )
+from core import admin as _admin
 from core import banner as _banner
 from core import config as _config
 from core import settings as _settings
 from core import custom_ships
 from core.detect import identify
+from core.fanout import ADMIN_QUEUES
 from core.multiplayer import get_status as mp_status, set_mode as mp_set_mode
 from core.providers import Slot, p2_config_error, surface
-from core.scan import scan as run_scan
+from core.scan import scan as run_scan, view as scan_view
 from core.version import VERSION
 
 logger = logging.getLogger("ph-intercept")
@@ -438,7 +440,8 @@ class _GzipStaticFiles(StaticFiles):
         return Response(hit[1], headers=headers)
 
 
-_READ_ONLY_POST_ALLOWED = "/api/ships/save"
+# POSTs READ_ONLY still lets through: adding a new ship (never changing one), and the ADMIN_KEY unlock.
+_READ_ONLY_POST_ALLOWED = ("/api/ships/save", "/api/admin/unlock", "/api/admin/lock")
 
 
 class ResponseHeaderMiddleware:
@@ -474,9 +477,10 @@ class ResponseHeaderMiddleware:
 
         if _is_cross_site_write(request):
             response = JSONResponse({"error": "cross-site request refused"}, status_code=403)
-        elif READ_ONLY and request.method == "POST" and path != _READ_ONLY_POST_ALLOWED:
-            # Every POST route changes the ad-blocker, the 2-player mode, or the hangar. The one
-            # exception adds a new ship to the hangar and never changes one already there.
+        elif (READ_ONLY and request.method == "POST" and path not in _READ_ONLY_POST_ALLOWED
+              and not _admin.is_admin(request.cookies)):
+            # Every other POST route changes the ad-blocker, the 2-player mode, or the hangar.
+            # A browser unlocked with ADMIN_KEY is let through.
             response = JSONResponse({"error": "read-only mode"}, status_code=403)
         elif _too_big(request):
             response = JSONResponse({"error": "request body too large"}, status_code=413)
@@ -504,6 +508,8 @@ async def index(request: Request) -> HTMLResponse:
     preset = SKY_PRESETS.get(SKY_PRESET, SKY_PRESETS["summer_triangle"])
     await _await_settled(_P1)
     await _await_settled(_P2)
+    admin = _admin.is_admin(request.cookies)
+    held = _admin.view(admin)
     return templates.TemplateResponse(request, "index.html", {
         "bg_mode": BG_MODE,
         "provider": _side_provider(1),
@@ -511,9 +517,11 @@ async def index(request: Request) -> HTMLResponse:
         "pihole_dashboard": _DASHBOARD,
         "p2_dashboard": _P2_DASHBOARD,
         "two_player_enabled": TWO_PLAYER_ENABLED,
-        "read_only": READ_ONLY,
-        "hide_client": HIDE_CLIENT,
-        "hide_domain": HIDE_DOMAIN,
+        "read_only": held["read_only"],
+        "hide_client": held["hide_client"],
+        "hide_domain": held["hide_domain"],
+        "admin_enabled": _admin.ENABLED,
+        "admin": admin,
         "custom_ships": custom_ships.load(),
         "app_version": VERSION,
         "bg_config": {
@@ -641,13 +649,16 @@ _SSE_MAX = 100   # live-event connections per side; a tab holds one per side, an
 _SSE_OPEN = {1: set(), 2: set()}
 
 
-def _event_stream(slot: int, add, remove, reset):
+def _event_stream(request: Request, slot: int, add, remove, reset):
     if len(_SSE_OPEN[slot]) >= _SSE_MAX:
         return JSONResponse({"error": "too many live connections"}, status_code=503)
+    admin = _admin.is_admin(request.cookies)
 
     async def generate():
         q: asyncio.Queue = asyncio.Queue(maxsize=60)
         _SSE_OPEN[slot].add(q)
+        if admin:
+            ADMIN_QUEUES.add(q)
         try:
             add(q)
             reset()
@@ -662,6 +673,7 @@ def _event_stream(slot: int, add, remove, reset):
         finally:
             remove(q)
             _SSE_OPEN[slot].discard(q)
+            ADMIN_QUEUES.discard(q)
 
     return StreamingResponse(
         generate(),
@@ -673,7 +685,7 @@ def _event_stream(slot: int, add, remove, reset):
 async def pihole2_events(request: Request) -> StreamingResponse:
     if not TWO_PLAYER_LOCAL_CONFIGURED:
         return StreamingResponse(iter([]), media_type="text/event-stream")
-    return _event_stream(2, add_p2_ws_client, remove_p2_ws_client, reset_p2_watermark)
+    return _event_stream(request, 2, add_p2_ws_client, remove_p2_ws_client, reset_p2_watermark)
 
 
 async def pihole_gravity_update(request: Request) -> JSONResponse:
@@ -710,12 +722,13 @@ async def pihole2_gravity_update(_request: Request) -> JSONResponse:
 
 
 async def _scan_side(request: Request, target, client) -> JSONResponse:
-    if READ_ONLY:
+    admin = _admin.is_admin(request.cookies)
+    if _admin.view(admin)["read_only"]:
         return JSONResponse({"error": "scan is off in read-only mode"}, status_code=403)
     if target is None or client is None:
         return JSONResponse({"error": "not configured"}, status_code=400)
     slot = 1 if target is _P1 else 2
-    result = await run_scan(slot, target.scan, client, request.query_params.get("domain", ""))
+    result = scan_view(await run_scan(slot, target.scan, client, request.query_params.get("domain", ""), admin), admin)
     return JSONResponse(result, status_code=400 if result.get("error") == "bad domain" else 200)
 
 
@@ -727,8 +740,8 @@ async def pihole2_scan(request: Request) -> JSONResponse:
     return await _scan_side(request, _P2 if TWO_PLAYER_LOCAL_CONFIGURED else None, _http_client2)
 
 
-async def ships_list(_request: Request) -> JSONResponse:
-    return JSONResponse({**custom_ships.summary(), "read_only": READ_ONLY})
+async def ships_list(request: Request) -> JSONResponse:
+    return JSONResponse({**custom_ships.summary(), "read_only": _admin.view(_admin.is_admin(request.cookies))["read_only"]})
 
 
 async def ships_versions(request: Request) -> JSONResponse:
@@ -749,7 +762,7 @@ def _hangar_write(action):
         if body is None:
             return _bad_body()
         try:
-            return action(body)
+            return action(body, request)
         except custom_ships.ShipError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         except OSError:
@@ -763,38 +776,65 @@ def _not_found(what: str) -> JSONResponse:
 
 
 @_hangar_write
-def ships_save(body: dict) -> JSONResponse:
+def ships_save(body: dict, request: Request) -> JSONResponse:
     # Under READ_ONLY a save always lands as a new ship, so nothing already in the hangar
     # changes; every other hangar write is refused by the middleware.
-    return JSONResponse({"ship": custom_ships.save(body.get("ship"), as_new=READ_ONLY)})
+    as_new = _admin.view(_admin.is_admin(request.cookies))["read_only"]
+    return JSONResponse({"ship": custom_ships.save(body.get("ship"), as_new=as_new)})
 
 
 @_hangar_write
-def ships_delete(body: dict) -> JSONResponse:
+def ships_delete(body: dict, _request: Request) -> JSONResponse:
     if not custom_ships.delete(body.get("id")):
         return _not_found("ship")
     return JSONResponse({"trashed": True})
 
 
 @_hangar_write
-def ships_restore(body: dict) -> JSONResponse:
+def ships_restore(body: dict, _request: Request) -> JSONResponse:
     ship = custom_ships.restore(body.get("id"))
     return JSONResponse({"ship": ship}) if ship else _not_found("ship in the trash")
 
 
 @_hangar_write
-def ships_revert(body: dict) -> JSONResponse:
+def ships_revert(body: dict, _request: Request) -> JSONResponse:
     ship = custom_ships.revert(body.get("id"), body.get("savedAt"))
     return JSONResponse({"ship": ship}) if ship else _not_found("version")
 
 
 @_hangar_write
-def ships_order(body: dict) -> JSONResponse:
+def ships_order(body: dict, _request: Request) -> JSONResponse:
     return JSONResponse({"ships": custom_ships.reorder(body.get("ids"))})
 
 
+async def admin_unlock(request: Request) -> JSONResponse:
+    if not _admin.ENABLED:
+        return JSONResponse({"error": "no admin key is set"}, status_code=404)
+    address = request.client.host if request.client else ""
+    if _admin.blocked(address):
+        return JSONResponse({"error": "too many wrong keys; try again in a few minutes"}, status_code=429)
+    body = await _json_body(request)
+    if body is None:
+        return _bad_body()
+    token = _admin.check(address, body.get("key"))
+    if token is None:
+        return JSONResponse({"error": "wrong key"}, status_code=403)
+    response = JSONResponse({"admin": True, **_admin.view(True)})
+    response.set_cookie(_admin.COOKIE, token, max_age=_admin.COOKIE_MAX_AGE, path="/", httponly=True,
+                        samesite="strict", secure=request.url.scheme == "https")
+    return response
+
+
+async def admin_lock(request: Request) -> JSONResponse:
+    response = JSONResponse({"admin": False, **_admin.view(False)})
+    if _admin.ENABLED:
+        response.delete_cookie(_admin.COOKIE, path="/", httponly=True, samesite="strict",
+                               secure=request.url.scheme == "https")
+    return response
+
+
 async def pihole_events(request: Request) -> StreamingResponse:
-    return _event_stream(1, add_ws_client, remove_ws_client, reset_watermark)
+    return _event_stream(request, 1, add_ws_client, remove_ws_client, reset_watermark)
 
 
 app = Starlette(
@@ -820,6 +860,8 @@ app = Starlette(
         Route("/api/ships/restore", ships_restore, methods=["POST"]),
         Route("/api/ships/revert", ships_revert, methods=["POST"]),
         Route("/api/ships/order", ships_order, methods=["POST"]),
+        Route("/api/admin/unlock", admin_unlock, methods=["POST"]),
+        Route("/api/admin/lock", admin_lock, methods=["POST"]),
         Mount("/static", _GzipStaticFiles(directory=_base / "static"), name="static"),
         Mount("/bg", _OptionalStaticFiles(directory=_base / "static" / "bg", check_dir=False), name="bg"),
     ],

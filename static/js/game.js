@@ -143,7 +143,7 @@
     if (crtEnabled && document.body) document.body.classList.add('crt-on');
   })();
   // With HIDE_DOMAIN the server sends opaque tokens: never draw them, but keep the stored preference.
-  const _domainPref = showDomain;
+  let _domainPref = showDomain;
   if (window.HIDE_DOMAIN) showDomain = false;
   function _saveDisplaySettings() {
     const domain = window.HIDE_DOMAIN ? _domainPref : showDomain;
@@ -3367,6 +3367,11 @@
     }
     fetchP2Stats();
     p2StatsPollTimer = setInterval(fetchP2Stats, 1000);
+    _openP2Events();
+  }
+
+  function _openP2Events() {
+    if (P2.evtSource) { P2.evtSource.close(); P2.evtSource = null; }
     P2.evtSource = new EventSource('/api/pihole2/events');
     P2.evtSource.onmessage = e => {
       try {
@@ -4212,6 +4217,24 @@
     if (P1.gravityPollTimer) { clearTimeout(P1.gravityPollTimer); P1.gravityPollTimer = null; }
     window.enterPiholeMode();
   });
+
+  // ADMIN_KEY: the settings window unlocks or locks this browser and hands over what it may now see.
+  // Applied in place, no reload: the live streams reopen so the server sends the matching copy, and on
+  // lock anything already here that the compose hides is dropped or blanked.
+  window._gameApplyView = function(v) {
+    const wasHidden = !!window.HIDE_DOMAIN;
+    window.READ_ONLY = !!v.read_only; window.HIDE_CLIENT = !!v.hide_client; window.HIDE_DOMAIN = !!v.hide_domain;
+    window.ADMIN = !!v.admin;
+    if (window.HIDE_DOMAIN && !wasHidden) { _domainPref = showDomain; showDomain = false; }
+    else if (!window.HIDE_DOMAIN && wasHidden) showDomain = _domainPref;
+    if (window.HIDE_CLIENT || window.HIDE_DOMAIN) {
+      P1.queue.length = 0; P2.queue.length = 0;
+      if (window.HIDE_CLIENT) for (const e of [...P1.entities, ...P2.entities]) e.client = '';
+    }
+    if (!active) return;
+    connect();
+    if (P2.evtSource) _openP2Events();
+  };
 
   // Called by the settings window (settings.js) when it closes after a 2-player change, so mode changes take effect immediately
   window._game2PReconnect = function() {

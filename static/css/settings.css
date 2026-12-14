@@ -34,10 +34,12 @@
   display: flex;
   flex-direction: column;
   min-width: 132px;
-  padding: 10px 0;
+  padding: 34px 0 10px;
   border-right: 1px solid rgba(140, 160, 175, 0.18);
 }
 .set-version { margin-top: auto; padding: 14px 16px 6px; font-size: 8px; color: rgba(175, 200, 238, 0.35); }
+.set-tab.foot { margin-top: auto; }
+.set-tab.foot ~ .set-version { margin-top: 0; }
 .set-tab {
   display: block;
   width: 100%;
@@ -61,14 +63,15 @@
 }
 .set-close {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 0;
+  right: 0;
   background: none;
   border: 0;
   font: inherit;
-  font-size: 12px;
+  font-size: 16px;
+  line-height: 1;
   color: rgba(175, 200, 238, 0.55);
-  padding: 8px 10px;
+  padding: 10px 12px;
   cursor: pointer;
 }
 .set-close:hover { color: rgba(215, 225, 248, 0.95); }
@@ -159,17 +162,31 @@
   cursor: pointer;
 }
 .set-btn:hover { color: rgba(215, 225, 248, 0.95); border-color: rgba(140, 160, 175, 0.6); }
+.set-btn:disabled { opacity: 0.4; cursor: default; }
+.set-key {
+  flex: 1;
+  min-width: 0;
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 13px;
+  background: rgba(30, 32, 40, 0.6);
+  border: 1px solid rgba(140, 160, 175, 0.3);
+  color: rgba(215, 225, 248, 0.95);
+  padding: 9px 10px;
+}
+.set-key[type="text"] { -webkit-text-security: disc; }
 
 .set-pill:focus-visible, .set-scape:focus-visible, .set-tab:focus-visible, .set-btn:focus-visible,
-.set-close:focus-visible, .set-vol:focus-visible { outline: 1px solid rgba(50, 215, 120, 0.8); outline-offset: 2px; }
+.set-close:focus-visible, .set-vol:focus-visible, .set-key:focus-visible { outline: 1px solid rgba(50, 215, 120, 0.8); outline-offset: 2px; }
 
 /* Phones: tabs fold into a row across the top, scapes stack. */
 @media (max-width: 560px) {
   #settings-win { flex-direction: column; height: 680px; }
-  .set-tabs { display: flex; min-width: 0; padding: 0 36px 0 0; border-right: 0; border-bottom: 1px solid rgba(140, 160, 175, 0.18); }
+  .set-tabs { display: flex; min-width: 0; padding: 0 44px 0 0; border-right: 0; border-bottom: 1px solid rgba(140, 160, 175, 0.18); }
   .set-tab { width: auto; }
   .set-tabs { flex-direction: row; align-items: center; }
   .set-version { margin: 0 0 0 auto; padding: 0 12px; }
+  .set-tab.foot { margin: 0 0 0 auto; }
+  .set-tab.foot ~ .set-version { margin: 0; }
   .set-body { padding-top: 8px; }
   .set-tab.on::before { content: ""; }
   .set-tab.on { box-shadow: inset 0 -2px rgba(50, 215, 120, 0.8); }

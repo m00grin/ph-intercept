@@ -62,15 +62,17 @@
   // ── The window ─────────────────────────────────────────────────────
   const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   let overlay = null, win = null, body = null, tabBtns = {}, tab = 'sound', live = null;
-  const tabs = () => [['sound', 'SOUND'], ...(window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY ? [['players', 'PLAYERS']] : [])];
+  const tabs = () => [['sound', 'SOUND'], ...(window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY ? [['players', 'PLAYERS']] : []),
+                      ...(window.ADMIN_ENABLED ? [['admin', 'ADMIN']] : [])];
 
   function build() {
     overlay = h('div'); overlay.id = 'settings-overlay';
     win = h('div'); win.id = 'settings-win';
     win.setAttribute('role', 'dialog'); win.setAttribute('aria-modal', 'true'); win.setAttribute('aria-label', 'Settings');
     const nav = h('div', 'set-tabs'); nav.setAttribute('role', 'tablist');
+    // ADMIN sits at the foot of the list, above the version; every other tab stacks from the top.
     for (const [key, label] of tabs()) {
-      const b = h('button', 'set-tab', label); b.type = 'button'; b.setAttribute('role', 'tab');
+      const b = h('button', 'set-tab' + (key === 'admin' ? ' foot' : ''), label); b.type = 'button'; b.setAttribute('role', 'tab');
       b.addEventListener('click', () => show(key));
       tabBtns[key] = b; nav.append(b);
     }
@@ -93,7 +95,7 @@
     for (const [k, b] of Object.entries(tabBtns)) { b.classList.toggle('on', k === key); b.setAttribute('aria-selected', String(k === key)); }
     body.replaceChildren();
     stopLive();
-    if (key === 'sound') soundTab(); else playersTab();
+    if (key === 'sound') soundTab(); else if (key === 'admin') adminTab(); else playersTab();
   }
 
   const pill = (checked, label, onChange) => {
@@ -242,6 +244,78 @@
     }
     paint();
     fetch('/api/2p/status').then(r => r.json()).then(j => { st = j; paint(); }).catch(() => { err = 'Could not read 2-player status'; paint(); });
+  }
+
+  // ADMIN_KEY: this browser types the key once and sees and does everything; everyone else stays
+  // as the compose set them. The server checks the key and keeps the unlock in a cookie only it reads.
+  // The new view is applied in place (no reload), and the window rebuilds for the tabs it now allows.
+  function adminTab() {
+    const unlocked = !!window.ADMIN;
+    const top = h('div', 'set-row'), state = h('span', 'set-state' + (unlocked ? ' on' : ''), unlocked ? 'UNLOCKED' : 'LOCKED');
+    top.append(h('span', 'set-strong', 'ADMIN'), state);
+    const info = h('div', 'set-note', unlocked ? 'Showing names, domains, and controls on this browser.'
+                                               : 'Shows names, domains, and controls on this browser.');
+    info.style.margin = '10px 0';
+    const error = h('div', 'set-note set-error');
+    body.append(top, h('div', 'set-hr'), info);
+    const post = async (path, payload) => {
+      const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload || {}) });
+      let res = {}; try { res = await r.json(); } catch {}
+      return { status: r.status, res };
+    };
+    const apply = res => {
+      if (window._gameApplyView) window._gameApplyView(res);
+      overlay.remove(); overlay = null; tabBtns = {};
+      build(); overlay.classList.add('open'); show('admin');
+      (tabBtns.admin || win).focus();
+    };
+    const row = h('div', 'set-row');
+    if (unlocked) {
+      const lock = h('button', 'set-btn', 'LOCK'); lock.type = 'button';
+      lock.addEventListener('click', async () => {
+        lock.disabled = true; error.textContent = '';
+        try {
+          const { status, res } = await post('/api/admin/lock');
+          if (status === 200) { apply(res); return; }
+          error.textContent = 'Couldn’t lock. Try again.';
+        } catch { error.textContent = 'Couldn’t reach the server.'; }
+        lock.disabled = false;
+      });
+      row.append(lock);
+      body.append(row, error);
+      return;
+    }
+    // A plain text field drawn as dots, not a password field, so browsers and password managers
+    // don't offer to save it. Where the dots aren't supported, it falls back to a password field
+    // with the managers' own opt-out attributes.
+    const field = h('input', 'set-key');
+    field.type = CSS.supports('-webkit-text-security', 'disc') ? 'text' : 'password';
+    Object.assign(field, { name: 'ph-unlock', autocomplete: 'off', spellcheck: false, placeholder: 'Key' });
+    for (const [k, v] of [['aria-label', 'Admin key'], ['autocapitalize', 'off'], ['autocorrect', 'off'], ['data-1p-ignore', ''],
+                          ['data-lpignore', 'true'], ['data-bwignore', 'true'], ['data-form-type', 'other']]) field.setAttribute(k, v);
+    const go = h('button', 'set-btn', 'UNLOCK'); go.type = 'button'; go.disabled = true;
+    let busy = false;
+    const paint = () => { go.disabled = busy || !field.value.trim(); };
+    const setState = (text, warn) => { state.textContent = text; state.className = 'set-state' + (warn ? ' warn' : ''); };
+    field.addEventListener('input', () => { if (state.textContent !== 'LOCKED') setState('LOCKED'); error.textContent = ''; paint(); });
+    const submit = async () => {
+      if (go.disabled) return;
+      busy = true; paint(); error.textContent = '';
+      try {
+        const { status, res } = await post('/api/admin/unlock', { key: field.value });
+        if (status === 200) { apply(res); return; }
+        field.value = '';
+        if (status === 403) setState('WRONG KEY', true);
+        else if (status === 429) { setState('LOCKED'); error.textContent = 'Too many tries. Wait a few minutes.'; }
+        else error.textContent = res.error || 'Couldn’t unlock. Try again.';
+      } catch { error.textContent = 'Couldn’t reach the server.'; }
+      busy = false; paint(); field.focus();
+    };
+    field.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    go.addEventListener('click', submit);
+    row.append(field, go);
+    body.append(row, error);
+    setTimeout(() => field.focus(), 0);
   }
 
   let lastFocus = null;

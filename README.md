@@ -234,6 +234,7 @@ All configuration is via environment variables in `compose.yaml`.
 | `READ_ONLY` | `false` | `true` for a wall display or a shared page: anything that changes your ad-blocker or 2-player mode is refused (HTTP 403), and those controls are disabled or hidden. Scans are off; status and stats stay. |
 | `HIDE_CLIENT` | `false` | `true` keeps client names and IPs out of the browser. Scans show only a device count. |
 | `HIDE_DOMAIN` | `false` | `true` swaps every domain for a token before it reaches the browser (a keyed hash with a new random key each start, so tokens can't be matched to known domains). Ships still group by domain; scans work without the domain, CNAMEs, and list patterns. |
+| `ADMIN_KEY` | _(unset)_ | A key of your own, 8 or more characters, that lets your browsers past `READ_ONLY`, `HIDE_CLIENT`, and `HIDE_DOMAIN`. Type it once per browser under Settings → ADMIN; everyone else stays as set. Common passwords are refused and the log says why. In compose, write any `$` as `$$`. `ADMIN_KEY_FILE` reads it from a Docker secret. |
 | `IGNORE_DOMAINS` | _(unset)_ | Comma-separated regex patterns; matching domains spawn no ships, on both sides. Case-insensitive; escape dots: `.*\.local$,.*\.internal$` |
 | `IGNORE_CLIENTS` | _(unset)_ | The same for client names and IPs: `^uptime-kuma$,^10\.0\.0\.5$` |
 | `BLOCKER_IGNORE_DOMAINS`, `BLOCKER_IGNORE_CLIENTS` | _(unset)_ | The same, for one side only (`BLOCKER2_IGNORE_*` for player 2). |
@@ -326,7 +327,7 @@ Lines start with `P1` or `P2` for the side, and name the settings you actually u
 
 ph-intercept only talks to your own ad-blocker(s). It never phones home, has no analytics, and collects nothing. Your display settings (ship, background, toggles) are saved in your browser's local storage and never leave it. Requests from other websites to the blocking controls are refused, so a page you visit can't toggle your ad-blocker through ph-intercept.
 
-**Shared screens:** on a wall display or a page other people can open, `READ_ONLY` stops anyone from changing your ad-blocker, and `HIDE_CLIENT` and `HIDE_DOMAIN` keep client names and domains out of the browser. See [Optional settings](#optional).
+**Shared screens:** on a wall display or a page other people can open, `READ_ONLY` stops anyone from changing your ad-blocker, and `HIDE_CLIENT` and `HIDE_DOMAIN` keep client names and domains out of the browser. Add `ADMIN_KEY` to see and do everything on your own browsers: the server only sends names and domains to browsers that typed the key, and the browser keeps a cookie holding a token made from the key, never the key itself. See [Optional settings](#optional).
 
 ---
 
