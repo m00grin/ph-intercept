@@ -40,6 +40,8 @@ WantedBy=default.target
 
 Then `systemctl --user daemon-reload && systemctl --user start ph-intercept`. On a server nobody logs in to, run `loginctl enable-linger` once so either way starts at boot.
 
+**TelltaleDNS** uses an API token with the write scope instead of a password (see [TelltaleDNS setup](../setup/telltale.md)). Store the token where these steps store the password, and rename `BLOCKER_PASSWORD_FILE` to `BLOCKER_TOKEN_FILE`, keeping the same path.
+
 **Blocky** has no login, and needs its query log instead (see [Blocky setup](../setup/blocky.md)). Skip the secret, leave out the `Secret=` and `BLOCKER_PASSWORD_FILE` lines, and add the folder Blocky writes its CSV query log to:
 
 ```ini
