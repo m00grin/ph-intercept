@@ -686,7 +686,7 @@
 
       // ── SHIPS / OPTIONS ────────────────────────────────────
       const _canSelectShip = C.P1.blockingEnabled === true && S.shipPowerState === 'up' && C.P1.warpState === 'none';
-      const _shipLabels = { protector: 'PROTECTOR', falcon: 'FALCON', swordfish: 'SWORDFISH', enterprise: 'ENTERPRISE', serenity: 'SERENITY', normandy: 'NORMANDY', pes: 'PES', inbound: 'MISSINGNO.', ...CustomShips.labels() };
+      const _shipLabels = Ships.labels();
       if (OPT_W > 0) {
         ctx.save();
         ctx.beginPath(); ctx.rect(OPT_X, SY, OPT_W, _rowH + _lbExtra); ctx.clip();
@@ -713,15 +713,12 @@
       // Ship selector popup - opens upward from OPTIONS
       // Layout: 4×2 grid on wide screens, 2×4 on compact; grows to fit custom ships
       if (C.P1.shipMenuOpen && _canSelectShip && OPT_W > 0) {
-        const _ships = CustomShips.pickerList(['enterprise', 'falcon', 'normandy', 'pes', 'protector', 'serenity', 'swordfish'], ['inbound']);
-        const _sBmps  = { enterprise: ENTERPRISE_BMP, falcon: FALCON_BMP, normandy: NORMANDY_BMP, pes: PES_BMP,
-                          protector: PROTECTOR_BMP, serenity: SERENITY_BMP, swordfish: SWORDFISH_BMP, inbound: INBOUND_BMP, ...CustomShips.bmps() };
-        const _sCols  = { enterprise: 'rgba(195,208,240,0.85)', falcon: 'rgba(195,208,240,0.85)', normandy: 'rgba(195,208,240,0.85)', pes: 'rgba(89,223,139,0.85)',
-                          protector: 'rgba(195,208,240,0.85)', serenity: 'rgba(195,208,240,0.85)', swordfish: 'rgba(207,50,33,0.85)', inbound: 'rgba(150,155,165,0.85)', ...CustomShips.colors() };
-        const _sGlows = { enterprise: 'rgba(170,190,235,0.32)', falcon: 'rgba(170,190,235,0.32)', normandy: 'rgba(170,190,235,0.32)', pes: 'rgba(89,223,139,0.32)',
-                          protector: 'rgba(170,190,235,0.32)', serenity: 'rgba(170,190,235,0.32)', swordfish: 'rgba(203,38,20,0.32)', inbound: null, ...CustomShips.glows() };
+        const _ships = Ships.pickerList();
+        const _sBmps  = Ships.bmps();
+        const _sCols  = Ships.colors();
+        const _sGlows = Ships.glows();
         const _compact = S.W < 660;
-        const { cols: _cols, rows: _rows } = CustomShips.pickerGrid(_ships.length, _compact, S.W, SY);
+        const { cols: _cols, rows: _rows } = Ships.pickerGrid(_ships.length, _compact, S.W, SY);
         const _slotW = _compact ? 85 : 90;
         const _slotH = _compact ? 70 : 82;
         const _mPad = 10;
@@ -758,7 +755,7 @@
           if (_glitching) {
             // Draw only existing 1-pixels, each randomly toggled off using a per-pixel sin hash
             const _gAge = S.t - S.missingnoGlitchAt;
-            const _gBmp = INBOUND_BMP;
+            const _gBmp = Ships.get('inbound').bmp;
             const _gPx  = 2;
             const _gCols = bmpW(_gBmp), _gRows = bmpH(_gBmp);
             const _gOx = Math.round(_sCX - (_gCols * _gPx) / 2);
@@ -978,15 +975,12 @@
 
         // P2 ship selector popup
         if (C.P2.shipMenuOpen && _canSelectP2Ship && OPT_W > 0) {
-          const _p2ships = CustomShips.pickerList(['enterprise', 'falcon', 'normandy', 'pes', 'protector', 'serenity', 'swordfish'], ['inbound']);
-          const _p2sBmps  = { enterprise: ENTERPRISE_BMP, falcon: FALCON_BMP, normandy: NORMANDY_BMP, pes: PES_BMP,
-                              protector: PROTECTOR_BMP, serenity: SERENITY_BMP, swordfish: SWORDFISH_BMP, inbound: INBOUND_BMP, ...CustomShips.bmps() };
-          const _p2sCols  = { enterprise: 'rgba(195,208,240,0.85)', falcon: 'rgba(195,208,240,0.85)', normandy: 'rgba(195,208,240,0.85)', pes: 'rgba(89,223,139,0.85)',
-                              protector: 'rgba(195,208,240,0.85)', serenity: 'rgba(195,208,240,0.85)', swordfish: 'rgba(207,50,33,0.85)', inbound: 'rgba(150,155,165,0.85)', ...CustomShips.colors() };
-          const _p2sGlows = { enterprise: 'rgba(170,190,235,0.32)', falcon: 'rgba(170,190,235,0.32)', normandy: 'rgba(170,190,235,0.32)', pes: 'rgba(89,223,139,0.32)',
-                              protector: 'rgba(170,190,235,0.32)', serenity: 'rgba(170,190,235,0.32)', swordfish: 'rgba(203,38,20,0.32)', inbound: null, ...CustomShips.glows() };
+          const _p2ships = Ships.pickerList();
+          const _p2sBmps  = Ships.bmps();
+          const _p2sCols  = Ships.colors();
+          const _p2sGlows = Ships.glows();
           const _p2compact = S.W < 660;
-          const { cols: _p2cols, rows: _p2rows } = CustomShips.pickerGrid(_p2ships.length, _p2compact, S.W, SY);
+          const { cols: _p2cols, rows: _p2rows } = Ships.pickerGrid(_p2ships.length, _p2compact, S.W, SY);
           const _p2slotW = _p2compact ? 85 : 90;
           const _p2slotH = _p2compact ? 70 : 82;
           const _p2mPad = 10;
@@ -1021,7 +1015,7 @@
             ctx.globalAlpha = _p2isLocked || _p2isTaken ? 0.35 : (_p2isActive ? 0.28 : (hov ? 1.0 : 0.70));
             if (_p2glitching) {
               const _gAge = S.t - S.missingnoGlitchAt;
-              const _gBmp = INBOUND_BMP, _gPx = 2;
+              const _gBmp = Ships.get('inbound').bmp, _gPx = 2;
               const _gCols = bmpW(_gBmp), _gRows = bmpH(_gBmp);
               const _gOx = Math.round(_p2sCX - (_gCols * _gPx) / 2);
               const _gOy = Math.round(_p2shipCY - (_gRows * _gPx) / 2);
