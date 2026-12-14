@@ -33,7 +33,9 @@ _STREAM_RATE = 50          # events per second the server sends us at most; it r
 _MAX_EVENT_BYTES = 64 * 1024
 _MAX_PENDING = 200
 _RETRY_FIRST, _RETRY_MAX = 1.0, 30.0
+_HEALTHY_STREAM_S = 5.0    # a stream open this long resets the back-off
 _GRAVITY_TTL = 60.0        # list sizes change at most a few times a day
+_GRAVITY_RETRY = 10.0      # after a failed read
 _MAX_PAUSE_MIN = 1440      # TelltaleDNS pauses for 1 minute to 1 day, then resumes by itself
 # The server sends a comment every 15 s on a quiet stream, so 40 s without a byte means it's gone.
 _STREAM_TIMEOUT = httpx.Timeout(connect=5.0, read=40.0, write=5.0, pool=5.0)
@@ -53,6 +55,7 @@ class _Instance:
         self.ws_clients: set = set()
         self.pending: list[dict] = []
         self.retry_delay = _RETRY_FIRST
+        self.retry_at = 0.0
         self.gravity: int | None = None
         self.gravity_at = float("-inf")
         self.last_error: str | None = None
@@ -135,7 +138,8 @@ def _blocking_state(data: dict | None) -> tuple[bool | None, int | None]:
         return None, None
     left: list[int] = []
     for node in _items(data):
-        for pause in node.get("pauses") or []:
+        pauses = node.get("pauses")
+        for pause in pauses if isinstance(pauses, list) else []:
             if isinstance(pause, dict) and pause.get("group") is None:
                 left.append(_int(pause.get("secondsLeft")))
     if not left:
@@ -151,18 +155,20 @@ async def _gravity(http_client: httpx.AsyncClient, inst: _Instance) -> int | Non
         inst.gravity = sum(_int(x.get("entries")) for x in _items(data)
                            if x.get("enabled") is not False and x.get("kind", "block") != "allow")
         inst.gravity_at = time.monotonic()
+    else:
+        inst.gravity_at = time.monotonic() - _GRAVITY_TTL + _GRAVITY_RETRY
     return inst.gravity
 
 
 async def _fetch_stats(http_client: httpx.AsyncClient, inst: _Instance) -> dict | None:
     try:
-        summary, blocking, gravity = await asyncio.gather(
-            _call(http_client, inst, "GET", "stats/summary", {"from": "-24h"}),
-            _call(http_client, inst, "GET", "blocking"),
-            _gravity(http_client, inst),
-        )
+        # The summary first: when it fails the other two would too, and a failing
+        # server mustn't get three requests a second instead of one.
+        summary = await _call(http_client, inst, "GET", "stats/summary", {"from": "-24h"})
         if summary is None:
             return None
+        blocking, gravity = await asyncio.gather(_call(http_client, inst, "GET", "blocking"),
+                                                 _gravity(http_client, inst))
         queries, blocked = _int(summary.get("queries")), _int(summary.get("blocked"))
         on, left = _blocking_state(blocking)
         return {
@@ -338,11 +344,17 @@ async def _run_poller(http_client: httpx.AsyncClient, inst: _Instance) -> None:
                 inst.pending.clear()
                 await asyncio.sleep(_FLUSH_S)
                 continue
-            if await _stream(http_client, inst):
+            if time.monotonic() < inst.retry_at:
+                await asyncio.sleep(_FLUSH_S)
+                continue
+            opened = time.monotonic()
+            # A stream that ends at once (a proxy's empty reply, say) counts as a failure,
+            # so nothing can make this reconnect in a tight loop.
+            if await _stream(http_client, inst) and time.monotonic() - opened >= _HEALTHY_STREAM_S:
                 inst.retry_delay = _RETRY_FIRST
                 await asyncio.sleep(0)
             else:
-                await asyncio.sleep(inst.retry_delay)
+                inst.retry_at = time.monotonic() + inst.retry_delay
                 inst.retry_delay = min(inst.retry_delay * 2, _RETRY_MAX)
     finally:
         flusher.cancel()
@@ -445,11 +457,11 @@ async def p2_config_error(http_client: httpx.AsyncClient | None) -> str | None:
 
 def _row_time(row: dict) -> float | None:
     us = row.get("tsUnixMicros")
-    if isinstance(us, int) and not isinstance(us, bool):
+    if isinstance(us, int) and not isinstance(us, bool) and 0 <= us < 2**62:
         return us / 1_000_000
     try:
         return datetime.fromisoformat(str(row.get("time")).replace("Z", "+00:00")).timestamp()
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 
