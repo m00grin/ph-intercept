@@ -240,6 +240,8 @@ body.crt-cooling #bg-image { animation: crt-content-out 420ms ease-in forwards; 
   opacity: 0.48;
   transition: opacity 150ms ease;
 }
+/* A slightly bigger click target than the drawn icon, open or closed. */
+#settings-btn::after { content: ''; position: absolute; inset: -7px -8px; }
 #settings-btn:hover  { opacity: 0.88; }
 #settings-btn.menu-open { opacity: 0.95; }
 #settings-btn.menu-open::before {

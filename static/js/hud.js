@@ -491,11 +491,12 @@
             const ib = HUD.iconBox(bx + 4, siy + (smLinkRowH - _iconRowH) / 2, _iconRowH, L.side);
             const hb = { x: bx, y: siy, w: L.w, h: smLinkRowH };
             const hov = live && S.mouseX >= hb.x && S.mouseX <= hb.x + hb.w && S.mouseY >= hb.y && S.mouseY <= hb.y + hb.h;
-            if (hov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(hb.x, hb.y, hb.w, hb.h); }
             if (live) HUD.settingsMenuItems.push({ key: L.key, hitbox: hb });
             if (L.img.complete && L.img.naturalWidth > 0) {
               ctx.save();
-              ctx.globalAlpha = !live ? 0.22 : hov ? 1 : 0.7;
+              // Hover just brightens the logo itself, no box behind it.
+              ctx.globalAlpha = !live ? 0.22 : hov ? 1 : 0.6;
+              if (hov) ctx.filter = 'brightness(1.3)';
               ctx.drawImage(L.img, ib.x, ib.y, ib.w, ib.h);
               ctx.restore();
             }
