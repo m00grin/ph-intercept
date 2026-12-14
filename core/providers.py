@@ -12,7 +12,7 @@ import importlib
 from dataclasses import dataclass
 from typing import Any, Callable
 
-PROVIDERS = ("pihole", "adguard", "technitium", "blocky")
+PROVIDERS = ("pihole", "adguard", "technitium", "blocky", "telltale")
 
 _P1_NAMES = {
     "get_stats": "get_stats",

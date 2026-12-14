@@ -19,8 +19,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 logger = logging.getLogger("ph-intercept")
 
-PROVIDERS = ("pihole", "adguard", "technitium", "blocky")
-NAMES = {"pihole": "Pi-hole", "adguard": "AdGuard Home", "technitium": "Technitium", "blocky": "Blocky"}
+PROVIDERS = ("pihole", "adguard", "technitium", "blocky", "telltale")
+NAMES = {"pihole": "Pi-hole", "adguard": "AdGuard Home", "technitium": "Technitium", "blocky": "Blocky",
+         "telltale": "TelltaleDNS"}
 
 # Per provider: legacy env prefix, the API path appended to the browser address,
 # and which neutral fields map to which legacy suffix.
@@ -34,6 +35,8 @@ SPEC = {
                               "verify_ssl": "VERIFY_SSL"}},
     "blocky": {"prefix": "BLOCKY", "api": "",
                "fields": {"url": "URL", "verify_ssl": "VERIFY_SSL", "dashboard": "DASHBOARD"}},
+    "telltale": {"prefix": "TELLTALE", "api": "",
+                 "fields": {"url": "URL", "token": "TOKEN", "verify_ssl": "VERIFY_SSL"}},
 }
 NEUTRAL = {"url": "URL", "username": "USERNAME", "password": "PASSWORD", "token": "TOKEN",
            "verify_ssl": "VERIFY_SSL", "dashboard": "DASHBOARD"}
@@ -282,9 +285,13 @@ def unused_fields(side: Side, environ=None) -> list[str]:
 
 def credential_error(side: Side, env: dict) -> str | None:
     """Strict credential check for a new-style side once its provider is known."""
-    if side.style != "new" or side.provider != "technitium":
+    if side.style != "new" or side.provider not in ("technitium", "telltale"):
         return None
     pre = neutral_prefix(side.slot)
+    if side.provider == "telltale":
+        if not env.get(legacy_name("telltale", side.slot, "token"), "").strip():
+            return f"TelltaleDNS needs {pre}_TOKEN (an API token: in TelltaleDNS, Settings, API tokens)"
+        return None
     token = env.get(legacy_name("technitium", side.slot, "token"), "").strip()
     user = env.get(legacy_name("technitium", side.slot, "username"), "").strip()
     password = env.get(legacy_name("technitium", side.slot, "password"), "")

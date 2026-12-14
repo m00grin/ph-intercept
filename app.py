@@ -1,4 +1,4 @@
-"""ph-intercept - DNS game (Pi-hole, AdGuard Home, Technitium, and Blocky)."""
+"""ph-intercept - DNS game (Pi-hole, AdGuard Home, Technitium, Blocky, and TelltaleDNS)."""
 
 import asyncio
 import gzip
@@ -44,6 +44,7 @@ _P1_SETTINGS = {
     "adguard": ("ADGUARD_DASHBOARD", "ADGUARD_VERIFY_SSL"),
     "technitium": ("TECHNITIUM_DASHBOARD", "TECHNITIUM_VERIFY_SSL"),
     "blocky": ("BLOCKY_DASHBOARD", "BLOCKY_VERIFY_SSL"),
+    "telltale": ("TELLTALE_DASHBOARD", "TELLTALE_VERIFY_SSL"),
 }
 
 

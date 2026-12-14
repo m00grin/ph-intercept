@@ -6,15 +6,16 @@
   // Provider branding per side. Side 2 can run a different provider than side 1.
   // An empty provider means the server hasn't been identified yet: no icon, a generic name.
   // Icon aspect is each viewBox's width/height: Pi-hole 88.32x129.93, AdGuard 91.3x93.5,
-  // Technitium 16x16, Blocky 452x498. Technitium's logo is a 16x16 grid of square cells,
+  // Technitium 16x16, Blocky 452x498, TelltaleDNS 64x64. Technitium's logo is a 16x16 grid of square cells,
   // so it's drawn at a whole number of device pixels per cell to stay sharp. The toggle
   // label names each provider's lists: Pi-hole GRAVITY, AdGuard BLOCKLIST, Technitium
-  // BLOCK LIST, Blocky DENYLIST.
+  // BLOCK LIST, Blocky DENYLIST, TelltaleDNS LISTS.
   const _PROVIDER_META = {
     pihole:     { name: 'PI-HOLE',    icon: '/static/icons/pihole.svg',     aspect: 88.32 / 129.93, grid: 0,  toggle: 'GRAVITY' },
     adguard:    { name: 'ADGUARD',    icon: '/static/icons/adguard.svg',    aspect: 91.3 / 93.5,    grid: 0,  toggle: 'BLOCKLIST' },
     technitium: { name: 'TECHNITIUM', icon: '/static/icons/technitium.svg', aspect: 1.0,            grid: 16, toggle: 'BLOCK LIST' },
     blocky:     { name: 'BLOCKY',     icon: '/static/icons/blocky.svg',     aspect: 452 / 498,      grid: 0,  toggle: 'DENYLIST' },
+    telltale:   { name: 'TELLTALE',   icon: '/static/icons/telltale.svg',   aspect: 1.0,            grid: 0,  toggle: 'LISTS' },
   };
   const _PENDING_META = { name: 'AD-BLOCKER', icon: '', aspect: 1.0, grid: 0, toggle: 'LISTS' };
   const _meta = p => p === '' ? _PENDING_META : (_PROVIDER_META[p] || _PROVIDER_META.pihole);
@@ -318,6 +319,12 @@
     { label: '30 MIN',  timer: 1800, ms: 1800000 },
     { label: '1 HR',    timer: 3600, ms: 3600000 },
     { label: 'DISABLE', timer: null, ms: 0 },
+  ] : p === 'telltale' ? [     // TelltaleDNS pauses for 1 minute to 1 day, then turns blocking back on itself
+    { label: '1 MIN',  timer: 60,    ms: 60000 },
+    { label: '5 MIN',  timer: 300,   ms: 300000 },
+    { label: '30 MIN', timer: 1800,  ms: 1800000 },
+    { label: '1 HR',   timer: 3600,  ms: 3600000 },
+    { label: '1 DAY',  timer: 86400, ms: 86400000 },
   ] : [
     { label: '10 SEC', timer: 10,  ms: 10000 },
     { label: '30 SEC', timer: 30,  ms: 30000 },
