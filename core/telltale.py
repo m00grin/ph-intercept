@@ -498,7 +498,7 @@ async def _scan(http_client: httpx.AsyncClient, inst: _Instance, domain: str) ->
         how = _RULE_WORDS.get(rule or "", "")
         matches.append({
             "allow": allow,
-            "label": (f"Your list {lst}" if lst else ("Your allow rule" if allow else "Your block rule")),
+            "label": lst or ("Your allow rule" if allow else "Your block rule"),
             "note": f"matched by {how}" if how else "",
         })
     return {
