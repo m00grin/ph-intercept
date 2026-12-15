@@ -4,6 +4,27 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
+## [1.7.2] - 2026-12-14
+
+### Changed
+
+- **Lighter on your ad-blocker** -- the Pi-hole poll asks only for queries it hasn't seen (it was pulling 100 twice a second), AdGuard Home's asks for 20 instead of 50, and open tabs share one stats read a second instead of one each.
+- **Faster page loads** -- text files go out gzipped (`game.js` 234 KB to 53 KB), and the star data only loads when the starfield is showing.
+- **Less work in the browser** -- backgrounds repaint only when their picture changes, and the CRT power flash no longer keeps the whole screen redrawing.
+- **Python 3.15.3, uvicorn 0.56.0, and idna 3.21**
+
+### Fixed
+
+- **HUD buttons all lit at once** -- a pointer in the top-left corner before the HUD was laid out hovered every button, and a click there hit them.
+- **Canvas error on slow devices** -- a ship's mutation ring could throw when the frame started before the event that set it off.
+
+### Security
+
+- **SQLite 3.54.1** -- clears the SQLite CVEs scanners flagged in the 1.7.1 image. ph-intercept doesn't use SQLite; it comes with Python's base image.
+- **CI** -- CodeQL action 4.39.7, for GHSA-r4rr-x8p7-qv2x.
+
+---
+
 ## [1.7.1] - 2026-12-03
 
 ### Fixed
