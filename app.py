@@ -11,12 +11,13 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import anyio.to_thread
 import httpx
 from starlette.applications import Starlette
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
 from starlette.exceptions import HTTPException
-from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.templating import Jinja2Templates
@@ -408,25 +409,32 @@ class _OptionalStaticFiles(StaticFiles):
 class _GzipStaticFiles(StaticFiles):
     """Text assets go out gzipped to browsers that ask for it: about a quarter of the bytes, which is
     seconds of page load on a Pi Zero's Wi-Fi. Each file is compressed once, on its first request, and
-    kept in memory until it changes on disk. Fonts and images are already compressed and go out as they are."""
+    kept in memory until it changes on disk. Compression runs in a worker thread (the star data takes
+    about 0.4 s on a Pi Zero W), so polling and live events never wait on it. Fonts and images are
+    already compressed and go out as they are."""
 
     _TEXT = (".js", ".css", ".json", ".svg", ".html", ".txt", ".map")
     _cache: dict[str, tuple[tuple[int, int], bytes]] = {}
 
-    def file_response(self, full_path, stat_result, scope, status_code=200) -> Response:
-        response = super().file_response(full_path, stat_result, scope, status_code)
-        if (status_code != 200 or isinstance(response, NotModifiedResponse)
-                or not str(full_path).endswith(self._TEXT) or stat_result.st_size < 1024):
+    @staticmethod
+    def _compress(full_path) -> bytes:
+        with open(full_path, "rb") as f:
+            return gzip.compress(f.read(), compresslevel=6, mtime=0)
+
+    async def get_response(self, path: str, scope) -> Response:
+        response = await super().get_response(path, scope)
+        stat_result = getattr(response, "stat_result", None)
+        if (not isinstance(response, FileResponse) or stat_result is None or response.status_code != 200
+                or not str(response.path).endswith(self._TEXT) or stat_result.st_size < 1024):
             return response
         response.headers["Vary"] = "Accept-Encoding"
         request_headers = Headers(scope=scope)
         if "gzip" not in request_headers.get("accept-encoding", "").lower():
             return response
-        key, stamp = str(full_path), (stat_result.st_mtime_ns, stat_result.st_size)
+        key, stamp = str(response.path), (stat_result.st_mtime_ns, stat_result.st_size)
         hit = self._cache.get(key)
         if not hit or hit[0] != stamp:
-            with open(full_path, "rb") as f:
-                hit = (stamp, gzip.compress(f.read(), compresslevel=9, mtime=0))
+            hit = (stamp, await anyio.to_thread.run_sync(self._compress, response.path))
             self._cache[key] = hit
         headers = {k: v for k, v in response.headers.items() if k in ("content-type", "last-modified", "vary")}
         headers["etag"] = response.headers["etag"][:-1] + '-gz"'
