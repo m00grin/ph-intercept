@@ -543,36 +543,8 @@ def _stats_payload(data: dict) -> dict:
             for k in _STAT_KEYS}
 
 
-_STATS_FRESH = 0.75   # seconds; tabs poll once a second, so one tab still reads every time
-_stats_share = {1: {"at": 0.0, "data": None, "task": None}, 2: {"at": 0.0, "data": None, "task": None}}
-
-
-async def _shared_stats(slot: int, fetch):
-    """One ad-blocker read serves every tab asking within _STATS_FRESH of it, and tabs asking while
-    a read is under way wait for that read. With several tabs open (or a wall display plus a phone)
-    the ad-blocker and the server see one read a second instead of one per tab."""
-    s = _stats_share[slot]
-    if s["task"] is None:
-        if time.monotonic() - s["at"] < _STATS_FRESH:
-            return s["data"]
-        task = asyncio.ensure_future(fetch())
-
-        def done(t, s=s):
-            if s["task"] is t:
-                s["task"], s["at"] = None, time.monotonic()
-                s["data"] = None if t.cancelled() or t.exception() else t.result()
-        s["task"] = task
-        task.add_done_callback(done)
-    return await asyncio.shield(s["task"])
-
-
-def _stats_changed(slot: int) -> None:
-    """After a toggle or a gravity update the next read must be new, not one already under way."""
-    _stats_share[slot].update(at=0.0, task=None)
-
-
 async def pihole_stats(_request: Request) -> JSONResponse:
-    data = await _shared_stats(1, lambda: get_stats(_http_client))
+    data = await get_stats(_http_client)
     if not data:
         return _with_provider(_P1, {})
     return _with_provider(_P1, _stats_payload(data))
@@ -590,9 +562,7 @@ async def pihole_toggle(request: Request) -> JSONResponse:
                 timer = None
         except (TypeError, ValueError):
             timer = None
-    result = await toggle_blocking(_http_client, bool(body.get("enable", True)), timer)
-    _stats_changed(1)
-    return JSONResponse(result)
+    return JSONResponse(await toggle_blocking(_http_client, bool(body.get("enable", True)), timer))
 
 
 async def two_player_status(_request: Request) -> JSONResponse:
@@ -623,7 +593,7 @@ async def two_player_set_mode(request: Request) -> JSONResponse:
 async def pihole2_stats(_request: Request) -> JSONResponse:
     if not TWO_PLAYER_LOCAL_CONFIGURED or not _http_client2:
         return JSONResponse({})
-    data = await _shared_stats(2, lambda: get_p2_stats(_http_client2))
+    data = await get_p2_stats(_http_client2)
     if not data:
         return _with_provider(_P2, {})
     return _with_provider(_P2, _stats_payload(data))
@@ -669,9 +639,7 @@ async def pihole2_events(request: Request) -> StreamingResponse:
 
 
 async def pihole_gravity_update(request: Request) -> JSONResponse:
-    result = await trigger_filter_update(_http_client)
-    _stats_changed(1)
-    return JSONResponse(result)
+    return JSONResponse(await trigger_filter_update(_http_client))
 
 
 async def pihole2_toggle(request: Request) -> JSONResponse:
@@ -688,17 +656,13 @@ async def pihole2_toggle(request: Request) -> JSONResponse:
                 timer = None
         except (TypeError, ValueError):
             timer = None
-    result = await toggle_p2_blocking(_http_client2, bool(body.get("enable", True)), timer)
-    _stats_changed(2)
-    return JSONResponse(result)
+    return JSONResponse(await toggle_p2_blocking(_http_client2, bool(body.get("enable", True)), timer))
 
 
 async def pihole2_gravity_update(_request: Request) -> JSONResponse:
     if not TWO_PLAYER_LOCAL_CONFIGURED or not _http_client2:
         return JSONResponse({"error": "not configured"}, status_code=400)
-    result = await trigger_p2_gravity_update(_http_client2)
-    _stats_changed(2)
-    return JSONResponse(result)
+    return JSONResponse(await trigger_p2_gravity_update(_http_client2))
 
 
 async def _scan_side(request: Request, target, client) -> JSONResponse:
