@@ -34,6 +34,8 @@ function resize() {
   wakeBg();
 }
 window.addEventListener('resize', resize);
+// A browser that drops the canvas (GPU reset, sleep) hands it back blank: size, transform, and repaint again.
+canvas.addEventListener('contextrestored', resize);
 
 // The background loops share the #starfield canvas. window._bgShown names what it shows now; a loop
 // repaints only when that isn't its own picture or its picture changed, and stops while its mode is

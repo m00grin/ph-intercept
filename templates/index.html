@@ -13,7 +13,7 @@
   <script>
   (function () {
     var mode = {{ bg_mode | tojson }};
-    try { var s = JSON.parse(localStorage.getItem('ph_bg')); if (s && ['starfield', 'nebula', 'outrun', 'dark'].indexOf(s.mode) >= 0) mode = s.mode; } catch (e) {}
+    try { var s = JSON.parse(localStorage.getItem('ph_bg')); if (s && ['starfield', 'nebula', 'outrun', 'dark'].indexOf(s.mode) >= 0) mode = s.mode; else if (s && s.mode === 'image' && {{ (bg_config.bg_image or '') | tojson }}) mode = 'image'; } catch (e) {}
     if (mode !== 'starfield') return;
     var l = document.createElement('link');
     l.rel = 'preload'; l.href = '/static/stars-lite.json'; l.as = 'fetch'; l.type = 'application/json'; l.crossOrigin = 'anonymous';
@@ -97,15 +97,15 @@ if (window.BG_CONFIG.bg_image) {
   {% endif %}
 </div>
 
-<!-- Starfield deps (always loaded; no-ops when BG_MODE != starfield) -->
+<!-- Starfield deps (always loaded; the star data itself loads only when the starfield shows) -->
 <script src="/static/js/star-catalog.js"></script>
 <script src="/static/js/planets.js"></script>
 <script src="/static/js/transients.js"></script>
 <script src="/static/js/dso-render.js"></script>
 <script src="/static/js/starfield-lite.js"></script>
 
-<!-- Procedural bg renderers: always loaded so they can be switched on in-app; each idles
-     unless its mode is active (nebula | outrun). -->
+<!-- Procedural bg renderers: always loaded so they can be switched on in-app; each loop stops
+     while its mode is off (nebula | outrun). -->
 <script src="/static/js/bg-nebula.js"></script>
 <script src="/static/js/bg-outrun.js"></script>
 
