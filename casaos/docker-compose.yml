@@ -147,7 +147,7 @@ x-casaos:
   version: "1.7.2"
   update_at: "2026-12-15"
   release_notes:
-    en_US: "Changed: Less load on your ad-blocker; Faster page loads; Less drawing in the browser; Python 3.15.3, uvicorn 0.56.0, and idna 3.21. Fixed: HUD buttons lit up at once; Canvas resets on slow devices. Security: SQLite 3.54.1; CI."
+    en_US: "Security: SQLite 3.54.1; CI. Fixed: HUD buttons lit up at once; Screen flicker on slow devices. Changed: Less load on your ad-blocker; Lighter on the box it runs on; Faster page loads; Less drawing in the browser; Dependency bumps."
   website: https://hub.docker.com/r/m00grin/ph-intercept
   repo: https://github.com/m00grin/ph-intercept
   support: https://github.com/m00grin/ph-intercept/issues
