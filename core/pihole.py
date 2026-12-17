@@ -21,6 +21,15 @@ logger = logging.getLogger("ph-intercept")
 # Unix timestamps, so everything logged afterwards counts as new.
 _EMPTY_LOG = 1e-9
 
+
+def _queries_url(base: str, since: float) -> str:
+    """The poll asks only for queries at or after the newest one already seen (from=, inclusive; the
+    caller keeps only later ones) and at most 50 (length=; Pi-hole v6 ignores limit=, so the old URL
+    got its default of 100, about 30 KB twice a second). A quiet network answers in a few hundred bytes."""
+    if since > _EMPTY_LOG:
+        return f"{base}/queries?length=50&from={since!r}"
+    return f"{base}/queries?length=50"
+
 _E1, _E2 = env_prefix("PIHOLE", 1), env_prefix("PIHOLE", 2)
 _IGNORE_DOMAINS_1, _IGNORE_CLIENTS_1 = ignore_patterns("pihole", 1)
 _IGNORE_DOMAINS_2, _IGNORE_CLIENTS_2 = ignore_patterns("pihole", 2)
@@ -289,7 +298,7 @@ async def query_poller(http_client: httpx.AsyncClient) -> None:
                 continue
 
             resp = await http_client.get(
-                f"{PIHOLE_BASE}/queries?limit=50",
+                _queries_url(PIHOLE_BASE, _pihole_last_q_time),
                 headers={"X-FTL-SID": _pihole_sid} if _pihole_sid else {},
                 timeout=1.5,
             )
@@ -475,7 +484,7 @@ async def query_p2_poller(http_client: httpx.AsyncClient) -> None:
                 continue
 
             resp = await http_client.get(
-                f"{PIHOLE2_URL}/queries?limit=50",
+                _queries_url(PIHOLE2_URL, _p2_pihole_last_q_time),
                 headers={"X-FTL-SID": _p2_pihole_sid} if _p2_pihole_sid else {},
                 timeout=1.5,
             )

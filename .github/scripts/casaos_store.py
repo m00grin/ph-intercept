@@ -324,7 +324,7 @@ def check() -> list[str]:
     return errors
 
 
-def verify_dist(dist: Path) -> list[str]:
+def verify_dist(dist: Path, published: bool = True) -> list[str]:
     errors: list[str] = []
     doc = load_yaml(COMPOSE.read_text())
     version = str(doc["x-casaos"]["version"])
@@ -355,8 +355,10 @@ def verify_dist(dist: Path) -> list[str]:
         f = app / f"docker-compose.{arch}.yml"
         if not f.exists():
             errors.append(f"missing built compose for {arch}")
-        elif not re.search(rf"image: {re.escape(IMAGE)}:{re.escape(version)}@sha256:[0-9a-f]{{64}}", f.read_text()):
+        elif published and not re.search(rf"image: {re.escape(IMAGE)}:{re.escape(version)}@sha256:[0-9a-f]{{64}}", f.read_text()):
             errors.append(f"docker-compose.{arch}.yml: image is not pinned to {version} by digest (is {version} on Docker Hub?)")
+        elif not published and not re.search(rf"image: {re.escape(IMAGE)}:{re.escape(version)}(@sha256:[0-9a-f]{{64}})?\s*$", f.read_text(), re.M):
+            errors.append(f"docker-compose.{arch}.yml: image is not {IMAGE}:{version}")
     return errors
 
 
@@ -393,6 +395,7 @@ def main() -> None:
     c.add_argument("--name", required=True)
     v = sub.add_parser("verify-dist")
     v.add_argument("dist", type=Path)
+    v.add_argument("--unpublished", action="store_true", help="the version isn't on Docker Hub yet, so skip the digest pin")
     sub.add_parser("platforms")
     a = p.parse_args()
 
@@ -407,7 +410,7 @@ def main() -> None:
     elif a.cmd == "ci-compose":
         ci_compose(a.out, a.image, a.name)
     elif a.cmd == "verify-dist":
-        report(verify_dist(a.dist), "The built store listing looks right.", "The built store listing has problems:")
+        report(verify_dist(a.dist, not a.unpublished), "The built store listing looks right.", "The built store listing has problems:")
     elif a.cmd == "platforms":
         print("\n".join(platforms()))
 

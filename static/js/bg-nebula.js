@@ -2,9 +2,9 @@
 // Active while window._bgMode === 'nebula'.  Renders to the #starfield canvas
 // using a seeded simplex-noise-like approach (no external deps).
 // Three overlapping nebula lobes + a sparse synthetic star layer.
-// Built once into an offscreen canvas, then blitted each frame.
-// Always loaded now: the loop runs but idles unless nebula is the active mode, so the
-// in-app background picker can switch it on without a page reload.
+// Built once into an offscreen canvas and drawn when the picture changes (see starfield-lite.js).
+// Always loaded, so the in-app background picker can switch to it without a page reload; its loop
+// stops while another mode is active.
 
 (function () {
   const canvas = document.getElementById('starfield');
@@ -138,10 +138,12 @@
   }
 
   // ── Draw loop ─────────────────────────────────────────────────────
+  // The nebula is a still picture: it's painted when it becomes the live mode, after a resize, or
+  // when another mode painted over the shared canvas (window._bgShown, see starfield-lite.js), and
+  // the loop only watches for a size change in between. Off while another mode is live.
+  let running = false;
   function draw() {
-    // Idle (but keep looping) unless nebula is the active mode, so starfield can own the
-    // shared #starfield canvas when it's selected and we resume instantly on switch-back.
-    if (window._bgMode !== 'nebula') { requestAnimationFrame(draw); return; }
+    if (window._bgMode !== 'nebula') { running = false; return; }
     // Render at physical-pixel resolution so fractional OS/browser scaling stays crisp.
     // The offscreen is built at device pixels and blitted 1:1; at devicePixelRatio 1
     // this reduces to the original cw/ch sizing.
@@ -151,15 +153,20 @@
     if (canvas.width !== bw || canvas.height !== bh) {
       canvas.width = bw; canvas.height = bh;
       canvas.style.width = cw + 'px'; canvas.style.height = ch + 'px';
+      window._bgShown = null;
     }
-    // Offscreen is built at device resolution, so blit it 1:1. Force identity in case
-    // starfield-lite.js left a DPR transform on the shared #starfield context.
-    build(cw, ch, dpr);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, bw, bh);
-    ctx.drawImage(offscreen, 0, 0);
+    if (window._bgShown !== 'nebula') {
+      // Offscreen is built at device resolution, so blit it 1:1. Force identity in case
+      // starfield-lite.js left a DPR transform on the shared #starfield context.
+      build(cw, ch, dpr);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, bw, bh);
+      ctx.drawImage(offscreen, 0, 0);
+      window._bgShown = 'nebula';
+    }
     requestAnimationFrame(draw);
   }
-
-  requestAnimationFrame(draw);
+  function start() { if (!running) { running = true; requestAnimationFrame(draw); } }
+  (window._bgWake = window._bgWake || []).push(start);
+  start();
 })();

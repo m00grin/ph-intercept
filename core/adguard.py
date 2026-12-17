@@ -423,7 +423,10 @@ async def _poll_tick(
     """
     key = f"{_label(base)} query log"
     try:
-        resp = await http_client.get(f"{base}/querylog?limit=50", auth=auth, timeout=1.5)
+        # The log comes newest first and at most 20 new queries are used a tick (below), all from the
+        # top of the list, so the top 20 is all a tick needs: the same events and watermark as 50, at
+        # less than half the JSON twice a second.
+        resp = await http_client.get(f"{base}/querylog?limit=20", auth=auth, timeout=1.5)
     except httpx.TransportError as exc:
         _report(key, base, None, exc)
         raise

@@ -1,7 +1,7 @@
 // ── Outrun background ────────────────────────────────────────────────
 // Active while window._bgMode === 'outrun'. Renders to the shared #starfield canvas:
 // a starry night sky, a banded sun on the horizon, and a bright pink perspective grid.
-// Always loaded; idles unless outrun is the active mode.
+// Always loaded; its loop stops while another mode is active.
 //
 // Perf: everything except the scrolling grid rows is static (it only depends on the
 // viewport size), so the scene is rendered once to offscreen layers and blitted each
@@ -140,7 +140,8 @@
   }
 
   function draw(ts) {
-    if (window._bgMode !== 'outrun') { requestAnimationFrame(draw); return; }
+    if (window._bgMode !== 'outrun') { running = false; return; }
+    window._bgShown = 'outrun';
     size();
     if (w !== cacheW || h !== cacheH || dpr !== cacheDpr) buildCache();
 
@@ -173,5 +174,9 @@
     requestAnimationFrame(draw);
   }
 
-  requestAnimationFrame(draw);
+  // Off while another mode is live; applyBgMode and resize wake it (see starfield-lite.js).
+  let running = false;
+  function start() { if (!running) { running = true; requestAnimationFrame(draw); } }
+  (window._bgWake = window._bgWake || []).push(start);
+  start();
 })();

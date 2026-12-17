@@ -30,8 +30,21 @@ function resize() {
   canvas.style.width = w + 'px'; canvas.style.height = h + 'px';
   ctx.setTransform(_dpr, 0, 0, _dpr, 0, 0);
   bgDirty = true;   // defined in dso-render.js
+  window._bgShown = null;   // resizing cleared the shared canvas: whichever mode is live repaints
+  wakeBg();
 }
 window.addEventListener('resize', resize);
+// A browser that drops the canvas (GPU reset, sleep) hands it back blank: size, transform, and repaint again.
+canvas.addEventListener('contextrestored', resize);
+
+// The background loops share the #starfield canvas. window._bgShown names what it shows now; a loop
+// repaints only when that isn't its own picture or its picture changed, and stops while its mode is
+// off. applyBgMode and resize wake them (window._bgWake), so a switch still repaints at once.
+window._bgWake = window._bgWake || [];
+function wakeBg() { for (const f of window._bgWake) f(); }
+let _running = false, _hadTransients = false;
+function startStarfield() { if (!_running) { _running = true; requestAnimationFrame(draw); } }
+window._bgWake.push(startStarfield);
 
 // ── Projection (fixed - no pan, no zoom) ─────────────────────────────
 function project(ra, dec, depth) {
@@ -55,22 +68,47 @@ nextMeteorDelay = 20000 + Math.random() * 40000;
 function draw(t) {
   // Gate on the live mode (window._bgMode), which the in-app picker flips at runtime.
   // 'dark' mode: paint the canvas true black (matches the starfield's own #000 space, and
-  // is darker than the themed body bg that would otherwise show through). Done every frame
-  // so it survives window resizes, which clear the backing store.
+  // is darker than the themed body bg that would otherwise show through). Painted once; a
+  // resize clears the backing store and wakes this loop to paint it again.
   if (window._bgMode === 'dark') {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    requestAnimationFrame(draw); return;
+    if (window._bgShown !== 'dark') {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      window._bgShown = 'dark';
+    }
+    _running = false; return;
   }
-  // Keep the rAF alive while idle so a switch back to starfield resumes instantly.
-  if (window._bgMode !== 'starfield') { requestAnimationFrame(draw); return; }
+  // Another mode owns the canvas: stop until applyBgMode or a resize wakes us.
+  if (window._bgMode !== 'starfield') { _running = false; return; }
+  // Nothing to paint until the star data is in; its arrival wakes the loop.
+  if (_starsState !== 'ready' && _starsState !== 'failed') {
+    if (!_starsState) loadStars();
+    _running = false; return;
+  }
 
-  // buildBg and bgCanvas/bgDirty/lastBgUpdate are owned by dso-render.js
+  // buildBg and bgCanvas/bgDirty/lastBgUpdate are owned by dso-render.js. The twinkle changes the
+  // picture only when buildBg runs (~12 times a second); between builds, a frame with no satellite
+  // or meteor on screen would be identical, so it isn't repainted.
+  let changed = window._bgShown !== 'starfield';
   if (bgDirty || t - lastBgUpdate > 80) {
     buildBg(t);
     lastBgUpdate = t;
+    changed = true;
   }
+  // Transients spawn on their own clock, painted or not.
+  if (t - lastSatSpawn > nextSatDelay) {
+    spawnSatellite(t); lastSatSpawn = t; nextSatDelay = 45000 + Math.random() * 90000;
+  }
+  if (t - lastMeteorSpawn > nextMeteorDelay) {
+    spawnMeteor(t); lastMeteorSpawn = t; nextMeteorDelay = 20000 + Math.random() * 40000;
+  }
+  const anyTransients = transients.length > 0;
+  // One more paint after the last transient ends, to wipe it.
+  if (!changed && !anyTransients && !_hadTransients) { requestAnimationFrame(draw); return; }
+  _hadTransients = anyTransients;
+  window._bgShown = 'starfield';
+
   // bgCanvas is sized to device pixels (see buildBg), so blit it 1:1 at identity,
   // then restore the DPR transform for the transients drawn below in CSS coords.
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -79,13 +117,6 @@ function draw(t) {
   ctx.setTransform(_dpr, 0, 0, _dpr, 0, 0);
 
   // Transients
-  if (t - lastSatSpawn > nextSatDelay) {
-    spawnSatellite(t); lastSatSpawn = t; nextSatDelay = 45000 + Math.random() * 90000;
-  }
-  if (t - lastMeteorSpawn > nextMeteorDelay) {
-    spawnMeteor(t); lastMeteorSpawn = t; nextMeteorDelay = 20000 + Math.random() * 40000;
-  }
-
   for (let i = transients.length - 1; i >= 0; i--) {
     const tr = transients[i], elapsed = t - tr.start;
     if (elapsed < 0) continue;
@@ -139,8 +170,10 @@ window.applyBgMode = function (mode) {
     // is transparent. (Resizes re-clear it; the draw loop leaves 'image' untouched.)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    window._bgShown = 'image';
   }
-  // 'dark' is painted black by the draw loop; 'starfield'/'nebula' redraw themselves.
+  // 'dark' is painted black by the draw loop; 'starfield'/'nebula'/'outrun' redraw themselves.
+  wakeBg();
 };
 window.applySkyPreset = function (ra, dec) {
   if (typeof ra === 'number')  HOME_RA  = ra;
@@ -149,10 +182,11 @@ window.applySkyPreset = function (ra, dec) {
 };
 
 // ── Load & init ───────────────────────────────────────────────────────
-// Always load the star data and start the loop (even if the page opened in nebula/image
-// mode) so the user can switch to starfield in-app without a reload. The loop idles via
-// the window._bgMode gate above until starfield is the active mode.
-{
+// The star data (~290 KB) loads the first time the starfield is the live mode: at once when the
+// page opens on it, or on the switch to it in-app. Other modes never fetch or parse it.
+let _starsState = '';   // '' not asked for yet, 'loading', 'ready', 'failed' (paints an empty sky)
+function loadStars() {
+  _starsState = 'loading';
   fetch('/static/stars-lite.json').then(r => r.json()).then(d => {
     STARS       = d.stars;
     STAR_COLORS = d.colors || {};
@@ -184,11 +218,13 @@ window.applySkyPreset = function (ra, dec) {
         ph:   phases[i],
       };
     });
+    _starsState = 'ready';
     bgDirty = true;
     resize();
-    requestAnimationFrame(draw);
   }).catch(() => {
+    _starsState = 'failed';
+    bgDirty = true;
     resize();
-    requestAnimationFrame(draw);
   });
 }
+resize();

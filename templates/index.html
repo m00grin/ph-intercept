@@ -8,9 +8,18 @@
   <link rel="icon" href="/static/icons/favicon.ico" sizes="16x16 32x32 48x48">
   <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 
-  {% if bg_mode == 'starfield' %}
-  <link rel="preload" href="/static/stars-lite.json" as="fetch" type="application/json" crossorigin>
-  {% endif %}
+  <!-- Star data preload, only when the page opens on the starfield: an in-app background choice
+       (ph_bg) wins over the configured mode, the same way the bg setup further down reads it. -->
+  <script>
+  (function () {
+    var mode = {{ bg_mode | tojson }};
+    try { var s = JSON.parse(localStorage.getItem('ph_bg')); if (s && ['starfield', 'nebula', 'outrun', 'dark'].indexOf(s.mode) >= 0) mode = s.mode; else if (s && s.mode === 'image' && {{ (bg_config.bg_image or '') | tojson }}) mode = 'image'; } catch (e) {}
+    if (mode !== 'starfield') return;
+    var l = document.createElement('link');
+    l.rel = 'preload'; l.href = '/static/stars-lite.json'; l.as = 'fetch'; l.type = 'application/json'; l.crossOrigin = 'anonymous';
+    document.head.appendChild(l);
+  })();
+  </script>
 
   <link rel="preload" href="/static/fonts/Orbitron-Variable.woff2"     as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/IBMPlexMono-Regular.woff2"   as="font" type="font/woff2" crossorigin>
@@ -88,15 +97,15 @@ if (window.BG_CONFIG.bg_image) {
   {% endif %}
 </div>
 
-<!-- Starfield deps (always loaded; no-ops when BG_MODE != starfield) -->
+<!-- Starfield deps (always loaded; the star data itself loads only when the starfield shows) -->
 <script src="/static/js/star-catalog.js"></script>
 <script src="/static/js/planets.js"></script>
 <script src="/static/js/transients.js"></script>
 <script src="/static/js/dso-render.js"></script>
 <script src="/static/js/starfield-lite.js"></script>
 
-<!-- Procedural bg renderers: always loaded so they can be switched on in-app; each idles
-     unless its mode is active (nebula | outrun). -->
+<!-- Procedural bg renderers: always loaded so they can be switched on in-app; each loop stops
+     while its mode is off (nebula | outrun). -->
 <script src="/static/js/bg-nebula.js"></script>
 <script src="/static/js/bg-outrun.js"></script>
 

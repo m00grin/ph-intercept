@@ -148,8 +148,14 @@ body.crt-on #crt-glow { display: block; }
   position: fixed; inset: 0;
   pointer-events: none;
   opacity: 0;
-  mix-blend-mode: screen;
   transform-origin: center center;
+  /* Out of the page at rest (it's transparent then anyway): a blend mode on a full-screen layer
+     makes the compositor draw everything under it again, every frame, just to blend nothing. */
+  display: none;
+}
+#crt-power.on, #crt-power.off {
+  display: block;
+  mix-blend-mode: screen;
   will-change: opacity, transform;
 }
 

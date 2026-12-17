@@ -1,9 +1,8 @@
 name: Mirror release to Codeberg + GitLab + Quay (self-hosted)
 
 on:
-  workflow_run:
-    workflows: ["Publish to GHCR + Docker Hub (self-hosted)"]
-    types: [completed]
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -14,20 +13,19 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.inputs.tag || github.event.workflow_run.head_branch }}
+  group: ${{ github.workflow }}-${{ github.event.inputs.tag || github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
   mirror:
     name: Copy the release to Codeberg, GitLab, and Quay
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: self-hosted
 
     steps:
       - name: Resolve release version
         id: ver
         env:
-          TAG: ${{ github.event.inputs.tag || github.event.workflow_run.head_branch }}
+          TAG: ${{ github.event.inputs.tag || github.event.release.tag_name }}
         run: |
           if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::'$TAG' is not a release tag like v1.5.8."

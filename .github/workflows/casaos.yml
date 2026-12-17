@@ -106,6 +106,23 @@ jobs:
           fi
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary :all: -r casaos/requirements.txt
 
+      - name: Check Docker Hub for this version
+        id: hub
+        run: |
+          ver=$(sed -nE 's/^  version: "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' casaos/docker-compose.yml)
+          [ -n "$ver" ] || { echo "::error::No x-casaos version in casaos/docker-compose.yml"; exit 1; }
+          code=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/namespaces/m00grin/repositories/ph-intercept/tags/$ver" || true)
+          case "$code" in
+            200) published=true ;;
+            404)
+              published=false
+              echo "::notice title=Not on Docker Hub yet::m00grin/ph-intercept:$ver appears when its tag publishes, so the builder can't pin its digest or size until then. Everything else is still checked."
+              ;;
+            *) echo "::error::Docker Hub answered '$code' for m00grin/ph-intercept:$ver"; exit 1 ;;
+          esac
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+
       - name: Fetch the store builder
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/build_appstore.py" \
@@ -113,6 +130,9 @@ jobs:
           echo "${BUILDER_SHA256}  ${RUNNER_TEMP}/build_appstore.py" | sha256sum --check --strict
 
       - name: Build a throwaway store
+        env:
+          VERSION: ${{ steps.hub.outputs.version }}
+          PUBLISHED: ${{ steps.hub.outputs.published }}
         run: |
           py="$RUNNER_TEMP/venv/bin/python"
           "$py" -I .github/scripts/casaos_store.py render "$RUNNER_TEMP/store/src" --store
@@ -123,13 +143,26 @@ jobs:
             --digest-cache-file "$RUNNER_TEMP/store/digest-cache.json" \
             --base-url "https://example.invalid" 2>&1 | tee "$RUNNER_TEMP/store/build.log"
           grep -qE '^\s+OK\s+io\.github\.m00grin\.phintercept$' "$RUNNER_TEMP/store/build.log"
-          if grep -nE 'WARN|ERROR|FAIL' "$RUNNER_TEMP/store/build.log"; then
+          log="$RUNNER_TEMP/store/build.log"
+          if [ "$PUBLISHED" = false ]; then
+            grep -vE "WARN +App 'io\.github\.m00grin\.phintercept' could not (pin image digest|estimate image size) for service 'ph-intercept' on architectures \[[^]]*\]: m00grin/ph-intercept:${VERSION//./\\.}( \(.*\))?$" "$log" > "$log.checked" || true
+          else
+            cp "$log" "$log.checked"
+          fi
+          if grep -nE 'WARN|ERROR|FAIL' "$log.checked"; then
             echo "::error title=Store builder::The builder reported problems; see the log above."
             exit 1
           fi
 
       - name: Check the built listing
-        run: '"$RUNNER_TEMP/venv/bin/python" -I .github/scripts/casaos_store.py verify-dist "$RUNNER_TEMP/store/dist"'
+        env:
+          PUBLISHED: ${{ steps.hub.outputs.published }}
+        run: |
+          flag=()
+          if [ "$PUBLISHED" = false ]; then
+            flag=(--unpublished)
+          fi
+          "$RUNNER_TEMP/venv/bin/python" -I .github/scripts/casaos_store.py verify-dist "$RUNNER_TEMP/store/dist" "${flag[@]}"
 
       - name: Keep the built listing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
