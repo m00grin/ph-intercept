@@ -603,7 +603,7 @@
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 24000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13, subLevel: 0.8, fatigue: [30000, 20000],
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 24000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, bedCeil: 300, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13, subLevel: 0.8, fatigue: [30000, 20000],
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -1738,7 +1738,7 @@
       case 'warpOut': {
         // 0: the flash and shockwave, a jump engine firing; 120-300: the streak away, a roar tearing off, the ship
         // breaking up in a shimmer. Each mood its own: Nebula a warm thunderclap; Deep space slower and huge, the
-        // blast an octave down and two jets split wide; Crystal a sharp bright crack with a glass chime running up.
+        // blast an octave down and two jets split wide; Crystal a sharp bright crack, a metal zap, and glinting sparkle.
         const boom = (hz, vol, delayMs = 0) => play({ core: ACT, inst: 'boom1', hz, x, lenMs: 2200, delayMs, vol, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
         if (mix.scape === 'deep') {
           boom(bassHz(), 1800);
@@ -1754,8 +1754,8 @@
           smp('hiss', 3.2, { x, vol: 1100, fixed: true });
           sub({ x, lenMs: 140, vol: 1000 });
           smp('jetdown', 1.6, { x, vol: 1150, delayMs: 50, fixed: true });
-          for (let k = 0; k < 6; k++) tone({ inst: 'bleep_bell', hz: scaleHz(8 + k), x: x + (k - 2.5) * 0.05, delayMs: 30 + k * 22, lenMs: 60, vol: 420 - k * 30, ...adsr(1, 9, 10) });
-          smp('shimmer', 1.8, { x, vol: 800, delayMs: 90 });
+          smp('clunk', 2, { x, vol: 700 });
+          smp('shimmer', 1.8, { x, vol: 900, delayMs: 40 });
           smp('shimmer', 2.2, { x, vol: 550, delayMs: 150 });
         } else {
           boom(bassHz() * 2, 1700);
@@ -1769,7 +1769,7 @@
       case 'warpIn':
         // 0-250: the streak racing in, a roar building to the arrival; 250: the ship lands; 200-475: it
         // materializes in the shimmer. Deep space lands with a deep impact, wide; Crystal with a bright chunk and
-        // its glass chime falling; Nebula with a warm chunk and the vents.
+        // a second burst of sparkle; Nebula with a warm chunk and the vents.
         if (mix.scape === 'deep') {
           smp('jetup', 2.4, { x: x - 0.3, vol: 950, fixed: true });
           smp('jetup', 2.3, { x: x + 0.3, vol: 950, fixed: true });
@@ -1782,7 +1782,8 @@
           smp('shimmer', 1.6, { x, vol: 900, delayMs: 200 });
           smp('clunk', 1.2, { x, vol: 950, delayMs: 250 });
           sub({ x, vol: 950, delayMs: 250 });
-          for (let k = 0; k < 5; k++) tone({ inst: 'bleep_bell', hz: scaleHz(13 - k), x, delayMs: 260 + k * 30, lenMs: 70, vol: 380 - k * 40, ...adsr(1, 10, 11) });
+          smp('hiss', 2.4, { x, vol: 650, delayMs: 255, fixed: true });
+          smp('shimmer', 2.2, { x, vol: 600, delayMs: 260 });
         } else {
           smp('jetup', 2.4, { x, vol: 1100, fixed: true });
           smp('shimmer', 1.2, { x, vol: 900, delayMs: 200 });
