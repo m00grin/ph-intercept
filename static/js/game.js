@@ -680,7 +680,7 @@
   // each frame compares the state with the last and tells the sound engine what changed. It changes nothing in the
   // game, and with sound off the calls are no-ops.
   let _sfx = null;
-  function _sfxWatch() {
+  function _sfxWatch(t) {
     const S = window.PhSound;
     const now = {
       w1: P1.warpState, w2: P2.warpState, pw: shipPowerState, c1: P1.carrierState, c2: P2.carrierState,
@@ -689,12 +689,12 @@
       // Docked: the carrier has settled and the ship has reached its bay (it glides in after the carrier stops).
       dk1: P1.carrierState === 'present' && (shipPowerState === 'down' || shipPowerState === 'startup')
         && Math.abs(P1.shipY - (P1.carrierRestY + (CARRIER_SHIP_ORDER.indexOf(P1.currentShip) >= 0 ? CARRIER_BAY_DY[CARRIER_SHIP_ORDER.indexOf(P1.currentShip)] : 0))) < 3,
-      gvWork: 0,
+      gvBeat: 0,
       menu: !!(settingsMenuOpen || bgMenuOpen || P1.shieldMenuOpen || P1.shipMenuOpen || P2.shieldMenuOpen || P2.shipMenuOpen),
     };
     const was = _sfx; _sfx = now;
     if (!was || !S.fx || !W) return;
-    now.gvWork = was.gvWork;
+    now.gvBeat = was.gvBeat;
     now.dkOnce = now.c1 === 'present' && (was.dkOnce || now.dk1);
     const fx = (k, o) => S.fx(k, o), p1 = { x: P1.shipX / W }, p2 = { x: P2.shipX / W }, two = _p2ShipVisible;
     if (now.w1 !== was.w1 && now.w1 !== 'none') fx(now.w1 === 'out' ? 'warpOut' : 'warpIn', p1);
@@ -724,11 +724,16 @@
     // A list update: started, ticking over every 1.5 s while it works, then done (or given up).
     for (const [g, w] of [[now.gv1, was.gv1], [two ? now.gv2 : was.gv2, was.gv2]]) {
       if (g === w) continue;
-      if (g === 'updating') { S.ui('listStart'); now.gvWork = performance.now(); }
+      if (g === 'updating') S.ui('listStart');
       else if (g === 'done') S.ui('listDone');
       else if (w === 'updating') S.ui('listFail');
     }
-    if ((now.gv1 === 'updating' || (two && now.gv2 === 'updating')) && performance.now() - now.gvWork > 1500) { now.gvWork = performance.now(); S.ui('listWork'); }
+    // While it works, the HUD's arrow bobs down and back (hud.js: max(0, sin(t * 0.005)) * 3 px, on the frame clock).
+    // Each dip's lowest point gets a tick, scheduled ahead by the output latency so it lands with the picture.
+    if (now.gv1 === 'updating' || (two && now.gv2 === 'updating')) {
+      const L = soundAhead(), k = Math.ceil((t * 0.005 - Math.PI / 2) / (2 * Math.PI)), low = (Math.PI / 2 + 2 * Math.PI * k) / 0.005;
+      if (low !== now.gvBeat && low - t - L < 60) { now.gvBeat = low; S.ui('listWork', { delayMs: Math.max(0, low - t - L) }); }
+    }
   }
 
   function initWarpOut(P, nextShip) {
@@ -1431,7 +1436,7 @@
         if (_p2lp >= 1) { P2.carrierState = 'none'; P2.carrierY = 0; P2.carrierRestY = 0; }
       }
     }
-    _sfxWatch();
+    _sfxWatch(t);
 
     if (settingsBtnEl) {
       const _startupPhase = shipPowerState === 'startup' ? (t - P1.startupAt) / STARTUP_DUR : -1;
