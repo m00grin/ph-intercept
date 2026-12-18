@@ -3930,12 +3930,14 @@
               document.body.classList.remove('crt-cooling');
               document.body.classList.add('crt-on', 'crt-warming'); // fade the filter in with the flash
               _playCrtOneShot(crtPowerEl, 'on');
+              window.PhSound.ui('crtOn');
             } else if (!crtPowerEl) {
               document.body.classList.remove('crt-on', 'crt-warming', 'crt-cooling'); // no element -> drop now
             } else {
               document.body.classList.remove('crt-warming');
               document.body.classList.add('crt-cooling');        // keep crt-on; fade out with the collapse
               _playCrtOneShot(crtPowerEl, 'off');
+              window.PhSound.ui('crtOff');
             }
           }
           else if (item.key === 'autohide')    { hudAutoHide     = !hudAutoHide; HUD.revealAt = performance.now(); _saveDisplaySettings(); }

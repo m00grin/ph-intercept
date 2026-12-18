@@ -352,7 +352,8 @@
   // sound (a switch, a tab, opening, closing, saving) plays instead.
   document.addEventListener('click', e => {
     const el = e.target.closest && e.target.closest('button, summary, [role="radio"], [role="switch"], input, select, label');
-    if (el && el.closest('#settings-win, #hangar-win')) setTimeout(() => window.PhSound.ui('tick'), 40);
+    // Not the mood cards: switching mood is heard as its own crossfade.
+    if (el && !el.closest('.set-scape') && el.closest('#settings-win, #hangar-win')) setTimeout(() => window.PhSound.ui('tick'), 40);
   });
 
   window.PhSettings = { open, close, isOpen };

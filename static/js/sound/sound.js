@@ -1866,6 +1866,22 @@
     const v = fxv(), fig = UI_FIGURES[kind] || UI_FIGURES.tap;
     let lead = 0;
     tapEv({ kind: 'ui', ui: kind });
+    // The CRT filter, timed to its flash (game.css crt-power-on 460 ms, crt-power-off 420 ms). On: the set's relay
+    // thunks, static crackles across the glass, and the degauss hum swells and dies as the picture blooms. Off: the
+    // picture collapses with a zip of static and a small pop as the dot goes out.
+    if (kind === 'crtOn') {
+      smp('clunk', 0.9, { vol: 700 });
+      smp('hiss', 1.3, { vol: 520, delayMs: 20, fixed: true });
+      smp('shimmer', 2, { vol: 330, delayMs: 40 });
+      tone({ inst: 'saw', hz: bassHz() * 2, lenMs: 380, vol: 430, delayMs: 30, ...adsr(6, 11, 12) });
+      return;
+    }
+    if (kind === 'crtOff') {
+      smp('hiss', 3, { vol: 1050, fixed: true });
+      sub({ lenMs: 90, vol: 1050, delayMs: 380, decay: 8 });
+      tone({ hz: scaleHz(15), delayMs: 380, lenMs: 25, vol: 340, reverb: false, ...adsr(1, 6, 6) });
+      return;
+    }
     if (kind === 'save') { chatter(53, 4, { vol: 200 }); lead = 4 * v.chat; }
     if (kind === 'listStart') { chatter(59, 4, { vol: 200 }); smp('clunk', 1.8, { vol: 380, delayMs: 4 * v.chat }); lead = 5 * v.chat; }
     if (kind === 'listDone') smp('shimmer', 1.6, { vol: 520, delayMs: 2 * v.chat });
