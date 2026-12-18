@@ -83,6 +83,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: APK_REFRESH=${{ github.run_id }}-${{ github.run_attempt }}
           cache-from: type=local,src=/opt/buildx-cache/ph-intercept
           cache-to: type=local,dest=/opt/buildx-cache/ph-intercept-new,mode=max
           provenance: mode=max
