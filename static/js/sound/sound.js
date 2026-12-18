@@ -261,6 +261,34 @@
     return normalize(endFade(out, 0.3), 26000);
   }
 
+  // System sounds (warps, the carrier, start-up) move in the air, never in pitch: noise through a resonant band
+  // that opens as it rises (a rush, building) or closes as it falls (something passing, settling).
+  function air(up) {
+    const secs = up ? 0.6 : 0.85, n = Math.round(RATE * secs), out = new Float64Array(n), r = rng(up ? 71 : 73);
+    let low = 0, band = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / RATE, u = Math.min(1, t / secs), e = u * u * (3 - 2 * u);
+      const f = 2 * Math.sin(Math.PI * Math.min(RATE * 0.2, up ? 400 + 3200 * e : 3000 - 2600 * e) / RATE);
+      low += f * band; band += f * (r() - low - 0.55 * band);
+      out[k] = band * (up ? Math.pow(Math.sin(Math.PI * Math.min(1, t / (secs * 0.85))), 1.5) : Math.min(1, t / 0.03) * Math.exp(-t * 3.2));
+    }
+    return normalize(endFade(out, 0.12), 24000);
+  }
+  // A clamp closing: a short metallic ring (inharmonic, like struck steel) over a felt thud, 4 ms onset. The thud's
+  // drop from 110 to 70 Hz is over in 25 ms, an attack transient like the explosion's, not a glide.
+  function clunk() {
+    const n = Math.round(RATE * 0.4), out = new Float64Array(n);
+    const parts = [[1, 1, 9], [2.76, 0.35, 22], [5.4, 0.18, 34], [8.9, 0.08, 48]];
+    let sph = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / RATE; let v = 0;
+      for (const [r, a, d] of parts) v += a * Math.sin(TAU * 220 * r * t) * Math.exp(-t * d);
+      sph += (70 + 40 * Math.exp(-t * 40)) / RATE;
+      out[k] = (v * 0.55 + 0.9 * Math.sin(TAU * sph) * Math.exp(-t * 18)) * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.004)));
+    }
+    return normalize(endFade(out, 0.15), 26000, 36);
+  }
+
   // Grit: a short grain of band-passed noise (about 1.1 kHz, fairly narrow) with a soft rise and fall, a
   // texture, not a click.
   function grain() {
@@ -364,6 +392,9 @@
       dart: () => ({ data: enc(dart()), hz: 440 }),
       deploy: () => ({ data: enc(servo(true)), hz: 440 }),
       dock: () => ({ data: enc(servo(false)), hz: 440 }),
+      airup: () => ({ data: enc(air(true)), hz: 440 }),
+      airdown: () => ({ data: enc(air(false)), hz: 440 }),
+      clunk: () => ({ data: enc(clunk()), hz: 220 }),
       boom0: () => ({ data: enc(thump(11)), hz: 220 }),
       boom1: () => ({ data: enc(thump(23)), hz: 220 }),
       boom2: () => ({ data: enc(thump(37)), hz: 220 }),
@@ -771,7 +802,7 @@
   }
 
   // Per-kind rate limits, so heavy traffic stays musical.
-  const recent = { ship: [], shot: [], boom: [], spark: [] };
+  const recent = { ship: [], shot: [], boom: [], spark: [], fx: [], ui: [] };
   function allow(kind, perSecond) {
     const now = performance.now(), q = recent[kind];
     while (q.length && now - q[0] > 1000) q.shift();
@@ -1452,7 +1483,7 @@
     regs(AMB, list.concat([...sendList(AMB), [A.KON0, (1 << BED_VOICES) - 1]]));
     bedStartedAt = chordSince = performance.now(); chord = carryChord || startChordOf(); carryChord = null; chordHold = holdFor(chord, chordSince);
     if (energy.size) { bedQuickUntil = performance.now() + 4000; sinceChord = 1000; } // a restart: re-place the chord on the first tick
-    else freshStartAt = performance.now();
+    else { freshStartAt = performance.now(); setTimeout(boot, 350); }
     bedRunning = true; // from now on bedTick runs on every status message from the audio thread
   }
 
@@ -1545,6 +1576,118 @@
     const variant = 'boom' + Math.floor(Math.random() * 3);
     play({ core: ACT, inst: variant, hz: 110 * Math.pow(2, v.rootSemi / 12) * v.tune * jitterTune(), x: xFrac, lenMs: 1600,
            vol: 2250 * mix.explosions * (BOOM_TRIM[mix.scape] || 1) * jitterLevel(), reverb: true, prio: 2, ...HOLD });
+  }
+
+  // ── System sounds ──────────────────────────────────────────────────────
+  // Warps, power down and start-up, the carrier, the gun check, a ship's comms, the boot, and the menus. Every note
+  // is one of the domains' own five (A C D E G), so it sits in whatever chord is playing (a chord change only moves
+  // the bass), and low hits land on that chord's bass. Each mood voices them its own way: its soft timbre on the
+  // ambience chip and its room, its register (Deep space an octave down), and its pace (Deep space slowest, Crystal
+  // quickest, like the chord's speed ladder). They play whatever ENEMIES and FRIENDLIES are set to: they're the
+  // ship's, not the traffic's.
+  const FX = {
+    nebula: { soft: 'warm', bright: 'glass', act: 'tri', step: 70, shift: 0, rel: 15, air: 1, boot: [0, 3, 5, 6, 8] },
+    deep: { soft: 'deep_warm', bright: 'pad', act: 'sine', step: 115, shift: -12, rel: 17, air: 0.75, boot: [0, 3, 5, 8] },
+    crystal: { soft: 'glass', bright: 'glass', act: 'bell', step: 45, shift: 0, rel: 12, air: 1.2, boot: [2, 4, 5, 7, 9, 10] },
+  };
+  const fxv = () => FX[mix.scape] || FX.nebula;
+  // Step i of the domains' scale from A3 (0 = A3, 5 = A4, -5 = A2), in the mood's register.
+  const scaleHz = i => 220 * Math.pow(2, (12 * Math.floor(i / 5) + PENTA[((i % 5) + 5) % 5] + fxv().shift) / 12);
+  const bassHz = () => chordSub(chord in CHORDS ? chord : startChordOf()); // 40-80 Hz
+  // Envelopes in the chip's own terms: attack (higher is slower), then a hold at full level (decay null) or an
+  // exponential fade while held (higher is slower), then the exponential release (higher is slower).
+  const adsr = (attack, decay, release) => ({ adsr1: ((attack & 0x1F) << 10) | 0xFF,
+    adsr2: decay == null ? 0x1FC0 | (1 << 5) | release : (1 << 15) | (1 << 14) | (decay << 8) | (2 << 6) | (1 << 5) | release });
+  function tone(o) {
+    const v = fxv(), core = o.core ?? AMB;
+    return play({ core, inst: o.inst || (core === AMB ? v.soft : v.act), hz: o.hz, x: o.x ?? 0.5, lenMs: o.lenMs || 200, delayMs: o.delayMs || 0,
+      vol: o.vol, reverb: o.reverb !== false, tilt: true, steady: true, noBurst: true, prio: o.prio ?? (core === AMB ? 1 : 2),
+      adsr1: o.adsr1, adsr2: o.adsr2 });
+  }
+  const airRush = (inst, x, vol, delayMs, rate = 1) => play({ core: ACT, inst, hz: 440 * rate * fxv().air, x, lenMs: inst === 'airup' ? 600 : 850,
+    delayMs, vol, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+  function fx(kind, o = {}) {
+    if (!on || !node || !allow('fx', 12)) return;
+    const v = fxv(), x = o.x ?? 0.5, st = v.step;
+    tapEv({ kind: 'fx', fx: kind });
+    switch (kind) {
+      case 'warpOut':
+        // Up and away: five quick steps up the scale, an octave and a half, under a rising rush.
+        for (let k = 0; k < 5; k++) tone({ hz: scaleHz(2 + k * 2), x, delayMs: k * st * 0.6, lenMs: 90, vol: 520 * Math.pow(0.9, k), ...adsr(4, 9, v.rel - 3) });
+        airRush('airup', x, 900, 0, 1.3);
+        break;
+      case 'warpIn':
+        // Arrival: the ship lands on an open chord (A, E, D a ninth up), strummed, over a low touch on the bass.
+        [0, 3, 7].forEach((s, k) => tone({ hz: scaleHz(s), x: x + (k - 1) * 0.04, delayMs: k * st * 0.25, lenMs: 220, vol: 430, ...adsr(3, 12, v.rel - 1) }));
+        tone({ core: ACT, inst: 'sine', hz: bassHz() * 2, x, lenMs: 140, vol: 950, ...adsr(2, 10, 11) });
+        airRush('airdown', x, 420, 0, 1.4);
+        break;
+      case 'powerDown':
+        // Systems off one by one: four steps down, each softer and longer, then the bass fading out under them.
+        [7, 5, 3, 0].forEach((s, k) => tone({ hz: scaleHz(s), x, delayMs: k * st * 2.2, lenMs: 120 + k * 60, vol: 480 * Math.pow(0.82, k), ...adsr(5, 11, v.rel - 2 + (k >> 1)) }));
+        tone({ core: ACT, inst: 'sine', hz: bassHz() * 2, x, delayMs: 4 * st * 2.2, lenMs: 420, vol: 900, ...adsr(8, 13, 14) });
+        break;
+      case 'carrierIn':
+        // The carrier rising into view: root and fifth on the bass in a low saw, the mood's soft tone two octaves up,
+        // all swelling over its approach, under a slow rush; they let go as it settles.
+        tone({ core: ACT, inst: 'saw', hz: bassHz(), x: 0.5, lenMs: 2000, vol: 760, ...adsr(15, null, 15) });
+        tone({ core: ACT, inst: 'saw', hz: bassHz() * 1.5, x: 0.5, lenMs: 2000, vol: 480, ...adsr(15, null, 15) });
+        tone({ hz: bassHz() * 4, x: 0.5, lenMs: 2000, vol: 400, ...adsr(15, null, v.rel), prio: 1 });
+        airRush('airup', 0.5, 520, 900, 0.45);
+        break;
+      case 'dock':
+        // Clamped in: two clunks on the chord's bass, the second a fifth lower and softer.
+        play({ core: ACT, inst: 'clunk', hz: bassHz() * 4, x, lenMs: 400, vol: 1350, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        play({ core: ACT, inst: 'clunk', hz: bassHz() * 8 / 3, x, lenMs: 400, delayMs: 95, vol: 1050, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        break;
+      case 'startup':
+        // Systems on: the engine spooling up as a low hum under three steps rising, one per system.
+        tone({ core: ACT, inst: 'square', hz: bassHz() * 2, x, lenMs: 1700, vol: 360, ...adsr(14, null, 12) });
+        [0, 2, 4].forEach((s, k) => tone({ hz: scaleHz(s), x, delayMs: 150 + k * 300 * st / 70, lenMs: 160, vol: 430, ...adsr(6, 11, v.rel - 2) }));
+        break;
+      case 'gunCheck': {
+        // The gun check: the ship's own shot, quiet, on A and then E ("check, check").
+        const inst = bank[ACT]['ping_' + o.ship] ? 'ping_' + o.ship : 'ping_protector';
+        play({ core: ACT, inst, hz: scaleHz(o.n ? 3 : 0) * 2, x, lenMs: 600, vol: 520, reverb: true, prio: 2, noBurst: true, steady: true, tilt: true, ...HOLD });
+        break; }
+      case 'launch':
+        // Away: a rush and a bright open fifth (A, E) over a quick push on the bass.
+        airRush('airup', x, 1000, 0, 1.15);
+        [5, 8].forEach((s, k) => tone({ inst: v.bright, hz: scaleHz(s), x, delayMs: 40 + k * st * 0.3, lenMs: 200, vol: 440, ...adsr(3, 11, v.rel - 1) }));
+        tone({ core: ACT, inst: 'sine', hz: bassHz() * 2, x, lenMs: 160, vol: 1000, ...adsr(2, 9, 11) });
+        break;
+      case 'carrierOut':
+        // The carrier dropping away: its low saw again, already at strength, fading as it goes, under a falling rush.
+        tone({ core: ACT, inst: 'saw', hz: bassHz(), x: 0.5, lenMs: 250, vol: 620, ...adsr(9, null, 16) });
+        airRush('airdown', 0.5, 600, 0, 0.6);
+        break;
+      case 'quote':
+        // A ship talking: three quick blips on the chip's raw square wave, high and dry, like a radio key.
+        [10, 8, 10].forEach((s, k) => tone({ core: ACT, inst: 'specsq', hz: scaleHz(s) * (v.shift ? 2 : 1), x, delayMs: k * 65, lenMs: 35, vol: 240, reverb: false, ...adsr(2, 8, 9) }));
+        break;
+    }
+  }
+  // The menus and windows: soft, short, in the mood's bright timbre. Open steps up (A to E), close steps down,
+  // on goes up an octave, off comes down, save climbs three notes, a plain tap is one.
+  const UI_FIGURES = { open: [[5, 1], [8, 0.8]], close: [[8, 0.9], [5, 0.7]], on: [[5, 1], [10, 0.8]], off: [[10, 0.8], [5, 0.7]],
+                       save: [[5, 1], [7, 0.85], [10, 0.75]], tap: [[7, 0.75]] };
+  let lastUi = -1e9;
+  function ui(kind) {
+    // Two at once (a menu closing as the window it opened appears) play as one.
+    if (!on || !node || performance.now() - lastUi < 120 || !allow('ui', 8)) return;
+    lastUi = performance.now();
+    const v = fxv(), fig = UI_FIGURES[kind] || UI_FIGURES.tap;
+    tapEv({ kind: 'ui', ui: kind });
+    fig.forEach(([s, g], k) => tone({ inst: v.bright, hz: scaleHz(s), x: 0.5, delayMs: k * v.step * 0.6, lenMs: 60, vol: 300 * g, ...adsr(3, 9, v.rel - 4) }));
+  }
+  // The boot: when sound starts fresh (turned on, or remembered and starting after the splash), the mood says hello,
+  // its chord's bass swelling under the scale climbing into the chord, in its own timbre, pace, and room.
+  function boot() {
+    if (!on || !node) return;
+    const v = fxv(), st = v.step * 2.4, n = v.boot.length;
+    tapEv({ kind: 'fx', fx: 'boot' });
+    tone({ hz: bassHz() * 2, x: 0.5, lenMs: 2200, vol: 520, ...adsr(13, null, v.rel) });
+    v.boot.forEach((s, k) => tone({ hz: scaleHz(s), x: 0.3 + 0.4 * k / Math.max(1, n - 1), delayMs: 200 + k * st, lenMs: 300, vol: 470 * Math.pow(0.93, k), ...adsr(7, 13, v.rel) }));
   }
 
   // ── Start, stop, and the SETTINGS window's controls ─────────────────────
@@ -1803,7 +1946,7 @@
     const ms = ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000;
     return ms > 0 ? Math.min(400, ms) : 0;
   }
-  window.PhSound = { ship, shot, boom, missile, drone, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
+  window.PhSound = { ship, shot, boom, missile, drone, fx, ui, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
     setOn, state, setVolume, setPlays, chipView, scape: () => mix.scape, loaded: true,
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
     setScape,

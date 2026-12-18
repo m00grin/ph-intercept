@@ -4,7 +4,7 @@
 // It also owns sound's on/off. The sound engine (sound.js and the chip files it loads) is only
 // downloaded once someone turns sound on; until then window.PhSound is the no-op stub below.
 (function () {
-  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, ahead() { return 0; } };
+  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, fx() {}, ui() {}, ahead() { return 0; } };
 
   const SOUND_SRC = '/static/js/sound/sound.js?v=' + encodeURIComponent((document.currentScript && document.currentScript.dataset.soundV) || '1');
   const SCAPES = [
@@ -73,7 +73,7 @@
     // ADMIN sits at the foot of the list, above the version; every other tab stacks from the top.
     for (const [key, label] of tabs()) {
       const b = h('button', 'set-tab' + (key === 'admin' ? ' foot' : ''), label); b.type = 'button'; b.setAttribute('role', 'tab');
-      b.addEventListener('click', () => show(key));
+      b.addEventListener('click', () => { if (key !== tab) window.PhSound.ui('tap'); show(key); });
       tabBtns[key] = b; nav.append(b);
     }
     // The app's version, quietly at the foot of the tabs.
@@ -101,7 +101,7 @@
   const pill = (checked, label, onChange) => {
     const b = h('button', 'set-pill'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-label', label);
     b.setAttribute('aria-checked', String(checked));
-    b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); onChange(v); });
+    b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); window.PhSound.ui(v ? 'on' : 'off'); onChange(v); });
     return b;
   };
 
@@ -323,6 +323,7 @@
     if (!overlay) build();
     lastFocus = document.activeElement;
     overlay.classList.add('open');
+    window.PhSound.ui('open');
     // Always opens on SOUND unless a caller asks for a tab (the old 2-player entry asks for PLAYERS).
     show(which && tabBtns[which] ? which : 'sound');
     (tabBtns[tab] || win).focus();
@@ -330,6 +331,7 @@
   function close() {
     if (!overlay || !overlay.classList.contains('open')) return;
     overlay.classList.remove('open');
+    window.PhSound.ui('close');
     stopLive();
     if (p2Changed && window._game2PReconnect) window._game2PReconnect();
     p2Changed = false;
