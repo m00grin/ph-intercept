@@ -270,21 +270,32 @@
   function fxBuf(name) { const d = fxRate(), sr = RATE / d; return { d, sr, T: FXLEN[name], n: Math.round(sr * FXLEN[name]), out: new Float64Array(Math.round(sr * FXLEN[name])) }; }
   const fxDone = (b, peak, hp) => normalize(endFade(b.out, 0.08 / b.d), peak, (hp || 25) * b.d);
   const smooth = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+  // Each chip builds its own: Nebula's PS1 warm and round, its jets in the middle of the band with a 4-bit edge;
+  // Deep space's PS2 dark and huge, the band low and resonant (a vwoom more than a hiss), slow flanging, sparse
+  // low glints; Crystal's N64 bright and glassy, the band high, ring-modulated sparkle, dense high glints.
+  const FXCHIP = {
+    ps1: { lo: 500, hi: 4800, q: 0.6, fl: 0.85, dly: 4, grit: 0.12, ring: 0, glint: [1800, 6400], grains: 150, glen: [0.006, 0.02], hissHz: 2500 },
+    ps2: { lo: 220, hi: 2600, q: 0.32, fl: 0.92, dly: 7, grit: 0, ring: 0, glint: [700, 3000], grains: 90, glen: [0.014, 0.04], hissHz: 1500 },
+    n64: { lo: 1000, hi: 7500, q: 0.5, fl: 0.8, dly: 2.5, grit: 0, ring: 0.35, glint: [2600, 9000], grains: 210, glen: [0.004, 0.012], hissHz: 3800 },
+  };
+  const fxc = () => FXCHIP[engineNow] || FXCHIP.ps1;
   // A jet: noise plus itself delayed (a flanger) whose delay sweeps, so the comb's teeth run through the rush, under
   // a resonant band opening (up: building to a peak, then cut) or closing (down: a roar going past and away).
   function jet(up) {
-    const b = fxBuf(up ? 'jetup' : 'jetdown'), { sr, n, T, out } = b, r = rng(up ? 81 : 83), line = new Float64Array(1024);
+    const b = fxBuf(up ? 'jetup' : 'jetdown'), { sr, n, T, out } = b, r = rng(up ? 81 : 83), line = new Float64Array(1024), C = fxc();
     let low = 0, band = 0;
     for (let k = 0; k < n; k++) {
       const t = k / sr, u = t / T, e = smooth(u), x = r();
-      const dly = (up ? 4 - 3.6 * e : 0.4 + 3.6 * e) * sr / 1000, pos = k - dly, i0 = Math.floor(pos), fr = pos - i0;
+      const dly = (up ? C.dly - (C.dly - 0.4) * e : 0.4 + (C.dly - 0.4) * e) * sr / 1000, pos = k - dly, i0 = Math.floor(pos), fr = pos - i0;
       line[k & 1023] = x;
-      const comb = x + 0.85 * (i0 < 0 ? 0 : line[i0 & 1023] * (1 - fr) + line[(i0 + 1) & 1023] * fr);
-      const f = 2 * Math.sin(Math.PI * Math.min(up ? 500 + 4500 * e : 5000 - 4400 * e, sr * 0.16) / sr);
-      low += f * band; band += f * (comb - low - 0.6 * band);
+      const comb = x + C.fl * (i0 < 0 ? 0 : line[i0 & 1023] * (1 - fr) + line[(i0 + 1) & 1023] * fr);
+      const f = 2 * Math.sin(Math.PI * Math.min(up ? C.lo + (C.hi - C.lo) * e : C.hi - (C.hi - C.lo) * 0.9 * e, sr * 0.16) / sr);
+      low += f * band; band += f * (comb - low - C.q * band);
       const env = up ? Math.pow(Math.sin(Math.PI / 2 * Math.min(1, u / 0.85)), 2) * (u > 0.85 ? Math.exp(-(t - 0.85 * T) * 28) : 1)
                      : Math.min(1, t / 0.02) * Math.exp(-t * 3.4);
-      out[k] = (band + 0.35 * low) * env;
+      const v = (band + 0.35 * low) * env;
+      // Nebula's edge: a touch of the signal folded through a coarse step, the PS1's 4-bit grain made audible.
+      out[k] = C.grit ? v + C.grit * Math.round(v * 3) / 3 : C.ring ? v * (1 - C.ring + C.ring * Math.sin(TAU * 2900 * t)) : v;
     }
     return fxDone(b, 24000, 40);
   }
@@ -324,14 +335,14 @@
   // A teleport's shimmer: a cloud of tiny metallic glints (6-20 ms grains, each two sines multiplied, at scattered
   // high frequencies) over a faint high wash, thickening then thinning. Grains, not notes.
   function shimmer() {
-    const b = fxBuf('shimmer'), { sr, n, T, out } = b, r = rng(97);
-    for (let gi = 0; gi < 150; gi++) {
-      const s0 = T * 0.85 * ((r() + 1) / 2 + (r() + 1) / 2) / 2, f = Math.min(1800 + 4600 * (r() + 1) / 2, sr * 0.38);
-      const len = 0.006 + 0.014 * (r() + 1) / 2, amp = 0.3 + 0.35 * (r() + 1), k0 = Math.round(s0 * sr), m = Math.round(len * sr);
+    const b = fxBuf('shimmer'), { sr, n, T, out } = b, r = rng(97), C = fxc();
+    for (let gi = 0; gi < C.grains; gi++) {
+      const s0 = T * 0.85 * ((r() + 1) / 2 + (r() + 1) / 2) / 2, f = Math.min(C.glint[0] + (C.glint[1] - C.glint[0]) * (r() + 1) / 2, sr * 0.38);
+      const len = C.glen[0] + (C.glen[1] - C.glen[0]) * (r() + 1) / 2, amp = 0.3 + 0.35 * (r() + 1), k0 = Math.round(s0 * sr), m = Math.round(len * sr);
       for (let j = 0; j < m && k0 + j < n; j++) { const tt = j / sr; out[k0 + j] += amp * Math.sin(TAU * f * tt) * Math.sin(TAU * f * 1.414 * tt) * (0.5 - 0.5 * Math.cos(TAU * j / m)); }
     }
     let low = 0, band = 0;
-    const f = 2 * Math.sin(Math.PI * Math.min(6000, sr * 0.16) / sr);
+    const f = 2 * Math.sin(Math.PI * Math.min(C.glint[1] * 0.9, sr * 0.16) / sr);
     for (let k = 0; k < n; k++) { const u = k / n; low += f * band; band += f * (r() - low - 0.5 * band); out[k] += 0.25 * band * Math.sin(Math.PI * Math.min(1, u / 0.9)); }
     return fxDone(b, 22000, 300);
   }
@@ -339,7 +350,7 @@
   function hiss() {
     const b = fxBuf('hiss'), { sr, n, out } = b, r = rng(101);
     let low = 0, band = 0;
-    const f = 2 * Math.sin(Math.PI * Math.min(2500, sr * 0.16) / sr);
+    const f = 2 * Math.sin(Math.PI * Math.min(fxc().hissHz, sr * 0.16) / sr);
     for (let k = 0; k < n; k++) {
       const t = k / sr, x = r();
       low += f * band; const high = x - low - 0.9 * band; band += f * high;
@@ -574,7 +585,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 40000 }, bed: { hold: [8000, 5000], rest: [8000, 5000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, subLevel: 0.8, fatigue: [30000, 20000], bedVib: 3, homeThird: true, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 40000 }, bed: { hold: [8000, 5000], rest: [8000, 5000], restTau: 5000, back: 0.02 }, bedCeil: 300, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 16, softGap: 4000, subLevel: 0.8, fatigue: [30000, 20000], bedVib: 3, homeThird: true, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -586,7 +597,7 @@
     // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
     // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
     // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
-    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 20, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
+    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], bedCeil: 300, noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 17, softGap: 6000, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
             arp: 1, noteEvery: 1, blockedShift: -12, fallback: 'E',
             mix: { ambienceRoom: 'space_echo', ambienceWash: 0.58, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
@@ -958,10 +969,18 @@
                vol: 670 * mix.ambience * ambTrim() * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
                reverb: true, tilt: true, steady: true, follow,
                adsr1: ((sc.attack + v.fl.attack) << 10) | ((sc.attackStep || 0) << 8) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | ((sc.sustainStep ?? 2) << 6) | (1 << 5) | rel };
-        // The same pitch again while the last one still rings (a busy owner): 4 dB softer, so it doesn't hammer one note.
-        const nowF = performance.now();
-        if (lastFriendly.some(f => nowF - f.at < 2500 && Math.abs(f.hz / note.hz - 1) < 0.02)) note.vol *= 0.63;
-        lastFriendly.push({ hz: note.hz, at: nowF }); if (lastFriendly.length > 16) lastFriendly.shift();
+        // Soft-note fatigue (busy owners re-sound the same notes every few seconds, and their tails overlapped into a
+        // held mid-high tone: Michael, 2026-12-18). Each repeat of a pitch within 6 s plays 3 dB softer (down to 9 dB);
+        // a pitch heard without a break (gaps under its tail) for 12 s rests for 15 s. The query still feeds the chord.
+        const nowF = performance.now(), m = Math.round(12 * Math.log2(note.hz / 440)), F = SOFT_FATIGUE;
+        if ((softRest.get(m) || 0) > nowF) continue;
+        let run = softRuns.get(m);
+        if (run && nowF - run.last > (sc.softGap || F.gap)) run = null;
+        if (!run) { run = { start: nowF, last: nowF, times: [] }; softRuns.set(m, run); }
+        run.times = run.times.filter(at => nowF - at < F.window);
+        note.vol *= Math.pow(F.step, Math.min(3, run.times.length));
+        run.times.push(nowF); run.last = nowF;
+        if (nowF - run.start > F.run) { softRest.set(m, nowF + F.rest); softRuns.delete(m); }
         play(note); makeRoom(note.hz, note.delayMs + note.lenMs);
       }
       return;
@@ -1118,7 +1137,8 @@
   const rubs = (a, b) => Math.min(a, b) < RUB_TOP && (c => c > 0.5 && c < 2.5)(Math.abs(12 * Math.log2(a / b)));
   // A friendly note is its owner's own pitch and never moves, so when it lands a whole step (or less) from a chord
   // voice, that chord voice makes room: it dips 12 dB for the note's length plus a second, then comes back.
-  const lastFriendly = [];
+  const SOFT_FATIGUE = { window: 6000, step: 0.707, gap: 5000, run: 12000, rest: 15000 };
+  const softRuns = new Map(), softRest = new Map();
   function makeRoom(hz, ms) {
     const until = performance.now() + ms + 1000;
     for (const sl of slots) if (sl.key && sl.level > 0.02 && rubs(hz, pitchOf(sl))) sl.duckUntil = Math.max(sl.duckUntil || 0, until);
@@ -1262,6 +1282,11 @@
       // scape's timbre may not be loaded yet: this voice waits for the next pass.
       if (!inst) continue;
       let hz = w.hz || noteHz(w.x, w.steps);
+      // Register ceiling (bedCeil): Nebula's and Deep space's held chord voices (owners at up to G4, companions stacked
+      // up to G5, the home third at C5) sat in the mid register for 30-75 s, and their pads' overtones were the
+      // mid-high drone (Michael, 2026-12-18: "need to be fucking fixed"). Above the ceiling a voice folds down an
+      // octave; the soft notes on top still carry the high register, briefly.
+      if (scape().bedCeil && !w.sub) while (hz > scape().bedCeil) hz /= 2;
       // Unison lock: a voice landing on a note another chord voice is already holding (within half a
       // semitone, the owners' few cents of tuning apart) takes that voice's exact pitch and drift, so the
       // pair reinforces instead of beating. Notes, octaves, and voices are otherwise exactly as before.
@@ -1710,24 +1735,61 @@
     const x = o.x ?? 0.5, v = fxv();
     tapEv({ kind: 'fx', fx: kind });
     switch (kind) {
-      case 'warpOut':
-        // 0: the flash and shockwave, a jump engine firing: a deep blast on the chord's bass, a crack, a metal
-        // chunk, and the sub; 120-300: the streak away, a roar tearing off, the ship breaking up in a shimmer.
-        play({ core: ACT, inst: 'boom1', hz: bassHz() * 2, x, lenMs: 1800, vol: 1700, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
-        smp('hiss', 2.6, { x, vol: 1100, fixed: true });
-        smp('clunk', 0.5, { x, vol: 950 });
-        sub({ x, oct: 1, lenMs: 260, vol: 1500, decay: 11 });
-        smp('jetdown', 1.25, { x, vol: 1250, delayMs: 60, fixed: true });
-        smp('shimmer', 1.5, { x, vol: 750, delayMs: 100 });
-        break;
+      case 'warpOut': {
+        // 0: the flash and shockwave, a jump engine firing; 120-300: the streak away, a roar tearing off, the ship
+        // breaking up in a shimmer. Each mood its own: Nebula a warm thunderclap; Deep space slower and huge, the
+        // blast an octave down and two jets split wide; Crystal a sharp bright crack with a glass chime running up.
+        const boom = (hz, vol, delayMs = 0) => play({ core: ACT, inst: 'boom1', hz, x, lenMs: 2200, delayMs, vol, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        if (mix.scape === 'deep') {
+          boom(bassHz(), 1800);
+          sub({ x, oct: 1, lenMs: 420, vol: 1500, decay: 13 });
+          smp('clunk', 0.35, { x, vol: 1000 });
+          smp('hiss', 1.5, { x, vol: 700, fixed: true });
+          smp('jetdown', 0.9, { x: x - 0.35, vol: 1100, delayMs: 60, fixed: true });
+          smp('jetdown', 0.95, { x: x + 0.35, vol: 1100, delayMs: 85, fixed: true });
+          smp('shimmer', 0.8, { x: x - 0.3, vol: 650, delayMs: 100 });
+          smp('shimmer', 0.85, { x: x + 0.3, vol: 650, delayMs: 140 });
+        } else if (mix.scape === 'crystal') {
+          boom(bassHz() * 4, 1150);
+          smp('hiss', 3.2, { x, vol: 1100, fixed: true });
+          sub({ x, lenMs: 140, vol: 1000 });
+          smp('jetdown', 1.6, { x, vol: 1150, delayMs: 50, fixed: true });
+          for (let k = 0; k < 6; k++) tone({ inst: 'bleep_bell', hz: scaleHz(8 + k), x: x + (k - 2.5) * 0.05, delayMs: 30 + k * 22, lenMs: 60, vol: 420 - k * 30, ...adsr(1, 9, 10) });
+          smp('shimmer', 1.8, { x, vol: 800, delayMs: 90 });
+          smp('shimmer', 2.2, { x, vol: 550, delayMs: 150 });
+        } else {
+          boom(bassHz() * 2, 1700);
+          smp('hiss', 2.6, { x, vol: 1100, fixed: true });
+          smp('clunk', 0.5, { x, vol: 950 });
+          sub({ x, oct: 1, lenMs: 260, vol: 1500, decay: 11 });
+          smp('jetdown', 1.25, { x, vol: 1250, delayMs: 60, fixed: true });
+          smp('shimmer', 1.5, { x, vol: 750, delayMs: 100 });
+        }
+        break; }
       case 'warpIn':
-        // 0-250: the streak racing in, a roar building to the arrival; 250: the ship lands with a chunk, a sub
-        // hit, and the vents; 200-475: it materializes in the shimmer.
-        smp('jetup', 2.4, { x, vol: 1100, fixed: true });
-        smp('shimmer', 1.2, { x, vol: 900, delayMs: 200 });
-        smp('clunk', 0.7, { x, vol: 1000, delayMs: 250 });
-        sub({ x, vol: 1200, delayMs: 250 });
-        smp('hiss', 1.6, { x, vol: 550, delayMs: 270, fixed: true });
+        // 0-250: the streak racing in, a roar building to the arrival; 250: the ship lands; 200-475: it
+        // materializes in the shimmer. Deep space lands with a deep impact, wide; Crystal with a bright chunk and
+        // its glass chime falling; Nebula with a warm chunk and the vents.
+        if (mix.scape === 'deep') {
+          smp('jetup', 2.4, { x: x - 0.3, vol: 950, fixed: true });
+          smp('jetup', 2.3, { x: x + 0.3, vol: 950, fixed: true });
+          smp('shimmer', 0.8, { x: x - 0.25, vol: 750, delayMs: 200 });
+          smp('shimmer', 0.85, { x: x + 0.25, vol: 750, delayMs: 230 });
+          play({ core: ACT, inst: 'boom2', hz: bassHz() * 1.5, x, lenMs: 1800, delayMs: 250, vol: 1300, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+          sub({ x, oct: 1, vol: 1300, delayMs: 250, lenMs: 300, decay: 12 });
+        } else if (mix.scape === 'crystal') {
+          smp('jetup', 2.4, { x, vol: 1050, fixed: true });
+          smp('shimmer', 1.6, { x, vol: 900, delayMs: 200 });
+          smp('clunk', 1.2, { x, vol: 950, delayMs: 250 });
+          sub({ x, vol: 950, delayMs: 250 });
+          for (let k = 0; k < 5; k++) tone({ inst: 'bleep_bell', hz: scaleHz(13 - k), x, delayMs: 260 + k * 30, lenMs: 70, vol: 380 - k * 40, ...adsr(1, 10, 11) });
+        } else {
+          smp('jetup', 2.4, { x, vol: 1100, fixed: true });
+          smp('shimmer', 1.2, { x, vol: 900, delayMs: 200 });
+          smp('clunk', 0.7, { x, vol: 1000, delayMs: 250 });
+          sub({ x, vol: 1200, delayMs: 250 });
+          smp('hiss', 1.6, { x, vol: 550, delayMs: 270, fixed: true });
+        }
         break;
       case 'powerDown':
         // 0-800: the supply failing as the engine flickers out, its relay clicking at 800 as the ship goes dark;
@@ -1769,6 +1831,9 @@
         smp('hiss', 1.1, { x, vol: 1000, delayMs: 20, fixed: true });
         smp('jetdown', 1.5, { x, vol: 1250, fixed: true });
         sub({ x, vol: 1100 });
+        // Deep space's thrust has weight (a low blast under it); Crystal's leaves a glint (a glass pair).
+        if (mix.scape === 'deep') play({ core: ACT, inst: 'boom0', hz: bassHz() * 1.5, x, lenMs: 1600, vol: 1000, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        if (mix.scape === 'crystal') [10, 13].forEach((st, k) => tone({ inst: 'bleep_bell', hz: scaleHz(st), x, delayMs: 60 + k * 40, lenMs: 70, vol: 360, ...adsr(1, 10, 11) }));
         break;
       case 'carrierOut':
         // The carrier drops away faster and faster (1.8 s): a roar building as it goes, cut as it leaves the screen.

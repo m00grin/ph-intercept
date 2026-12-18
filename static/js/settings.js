@@ -146,14 +146,16 @@
     const saved = mixPref();
     let enemies = saved.enemies !== false, friendlies = saved.friendlies !== false;
     const plays = () => { if (window.PhSound.loaded) window.PhSound.setPlays(enemies, friendlies); else setMixPref({ enemies, friendlies }); };
-    const r1 = h('div', 'set-row'); r1.append(h('span', null, 'BADDIES'), pill(enemies, 'Baddies', v => { enemies = v; plays(); }));
-    const r2 = h('div', 'set-row'); r2.append(h('span', null, 'FRIENDLIES'), pill(friendlies, 'Friendlies', v => { friendlies = v; plays(); }));
-    // Menu sounds: the clicks, windows, and list updates. The ship's own sounds stay either way.
-    const r3 = h('div', 'set-row'); r3.append(h('span', null, 'MENU SOUNDS'), pill(saved.ui !== false, 'Menu sounds', v => {
-      if (window.PhSound.loaded) window.PhSound.setMenuSounds(v); else setMixPref({ ui: v });
-      if (v) window.PhSound.ui('on'); // the switch's own sound was held while menu sounds were off
-    }));
-    body.append(r1, r2, r3, h('div', 'set-hr'));
+    // What plays, on one row: baddies, friendlies, and the menus (clicks, windows, list updates; the ship's own sounds stay).
+    const sw = (label, aria, checked, fn) => { const g = h('span', 'set-play'); g.append(h('span', null, label), pill(checked, aria, fn)); return g; };
+    const r1 = h('div', 'set-row set-plays');
+    r1.append(sw('BADDIES', 'Baddies', enemies, v => { enemies = v; plays(); }),
+              sw('FRIENDLIES', 'Friendlies', friendlies, v => { friendlies = v; plays(); }),
+              sw('MENU', 'Menu sounds', saved.ui !== false, v => {
+                if (window.PhSound.loaded) window.PhSound.setMenuSounds(v); else setMixPref({ ui: v });
+                if (v) window.PhSound.ui('on'); // the switch's own sound was held while menu sounds were off
+              }));
+    body.append(r1, h('div', 'set-hr'));
 
     // Hardware: one light per hardware voice, lit by its real envelope level and colored by
     // what it's playing right now.

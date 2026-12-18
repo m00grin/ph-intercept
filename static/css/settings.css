@@ -84,6 +84,8 @@
   min-height: 40px;
 }
 .set-head { padding: 14px 0 8px; }
+.set-plays { justify-content: flex-start; flex-wrap: wrap; gap: 8px 26px; }
+.set-play { display: flex; align-items: center; gap: 10px; }
 .set-hr { height: 1px; background: rgba(140, 160, 175, 0.16); margin: 6px 0; }
 .set-strong { color: rgba(215, 225, 248, 0.95); }
 .set-note { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; color: rgba(175, 200, 238, 0.55); line-height: 1.5; }
