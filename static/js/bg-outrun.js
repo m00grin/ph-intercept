@@ -1,7 +1,7 @@
 // ── Outrun background ────────────────────────────────────────────────
 // Active while window._bgMode === 'outrun'. Renders to the shared #starfield canvas:
 // a starry night sky, a banded sun on the horizon, and a bright pink perspective grid.
-// Always loaded; idles unless outrun is the active mode.
+// Always loaded; its loop stops while another mode is active.
 //
 // Perf: everything except the scrolling grid rows is static (it only depends on the
 // viewport size), so the scene is rendered once to offscreen layers and blitted each

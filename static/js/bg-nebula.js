@@ -2,9 +2,9 @@
 // Active while window._bgMode === 'nebula'.  Renders to the #starfield canvas
 // using a seeded simplex-noise-like approach (no external deps).
 // Three overlapping nebula lobes + a sparse synthetic star layer.
-// Built once into an offscreen canvas, then blitted each frame.
-// Always loaded now: the loop runs but idles unless nebula is the active mode, so the
-// in-app background picker can switch it on without a page reload.
+// Built once into an offscreen canvas and drawn when the picture changes (see starfield-lite.js).
+// Always loaded, so the in-app background picker can switch to it without a page reload; its loop
+// stops while another mode is active.
 
 (function () {
   const canvas = document.getElementById('starfield');

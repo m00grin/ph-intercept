@@ -4,6 +4,28 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
+## [1.7.2] - 2026-12-17
+
+### Security
+
+- **SQLite 3.54.1** -- the base image's `sqlite-libs` goes from 3.53.4 to 3.54.1, closing the SQLite CVEs scanners flagged in the 1.7.1 image. ph-intercept doesn't use SQLite; it comes with Python's base image.
+- **CI** -- CodeQL action updated to v4.39.7, for [GHSA-r4rr-x8p7-qv2x](https://github.com/github/codeql-action/security/advisories/GHSA-r4rr-x8p7-qv2x).
+
+### Fixed
+
+- **HUD buttons lit up at once** -- with the pointer in the top-left corner while the page loaded, every HUD button showed as hovered, and a click there could press a control that wasn't drawn yet.
+- **Screen flicker on slow devices** -- a ship's mutation ring could throw an error mid-frame, and the screen went blank for that frame.
+
+### Changed
+
+- **Less load on your ad-blocker** -- the Pi-hole poll asks only for queries it hasn't seen yet, instead of the last 100 twice a second, and the AdGuard Home poll asks for 20 log entries instead of 50.
+- **Lighter on the box it runs on** -- ph-intercept's own CPU use with a page open dropped by about a third on a Pi Zero W, a Pi Zero 2 W, and a Pi 4.
+- **Faster page loads** -- text files are sent gzipped (`game.js` goes from 224 KB to 51 KB). The star data is smaller (402 KB to 288 KB, without the stars too dim to draw) and only loads when the starfield is showing. Loading the page from a Pi Zero W takes about half the time.
+- **Less drawing in the browser** -- backgrounds redraw only when they change, and the CRT power-on effect no longer keeps the whole screen redrawing when it isn't playing. Nothing looks different.
+- **Dependency bumps** -- Python 3.15.2 -> 3.15.3 (base image), `uvicorn` 0.55.0 -> 0.56.0, `idna` 3.20 -> 3.21.
+
+---
+
 ## [1.7.1] - 2026-12-03
 
 ### Fixed
