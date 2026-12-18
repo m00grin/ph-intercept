@@ -261,32 +261,104 @@
     return normalize(endFade(out, 0.3), 26000);
   }
 
-  // System sounds (warps, the carrier, start-up) move in the air, never in pitch: noise through a resonant band
-  // that opens as it rises (a rush, building) or closes as it falls (something passing, settling).
-  function air(up) {
-    const secs = up ? 0.6 : 0.85, n = Math.round(RATE * secs), out = new Float64Array(n), r = rng(up ? 71 : 73);
+  // System sounds (warps, power, the carrier, start-up): sci-fi machinery. Their movement is in filters, gates, and
+  // grain clouds baked into each sample, never in pitch. On PS1 and PS2 they're made at half the chip's rate and play
+  // at half speed (half the sample RAM; nothing in them needs the top octave); on the N64 at its own rate.
+  const fxRate = () => (RATE > 30000 ? 2 : 1);
+  const FXLEN = { jetup: 0.7, jetdown: 0.85, charge: 0.9, shimmer: 0.7, hiss: 0.5, clunk: 0.4, powerdn: 0.9 };
+  const FXNAT = { jetup: 440, jetdown: 440, charge: 110, shimmer: 440, hiss: 440, clunk: 220, powerdn: 110 };
+  function fxBuf(name) { const d = fxRate(), sr = RATE / d; return { d, sr, T: FXLEN[name], n: Math.round(sr * FXLEN[name]), out: new Float64Array(Math.round(sr * FXLEN[name])) }; }
+  const fxDone = (b, peak, hp) => normalize(endFade(b.out, 0.08 / b.d), peak, (hp || 25) * b.d);
+  const smooth = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+  // A jet: noise plus itself delayed (a flanger) whose delay sweeps, so the comb's teeth run through the rush, under
+  // a resonant band opening (up: building to a peak, then cut) or closing (down: a roar going past and away).
+  function jet(up) {
+    const b = fxBuf(up ? 'jetup' : 'jetdown'), { sr, n, T, out } = b, r = rng(up ? 81 : 83), line = new Float64Array(1024);
     let low = 0, band = 0;
     for (let k = 0; k < n; k++) {
-      const t = k / RATE, u = Math.min(1, t / secs), e = u * u * (3 - 2 * u);
-      const f = 2 * Math.sin(Math.PI * Math.min(RATE * 0.2, up ? 400 + 3200 * e : 3000 - 2600 * e) / RATE);
-      low += f * band; band += f * (r() - low - 0.55 * band);
-      out[k] = band * (up ? Math.pow(Math.sin(Math.PI * Math.min(1, t / (secs * 0.85))), 1.5) : Math.min(1, t / 0.03) * Math.exp(-t * 3.2));
+      const t = k / sr, u = t / T, e = smooth(u), x = r();
+      const dly = (up ? 4 - 3.6 * e : 0.4 + 3.6 * e) * sr / 1000, pos = k - dly, i0 = Math.floor(pos), fr = pos - i0;
+      line[k & 1023] = x;
+      const comb = x + 0.85 * (i0 < 0 ? 0 : line[i0 & 1023] * (1 - fr) + line[(i0 + 1) & 1023] * fr);
+      const f = 2 * Math.sin(Math.PI * Math.min(up ? 500 + 4500 * e : 5000 - 4400 * e, sr * 0.16) / sr);
+      low += f * band; band += f * (comb - low - 0.6 * band);
+      const env = up ? Math.pow(Math.sin(Math.PI / 2 * Math.min(1, u / 0.85)), 2) * (u > 0.85 ? Math.exp(-(t - 0.85 * T) * 28) : 1)
+                     : Math.min(1, t / 0.02) * Math.exp(-t * 3.4);
+      out[k] = (band + 0.35 * low) * env;
     }
-    return normalize(endFade(out, 0.12), 24000);
+    return fxDone(b, 24000, 40);
+  }
+  // Twelve harmonics of 110 Hz: the machinery's buzz.
+  const buzz = (ph, hs = 12) => { let v = 0; for (let h = 1; h <= hs; h++) v += Math.sin(TAU * h * ph) / h; return v; };
+  // Charging: the buzz ring-modulated by a slow sine so it growls, through a resonant low-pass opening, with sparks
+  // crackling thicker as it fills. Ends at full charge.
+  function charge() {
+    const b = fxBuf('charge'), { sr, n, T, out } = b, r = rng(89);
+    let low = 0, band = 0, spark = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, e = smooth(t / T);
+      if (r() > 0.998 - 0.03 * e) spark = 0.6 + 0.4 * r();
+      const sp = spark * r(); spark *= 0.9;
+      const x = buzz(110 * t) * (0.55 + 0.45 * Math.sin(TAU * 31 * t)) + 1.4 * sp;
+      const f = 2 * Math.sin(Math.PI * Math.min(200 + 3800 * Math.pow(e, 1.5), sr * 0.16) / sr);
+      low += f * band; band += f * (x - low - 0.22 * band);
+      out[k] = low * (0.12 + 0.88 * e) * Math.min(1, t / 0.01);
+    }
+    return fxDone(b, 22000, 40);
+  }
+  // Powering down: the buzz through a low-pass closing, gated faster to slower (40 to 5 times a second) like a
+  // failing supply, ending on a relay's click. The gate slows; the pitch never moves.
+  function powerdn() {
+    const b = fxBuf('powerdn'), { sr, n, T, out } = b, r = rng(91);
+    let low = 0, band = 0, gph = 0, g = 1;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, e = smooth(t / (T * 0.85));
+      gph += (40 - 35 * e) / sr; g += ((gph % 1 < 0.55 ? 1 : 0.06) - g) * (1 - Math.exp(-1 / (sr * 0.002)));
+      const f = 2 * Math.sin(Math.PI * Math.min(3000 - 2850 * e, sr * 0.16) / sr);
+      low += f * band; band += f * (buzz(110 * t) - low - 0.3 * band);
+      const tc = t - 0.8, click = tc > 0 ? r() * Math.exp(-tc * 600) * 1.2 : 0;
+      out[k] = low * g * (1 - 0.75 * e) * Math.min(1, t / 0.004) + click;
+    }
+    return fxDone(b, 22000, 40);
+  }
+  // A teleport's shimmer: a cloud of tiny metallic glints (6-20 ms grains, each two sines multiplied, at scattered
+  // high frequencies) over a faint high wash, thickening then thinning. Grains, not notes.
+  function shimmer() {
+    const b = fxBuf('shimmer'), { sr, n, T, out } = b, r = rng(97);
+    for (let gi = 0; gi < 150; gi++) {
+      const s0 = T * 0.85 * ((r() + 1) / 2 + (r() + 1) / 2) / 2, f = Math.min(1800 + 4600 * (r() + 1) / 2, sr * 0.38);
+      const len = 0.006 + 0.014 * (r() + 1) / 2, amp = 0.3 + 0.35 * (r() + 1), k0 = Math.round(s0 * sr), m = Math.round(len * sr);
+      for (let j = 0; j < m && k0 + j < n; j++) { const tt = j / sr; out[k0 + j] += amp * Math.sin(TAU * f * tt) * Math.sin(TAU * f * 1.414 * tt) * (0.5 - 0.5 * Math.cos(TAU * j / m)); }
+    }
+    let low = 0, band = 0;
+    const f = 2 * Math.sin(Math.PI * Math.min(6000, sr * 0.16) / sr);
+    for (let k = 0; k < n; k++) { const u = k / n; low += f * band; band += f * (r() - low - 0.5 * band); out[k] += 0.25 * band * Math.sin(Math.PI * Math.min(1, u / 0.9)); }
+    return fxDone(b, 22000, 300);
+  }
+  // A hydraulic pssh: high noise, hard onset, fluttering as the pressure drops, falling away over half a second.
+  function hiss() {
+    const b = fxBuf('hiss'), { sr, n, out } = b, r = rng(101);
+    let low = 0, band = 0;
+    const f = 2 * Math.sin(Math.PI * Math.min(2500, sr * 0.16) / sr);
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, x = r();
+      low += f * band; const high = x - low - 0.9 * band; band += f * high;
+      out[k] = high * Math.min(1, t / 0.005) * Math.exp(-t * 7) * (1 - 0.35 * (0.5 + 0.5 * Math.sin(TAU * 23 * t)));
+    }
+    return fxDone(b, 22000, 200);
   }
   // A clamp closing: a short metallic ring (inharmonic, like struck steel) over a felt thud, 4 ms onset. The thud's
   // drop from 110 to 70 Hz is over in 25 ms, an attack transient like the explosion's, not a glide.
   function clunk() {
-    const n = Math.round(RATE * 0.4), out = new Float64Array(n);
-    const parts = [[1, 1, 9], [2.76, 0.35, 22], [5.4, 0.18, 34], [8.9, 0.08, 48]];
+    const b = fxBuf('clunk'), { sr, n, out } = b, parts = [[1, 1, 9], [2.76, 0.35, 22], [5.4, 0.18, 34], [8.9, 0.08, 48]];
     let sph = 0;
     for (let k = 0; k < n; k++) {
-      const t = k / RATE; let v = 0;
-      for (const [r, a, d] of parts) v += a * Math.sin(TAU * 220 * r * t) * Math.exp(-t * d);
-      sph += (70 + 40 * Math.exp(-t * 40)) / RATE;
+      const t = k / sr; let v = 0;
+      for (const [q, a, dd] of parts) v += a * Math.sin(TAU * 220 * q * t) * Math.exp(-t * dd);
+      sph += (70 + 40 * Math.exp(-t * 40)) / sr;
       out[k] = (v * 0.55 + 0.9 * Math.sin(TAU * sph) * Math.exp(-t * 18)) * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.004)));
     }
-    return normalize(endFade(out, 0.15), 26000, 36);
+    return fxDone(b, 26000, 36);
   }
 
   // Grit: a short grain of band-passed noise (about 1.1 kHz, fairly narrow) with a soft rise and fall, a
@@ -361,7 +433,12 @@
     const octaveUps = () => Object.fromEntries(Object.entries(SOFT_RECIPES).flatMap(([name, h]) => [[2, '_hi'], [4, '_hi2']].map(([m, suf]) => [name + suf, () => (
       n64 ? { data: enc(additive(CYCLE, h.map(([k, g]) => [k * m, g])), { loop: true }), hz: RATE * m / CYCLE }
           : { data: enc(additive(CYCLE / m, h), { loop: true }), hz: RATE / (CYCLE / m) })])));
+    // The computer's bleeps sit high, past 4x the plain timbres' own pitch: the square and the bell two octaves up.
+    const bleep = h => () => (n64 ? { data: enc(additive(CYCLE, h.map(([k, g]) => [k * 4, g])), { loop: true }), hz: RATE * 4 / CYCLE }
+                                  : { data: enc(additive(CYCLE / 4, h), { loop: true }), hz: RATE / (CYCLE / 4) });
     return {
+      bleep_sq: bleep(harm(7, h => h % 2 ? Math.pow(h, -1.9) : 0)),
+      bleep_bell: bleep([[1, 1], [3, 0.2], [5, 0.06]]),
       sine: () => ({ data: enc(additive(CYCLE, [[1, 1]]), { loop: true }), hz: RATE / CYCLE }),
       // A sine with a faint body (2nd and 3rd harmonics), so long soft tails don't sound like test tones.
       warm: () => ({ data: enc(additive(CYCLE, [[1, 1], [2, 0.1], [3, 0.035]]), { loop: true }), hz: RATE / CYCLE }),
@@ -392,9 +469,13 @@
       dart: () => ({ data: enc(dart()), hz: 440 }),
       deploy: () => ({ data: enc(servo(true)), hz: 440 }),
       dock: () => ({ data: enc(servo(false)), hz: 440 }),
-      airup: () => ({ data: enc(air(true)), hz: 440 }),
-      airdown: () => ({ data: enc(air(false)), hz: 440 }),
-      clunk: () => ({ data: enc(clunk()), hz: 220 }),
+      jetup: () => ({ data: enc(jet(true)), hz: FXNAT.jetup * fxRate() }),
+      jetdown: () => ({ data: enc(jet(false)), hz: FXNAT.jetdown * fxRate() }),
+      charge: () => ({ data: enc(charge()), hz: FXNAT.charge * fxRate() }),
+      powerdn: () => ({ data: enc(powerdn()), hz: FXNAT.powerdn * fxRate() }),
+      shimmer: () => ({ data: enc(shimmer()), hz: FXNAT.shimmer * fxRate() }),
+      hiss: () => ({ data: enc(hiss()), hz: FXNAT.hiss * fxRate() }),
+      clunk: () => ({ data: enc(clunk()), hz: FXNAT.clunk * fxRate() }),
       boom0: () => ({ data: enc(thump(11)), hz: 220 }),
       boom1: () => ({ data: enc(thump(23)), hz: 220 }),
       boom2: () => ({ data: enc(thump(37)), hz: 220 }),
@@ -1483,7 +1564,7 @@
     regs(AMB, list.concat([...sendList(AMB), [A.KON0, (1 << BED_VOICES) - 1]]));
     bedStartedAt = chordSince = performance.now(); chord = carryChord || startChordOf(); carryChord = null; chordHold = holdFor(chord, chordSince);
     if (energy.size) { bedQuickUntil = performance.now() + 4000; sinceChord = 1000; } // a restart: re-place the chord on the first tick
-    else { freshStartAt = performance.now(); setTimeout(boot, 350); }
+    else freshStartAt = performance.now();
     bedRunning = true; // from now on bedTick runs on every status message from the audio thread
   }
 
@@ -1579,16 +1660,16 @@
   }
 
   // ── System sounds ──────────────────────────────────────────────────────
-  // Warps, power down and start-up, the carrier, the gun check, a ship's comms, the boot, and the menus. Every note
-  // is one of the domains' own five (A C D E G), so it sits in whatever chord is playing (a chord change only moves
-  // the bass), and low hits land on that chord's bass. Each mood voices them its own way: its soft timbre on the
-  // ambience chip and its room, its register (Deep space an octave down), and its pace (Deep space slowest, Crystal
-  // quickest, like the chord's speed ladder). They play whatever ENEMIES and FRIENDLIES are set to: they're the
-  // ship's, not the traffic's.
+  // Warps, power down and start-up, the carrier, the gun check, a ship's comms, the boot, and the menus, as sci-fi
+  // machinery: jets, charge-ups, teleport shimmer, hydraulics, relays, and computer chatter. Pitched parts sit on the
+  // playing chord's bass or the domains' five notes (A C D E G), so nothing clashes with the music. Each mood has its
+  // own: Deep space slower and darker, Crystal quicker and brighter, and each its own computer voice (the chip's
+  // raw square on Nebula, a rounder square an octave down on Deep space, a hollow bell on Crystal). They play
+  // whatever ENEMIES and FRIENDLIES are set to: they're the ship's, not the traffic's.
   const FX = {
-    nebula: { soft: 'warm', bright: 'glass', act: 'tri', step: 70, shift: 0, rel: 15, air: 1, boot: [0, 3, 5, 6, 8] },
-    deep: { soft: 'deep_warm', bright: 'pad', act: 'sine', step: 115, shift: -12, rel: 17, air: 0.75, boot: [0, 3, 5, 8] },
-    crystal: { soft: 'glass', bright: 'glass', act: 'bell', step: 45, shift: 0, rel: 12, air: 1.2, boot: [2, 4, 5, 7, 9, 10] },
+    nebula: { soft: 'warm', bleep: 'specsq', shift: 0, rel: 15, air: 1, chat: 40 },
+    deep: { soft: 'deep_warm', bleep: 'bleep_sq', shift: -12, rel: 17, air: 0.75, chat: 60 },
+    crystal: { soft: 'glass', bleep: 'bleep_bell', shift: 0, rel: 12, air: 1.2, chat: 30 },
   };
   const fxv = () => FX[mix.scape] || FX.nebula;
   // Step i of the domains' scale from A3 (0 = A3, 5 = A4, -5 = A2), in the mood's register.
@@ -1599,51 +1680,67 @@
   const adsr = (attack, decay, release) => ({ adsr1: ((attack & 0x1F) << 10) | 0xFF,
     adsr2: decay == null ? 0x1FC0 | (1 << 5) | release : (1 << 15) | (1 << 14) | (decay << 8) | (2 << 6) | (1 << 5) | release });
   function tone(o) {
-    const v = fxv(), core = o.core ?? AMB;
-    return play({ core, inst: o.inst || (core === AMB ? v.soft : v.act), hz: o.hz, x: o.x ?? 0.5, lenMs: o.lenMs || 200, delayMs: o.delayMs || 0,
+    const core = o.core ?? ACT;
+    return play({ core, inst: o.inst || fxv().bleep, hz: o.hz, x: o.x ?? 0.5, lenMs: o.lenMs || 200, delayMs: o.delayMs || 0,
       vol: o.vol, reverb: o.reverb !== false, tilt: true, steady: true, noBurst: true, prio: o.prio ?? (core === AMB ? 1 : 2),
       adsr1: o.adsr1, adsr2: o.adsr2 });
   }
-  const airRush = (inst, x, vol, delayMs, rate = 1) => play({ core: ACT, inst, hz: 440 * rate * fxv().air, x, lenMs: inst === 'airup' ? 600 : 850,
-    delayMs, vol, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+  // One of the system samples at a speed (1 = as made); the noise ones also run at the mood's pace.
+  function smp(inst, speed, o = {}) {
+    const sp = speed * (FXNAT[inst] === 440 ? fxv().air : 1);
+    return play({ core: ACT, inst, hz: FXNAT[inst] * sp, x: o.x ?? 0.5, lenMs: FXLEN[inst] * 1000 / sp + 30, delayMs: o.delayMs || 0,
+      vol: o.vol, reverb: o.reverb !== false, prio: 2, noBurst: true, steady: true, ...HOLD });
+  }
+  // The speed that puts a pitched sample (the buzz, the clamp) on the chord's bass, in the octave from lo to 2 lo.
+  const onBass = (inst, lo) => { let sp = bassHz() / FXNAT[inst]; while (sp < lo) sp *= 2; while (sp >= lo * 2) sp /= 2; return sp; };
+  // Computer chatter: quick dry bleeps on the domains' notes, in a fixed pattern per seed, so each moment has its own.
+  function chatter(seed, count, o = {}) {
+    const v = fxv(), r = rng(seed);
+    for (let k = 0; k < count; k++) {
+      tone({ hz: scaleHz(8 + Math.floor((r() + 1) * 3.5)), x: (o.x ?? 0.5) + 0.12 * r(), delayMs: (o.delayMs || 0) + k * v.chat,
+        lenMs: v.chat * 0.6, vol: (o.vol || 260) * (0.75 + 0.25 * r()), reverb: false, ...adsr(1, 6, 6) });
+    }
+  }
   function fx(kind, o = {}) {
     if (!on || !node || !allow('fx', 12)) return;
-    const v = fxv(), x = o.x ?? 0.5, st = v.step;
+    const x = o.x ?? 0.5;
     tapEv({ kind: 'fx', fx: kind });
     switch (kind) {
       case 'warpOut':
-        // Up and away: five quick steps up the scale, an octave and a half, under a rising rush.
-        for (let k = 0; k < 5; k++) tone({ hz: scaleHz(2 + k * 2), x, delayMs: k * st * 0.6, lenMs: 90, vol: 520 * Math.pow(0.9, k), ...adsr(4, 9, v.rel - 3) });
-        airRush('airup', x, 900, 0, 1.3);
+        // Gone: a jet building to its peak as the ship dematerializes in a shimmer, with a blip of chatter.
+        smp('jetup', 1.4, { x, vol: 1000 });
+        smp('shimmer', 1.3, { x, vol: 900 });
+        chatter(11, 3, { x, vol: 200 });
         break;
       case 'warpIn':
-        // Arrival: the ship lands on an open chord (A, E, D a ninth up), strummed, over a low touch on the bass.
-        [0, 3, 7].forEach((s, k) => tone({ hz: scaleHz(s), x: x + (k - 1) * 0.04, delayMs: k * st * 0.25, lenMs: 220, vol: 430, ...adsr(3, 12, v.rel - 1) }));
-        tone({ core: ACT, inst: 'sine', hz: bassHz() * 2, x, lenMs: 140, vol: 950, ...adsr(2, 10, 11) });
-        airRush('airdown', x, 420, 0, 1.4);
+        // Here: the shimmer gathering into the new ship, a short roar past, and a low thump as it settles.
+        smp('shimmer', 0.9, { x, vol: 950 });
+        smp('jetdown', 1.6, { x, vol: 700 });
+        tone({ inst: 'sine', hz: bassHz() * 2, x, lenMs: 140, vol: 950, ...adsr(2, 10, 11) });
         break;
       case 'powerDown':
-        // Systems off one by one: four steps down, each softer and longer, then the bass fading out under them.
-        [7, 5, 3, 0].forEach((s, k) => tone({ hz: scaleHz(s), x, delayMs: k * st * 2.2, lenMs: 120 + k * 60, vol: 480 * Math.pow(0.82, k), ...adsr(5, 11, v.rel - 2 + (k >> 1)) }));
-        tone({ core: ACT, inst: 'sine', hz: bassHz() * 2, x, delayMs: 4 * st * 2.2, lenMs: 420, vol: 900, ...adsr(8, 13, 14) });
+        // Systems off: the supply failing, gating slower and darker until a relay clicks, then the vents let go.
+        smp('powerdn', onBass('powerdn', 0.7), { x, vol: 1100 });
+        smp('hiss', 0.8, { x, vol: 500, delayMs: 750 });
         break;
       case 'carrierIn':
-        // The carrier rising into view: root and fifth on the bass in a low saw, the mood's soft tone two octaves up,
-        // all swelling over its approach, under a slow rush; they let go as it settles.
-        tone({ core: ACT, inst: 'saw', hz: bassHz(), x: 0.5, lenMs: 2000, vol: 760, ...adsr(15, null, 15) });
-        tone({ core: ACT, inst: 'saw', hz: bassHz() * 1.5, x: 0.5, lenMs: 2000, vol: 480, ...adsr(15, null, 15) });
-        tone({ hz: bassHz() * 4, x: 0.5, lenMs: 2000, vol: 400, ...adsr(15, null, v.rel), prio: 1 });
-        airRush('airup', 0.5, 520, 900, 0.45);
+        // The carrier rising into view: its reactor growling up slow and deep under a long rising jet, and its hull's drone.
+        smp('charge', onBass('charge', 0.4), { vol: 1100 });
+        smp('jetup', 0.5, { vol: 800, delayMs: 700 });
+        tone({ inst: 'saw', hz: bassHz(), lenMs: 2000, vol: 480, ...adsr(15, null, 15) });
         break;
       case 'dock':
-        // Clamped in: two clunks on the chord's bass, the second a fifth lower and softer.
-        play({ core: ACT, inst: 'clunk', hz: bassHz() * 4, x, lenMs: 400, vol: 1350, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
-        play({ core: ACT, inst: 'clunk', hz: bassHz() * 8 / 3, x, lenMs: 400, delayMs: 95, vol: 1050, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        // Clamped in: two clunks on the chord's bass, the hydraulics sealing, and the computer confirming.
+        smp('clunk', onBass('clunk', 0.7) * 2, { x, vol: 1350 });
+        smp('clunk', onBass('clunk', 0.7) * 4 / 3, { x, vol: 1050, delayMs: 95 });
+        smp('hiss', 1, { x, vol: 900, delayMs: 140 });
+        chatter(23, 2, { x, vol: 220, delayMs: 500 });
         break;
       case 'startup':
-        // Systems on: the engine spooling up as a low hum under three steps rising, one per system.
-        tone({ core: ACT, inst: 'square', hz: bassHz() * 2, x, lenMs: 1700, vol: 360, ...adsr(14, null, 12) });
-        [0, 2, 4].forEach((s, k) => tone({ hz: scaleHz(s), x, delayMs: 150 + k * 300 * st / 70, lenMs: 160, vol: 430, ...adsr(6, 11, v.rel - 2) }));
+        // Systems on: the reactor charging, three relays closing as each system comes up, then the computer running its checks.
+        smp('charge', onBass('charge', 0.6), { x, vol: 1000 });
+        [300, 650, 1000].forEach((d, k) => smp('clunk', 1.8, { x, vol: 420 + k * 60, delayMs: d }));
+        chatter(37, 6, { x, vol: 230, delayMs: 1100 });
         break;
       case 'gunCheck': {
         // The gun check: the ship's own shot, quiet, on A and then E ("check, check").
@@ -1651,43 +1748,50 @@
         play({ core: ACT, inst, hz: scaleHz(o.n ? 3 : 0) * 2, x, lenMs: 600, vol: 520, reverb: true, prio: 2, noBurst: true, steady: true, tilt: true, ...HOLD });
         break; }
       case 'launch':
-        // Away: a rush and a bright open fifth (A, E) over a quick push on the bass.
-        airRush('airup', x, 1000, 0, 1.15);
-        [5, 8].forEach((s, k) => tone({ inst: v.bright, hz: scaleHz(s), x, delayMs: 40 + k * st * 0.3, lenMs: 200, vol: 440, ...adsr(3, 11, v.rel - 1) }));
-        tone({ core: ACT, inst: 'sine', hz: bassHz() * 2, x, lenMs: 160, vol: 1000, ...adsr(2, 9, 11) });
+        // Away: the clamps let go with a pssh, the jet fires, a push on the bass, and the thrusters' roar trails behind.
+        smp('clunk', 1.5, { x, vol: 600 });
+        smp('hiss', 1.1, { x, vol: 1000, delayMs: 30 });
+        smp('jetup', 1, { x, vol: 1100 });
+        smp('jetdown', 0.55, { x, vol: 800, delayMs: 450 });
+        tone({ inst: 'sine', hz: bassHz() * 2, x, lenMs: 160, vol: 1000, ...adsr(2, 9, 11) });
         break;
       case 'carrierOut':
-        // The carrier dropping away: its low saw again, already at strength, fading as it goes, under a falling rush.
-        tone({ core: ACT, inst: 'saw', hz: bassHz(), x: 0.5, lenMs: 250, vol: 620, ...adsr(9, null, 16) });
-        airRush('airdown', 0.5, 600, 0, 0.6);
+        // The carrier dropping away: its drone fading under a long roar going past.
+        smp('jetdown', 0.45, { vol: 750 });
+        tone({ inst: 'saw', hz: bassHz(), lenMs: 250, vol: 620, ...adsr(9, null, 16) });
         break;
       case 'quote':
-        // A ship talking: three quick blips on the chip's raw square wave, high and dry, like a radio key.
-        [10, 8, 10].forEach((s, k) => tone({ core: ACT, inst: 'specsq', hz: scaleHz(s) * (v.shift ? 2 : 1), x, delayMs: k * 65, lenMs: 35, vol: 240, reverb: false, ...adsr(2, 8, 9) }));
+        // A ship talking: a radio's ksh, three dry blips, and the ksh again as the key lets go.
+        smp('hiss', 2.2, { x, vol: 320, reverb: false });
+        [10, 8, 10].forEach((st, k) => tone({ inst: 'specsq', hz: scaleHz(st) * (fxv().shift ? 2 : 1), x, delayMs: 60 + k * 65, lenMs: 35, vol: 240, reverb: false, ...adsr(2, 8, 9) }));
+        smp('hiss', 2.6, { x, vol: 220, reverb: false, delayMs: 270 });
         break;
     }
   }
-  // The menus and windows: soft, short, in the mood's bright timbre. Open steps up (A to E), close steps down,
-  // on goes up an octave, off comes down, save climbs three notes, a plain tap is one.
-  const UI_FIGURES = { open: [[5, 1], [8, 0.8]], close: [[8, 0.9], [5, 0.7]], on: [[5, 1], [10, 0.8]], off: [[10, 0.8], [5, 0.7]],
-                       save: [[5, 1], [7, 0.85], [10, 0.75]], tap: [[7, 0.75]] };
+  // The menus and windows: the computer's own bleeps, short and dry. Open steps up, close steps down, on jumps up,
+  // off comes down, a plain tap is one, and saving a ship runs a little chatter before the confirm.
+  const UI_FIGURES = { open: [[13, 1], [15, 0.8]], close: [[15, 0.9], [13, 0.7]], on: [[13, 1], [18, 0.8]], off: [[18, 0.8], [13, 0.7]],
+                       save: [[13, 1], [15, 0.9], [18, 0.85]], tap: [[15, 0.75]] };
   let lastUi = -1e9;
   function ui(kind) {
     // Two at once (a menu closing as the window it opened appears) play as one.
     if (!on || !node || performance.now() - lastUi < 120 || !allow('ui', 8)) return;
     lastUi = performance.now();
-    const v = fxv(), fig = UI_FIGURES[kind] || UI_FIGURES.tap;
+    const v = fxv(), fig = UI_FIGURES[kind] || UI_FIGURES.tap, lead = kind === 'save' ? 4 * v.chat : 0;
     tapEv({ kind: 'ui', ui: kind });
-    fig.forEach(([s, g], k) => tone({ inst: v.bright, hz: scaleHz(s), x: 0.5, delayMs: k * v.step * 0.6, lenMs: 60, vol: 300 * g, ...adsr(3, 9, v.rel - 4) }));
+    if (kind === 'save') chatter(53, 4, { vol: 200 });
+    fig.forEach(([st, g], k) => tone({ hz: scaleHz(st), delayMs: lead + k * v.chat * 1.1, lenMs: v.chat * 0.75, vol: 450 * g, reverb: false, ...adsr(1, 7, 7) }));
   }
-  // The boot: when sound starts fresh (turned on, or remembered and starting after the splash), the mood says hello,
-  // its chord's bass swelling under the scale climbing into the chord, in its own timbre, pace, and room.
+  // The boot: when sound starts fresh (turned on, or remembered and starting after the splash), the ship's computer
+  // comes up: a run of chatter, the reactor charging, and the shimmer of everything coming online over a low thump.
   function boot() {
     if (!on || !node) return;
-    const v = fxv(), st = v.step * 2.4, n = v.boot.length;
+    const v = fxv(), sp = onBass('charge', 0.7), at = 10 * v.chat, full = at + FXLEN.charge * 1000 / sp;
     tapEv({ kind: 'fx', fx: 'boot' });
-    tone({ hz: bassHz() * 2, x: 0.5, lenMs: 2200, vol: 520, ...adsr(13, null, v.rel) });
-    v.boot.forEach((s, k) => tone({ hz: scaleHz(s), x: 0.3 + 0.4 * k / Math.max(1, n - 1), delayMs: 200 + k * st, lenMs: 300, vol: 470 * Math.pow(0.93, k), ...adsr(7, 13, v.rel) }));
+    chatter({ nebula: 61, deep: 67, crystal: 71 }[mix.scape] || 61, 10, { vol: 230 });
+    smp('charge', sp, { vol: 900, delayMs: at });
+    smp('shimmer', 1, { vol: 850, delayMs: full - 80 });
+    tone({ inst: 'sine', hz: bassHz() * 2, lenMs: 200, vol: 900, delayMs: full - 60, ...adsr(2, 11, 12) });
   }
 
   // ── Start, stop, and the SETTINGS window's controls ─────────────────────
@@ -1877,6 +1981,8 @@
         await Promise.resolve(ctx.resume()).catch(() => {});
         if (seq !== onSeq) return;
         glideTo(master.gain, ctx, x => Math.sin(x * Math.PI / 2), masterTarget(), FADE_ON_S);
+        // The boot plays each time sound comes on, once the browser lets it (the first click, if it held it).
+        setTimeout(() => { if (seq === onSeq && on) boot(); }, 250);
         setTimeout(() => { if (seq === onSeq) { fadingIn = false; applyMix('master'); } }, FADE_ON_S * 1000 + 50);
       } else if (ctx) {
         on = false; fadingIn = true;
