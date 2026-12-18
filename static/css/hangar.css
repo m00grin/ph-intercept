@@ -180,3 +180,4 @@
 .hg-swatch:focus-visible { outline: 2px solid rgba(50, 215, 120, 0.8); outline-offset: 2px; }
 .hg-btn.hg-word { min-height: 20px; padding: 4px 7px; font-size: 7px; }
 @media (hover: none) { .hg-swatch { width: 26px; height: 26px; } .hg-btn.hg-word { min-height: 26px; } }
+.hg-more .hg-actions + .hg-actions { margin-top: 6px; }

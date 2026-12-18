@@ -448,8 +448,9 @@ class _GzipStaticFiles(StaticFiles):
         return Response(hit[1], headers=headers)
 
 
-# POSTs READ_ONLY still lets through: adding a new ship (never changing one), and the ADMIN_KEY unlock.
-_READ_ONLY_POST_ALLOWED = ("/api/ships/save", "/api/admin/unlock", "/api/admin/lock")
+# POSTs READ_ONLY still lets through: adding a new ship (never changing one), checking a ship file
+# (writes nothing), and the ADMIN_KEY unlock.
+_READ_ONLY_POST_ALLOWED = ("/api/ships/save", "/api/ships/check", "/api/admin/unlock", "/api/admin/lock")
 
 
 class ResponseHeaderMiddleware:
@@ -792,6 +793,18 @@ def ships_save(body: dict, request: Request) -> JSONResponse:
 
 
 @_hangar_write
+def ships_check(body: dict, _request: Request) -> JSONResponse:
+    # An imported ship file, run through the same checks as a save, with nothing written.
+    # The id is dropped so a file can never touch a ship already in the hangar.
+    raw = body.get("ship")
+    if isinstance(raw, dict):
+        raw = {k: v for k, v in raw.items() if k not in ("id", "savedAt")}
+    ship = custom_ships.validate(raw)
+    del ship["id"], ship["savedAt"]
+    return JSONResponse({"ship": ship})
+
+
+@_hangar_write
 def ships_delete(body: dict, _request: Request) -> JSONResponse:
     if not custom_ships.delete(body.get("id")):
         return _not_found("ship")
@@ -867,6 +880,7 @@ app = Starlette(
         Route("/api/ships", ships_list),
         Route("/api/ships/versions", ships_versions),
         Route("/api/ships/save", ships_save, methods=["POST"]),
+        Route("/api/ships/check", ships_check, methods=["POST"]),
         Route("/api/ships/delete", ships_delete, methods=["POST"]),
         Route("/api/ships/restore", ships_restore, methods=["POST"]),
         Route("/api/ships/revert", ships_revert, methods=["POST"]),

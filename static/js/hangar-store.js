@@ -169,6 +169,9 @@
 
   window.HangarStore = {
     newId,
+    // An imported ship file, through the server's save checks with nothing written: the clean
+    // ship, or an error saying what's wrong. No server, no import: nothing unchecked gets in.
+    async check(ship) { return (await api('/api/ships/check', { ship })).ship; },
     // { ships, mode: 'server' | 'browser' | 'offline', readOnly, limits, trash, versions }
     async list() {
       const recs = await sync();

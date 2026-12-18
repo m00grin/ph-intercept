@@ -37,6 +37,15 @@
   const inkChar = i => (i < 10 ? String(i) : String.fromCharCode(87 + i));   // 10 -> 'a' ... 24 -> 'o'
   const inkOf = ch => (ch === '0' ? 0 : parseInt(ch, 25));
   const filled = v => v !== '0' && v !== 0;
+  // A plain name for a palette color, for screen readers ("dark blue").
+  function colorName(rgbStr) {
+    const [r, g, b] = rgbStr.split(',').map(n => n / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    if (sat < 0.15) return l < 0.15 ? 'black' : l < 0.45 ? 'dark gray' : l < 0.8 ? 'gray' : 'white';
+    let hue = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hue = (hue * 60 + 360) % 360;
+    const name = [[15, 'red'], [40, 'orange'], [65, 'yellow'], [160, 'green'], [195, 'cyan'], [255, 'blue'], [290, 'purple'], [335, 'pink'], [360, 'red']].find(x => hue < x[0])[1];
+    return (l < 0.3 ? 'dark ' : l > 0.72 ? 'light ' : '') + name;
+  }
 
   // ── The ship being drawn ───────────────────────────────────────────
   // bmp holds palette indexes as the server stores them ('0' empty, '1' to '9', 'a' to 'o').
@@ -95,7 +104,7 @@
 
   // ── Elements ───────────────────────────────────────────────────────
   let overlay, win, listEl, newBtn, toolBtns = {}, swatchEl, hintEl, mirrorBtn, undoBtn, stage, grid, g,
-      preview, pv, nameIn, linesIn, statusEl, saveBtn, flyBtn, copyBtn, trashBtn;
+      preview, pv, nameIn, linesIn, statusEl, saveBtn, flyBtn, copyBtn, trashBtn, exportBtn, importBtn, fileIn;
 
   function build() {
     overlay = h('div'); overlay.id = 'hangar-overlay';
@@ -104,7 +113,7 @@
 
     // Top: your ships.
     const top = h('div', 'hg-top');
-    listEl = h('div', 'hg-list'); listEl.setAttribute('role', 'listbox'); listEl.setAttribute('aria-label', 'Your ships');
+    listEl = h('div', 'hg-list'); listEl.setAttribute('role', 'group'); listEl.setAttribute('aria-label', 'Your ships');
     newBtn = btn('+ NEW', 'hg-new', () => { writeDraft(); load(blank(), false); setStatus(''); }, 'Start a new ship');
     const x = h('button', 'hg-close', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close hangar');
     x.addEventListener('click', close);
@@ -122,6 +131,14 @@
     undoBtn = btn('UNDO', null, undo, 'Undo (Ctrl+Z)');
     tools.append(h('span', 'hg-gap'), mirrorBtn, undoBtn);
     swatchEl = h('div', 'hg-swatches'); swatchEl.setAttribute('role', 'radiogroup'); swatchEl.setAttribute('aria-label', 'Color');
+    // Arrow keys move through the colors and pick as they go, like any radio group.
+    swatchEl.addEventListener('keydown', e => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const radios = [...swatchEl.children], i = radios.indexOf(document.activeElement);
+      if (i >= 0) radios[(i + step + radios.length) % radios.length].click();
+    });
     stage = h('div', 'hg-stage');
     grid = h('canvas', 'hg-grid'); grid.tabIndex = 0;
     grid.setAttribute('role', 'application');
@@ -148,7 +165,12 @@
     copyBtn = btn('COPY', null, copyShip, 'Start a new ship from this one');
     trashBtn = btn('TRASH', 'danger', () => twoTap(trashBtn, 'SURE?', trash));
     const moreBtns = h('div', 'hg-actions'); moreBtns.append(copyBtn, trashBtn);
-    more.append(h('summary', null, 'MORE'), h('div', 'hg-k', 'LINES'), linesIn, moreBtns);
+    exportBtn = btn('EXPORT', null, exportShip, 'Save this ship as a file to share');
+    importBtn = btn('IMPORT', null, () => fileIn.click(), 'Open a ship file someone shared');
+    fileIn = h('input'); fileIn.type = 'file'; fileIn.accept = '.json,application/json'; fileIn.hidden = true;
+    fileIn.addEventListener('change', () => { const f = fileIn.files[0]; fileIn.value = ''; if (f) importShip(f); });
+    const shareBtns = h('div', 'hg-actions'); shareBtns.append(exportBtn, importBtn);
+    more.append(h('summary', null, 'MORE'), h('div', 'hg-k', 'LINES'), linesIn, moreBtns, shareBtns, fileIn);
     panel.append(preview, nameIn, actions, statusEl, more);
 
     win.append(top, main, panel);
@@ -188,14 +210,22 @@
     if (tool === 'gun') { cur = gun ? gun.color : gunColor; words = [[null, 'AUTO']]; set = setGunColor; }
     else if (tool === 'engine') { cur = eng ? (eng.fire ? 'fire' : eng.color) : engineColor; words = [[null, 'BLUE'], ['fire', 'FIRE']]; set = setEngineColor; }
     else { cur = paint; set = i => { paint = i; paintTools(); }; }
+    const hadFocus = swatchEl.contains(document.activeElement);
     swatchEl.replaceChildren();
-    const radio = (b, on, v) => { b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on)); b.addEventListener('click', () => set(v)); swatchEl.append(b); };
+    const radio = (b, on, v) => {
+      b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
+      b.addEventListener('click', () => set(v)); swatchEl.append(b);
+    };
     for (const [v, text] of words) radio(btn(text, 'hg-word' + (v === cur ? ' on' : '')), v === cur, v);
     for (let i = 1; i < PALETTE.length; i++) {
       const b = h('button', 'hg-swatch' + (i === cur ? ' on' : '')); b.type = 'button';
-      b.style.background = `rgb(${PALETTE[i]})`; b.setAttribute('aria-label', 'Color ' + i);
+      b.style.background = `rgb(${PALETTE[i]})`; b.setAttribute('aria-label', colorName(PALETTE[i]) + ', color ' + i);
       radio(b, i === cur, i);
     }
+    // One tab stop for the row: the checked color, or the first when none is (a gun on AUTO).
+    const radios = [...swatchEl.children];
+    if (!radios.some(b => b.tabIndex === 0)) radios[0].tabIndex = 0;
+    if (hadFocus) radios.find(b => b.tabIndex === 0).focus();
     let hint = TOOLS.find(x => x[0] === tool)[3];
     if (gun) hint = GUN_NOTES[gun.type] + ' Tap again to change it.';
     if (eng) hint = (ENGINE_SIZES.find(s => s[0] === eng.size) || [0, 'CUSTOM'])[1] + ' engine. Tap again to change its size.';
@@ -534,8 +564,8 @@
     if (!isSaved(S.id) && (dirty || S.name || S.bmp.some(r => r.some(filled)))) items.push({ o: toServer(S), tag: 'NEW' });
     listEl.replaceChildren(...items.map(({ o, tag }) => {
       const me = o.id === S.id;
-      const b = h('button', 'hg-ship' + (me ? ' on' : '')); b.type = 'button'; b.setAttribute('role', 'option');
-      b.setAttribute('aria-selected', String(me));
+      const b = h('button', 'hg-ship' + (me ? ' on' : '')); b.type = 'button';
+      if (me) b.setAttribute('aria-current', 'true');
       const name = (me ? S.name : o.name) || 'NEW';
       b.title = name + (tag ? ' (' + tag.toLowerCase() + ')' : '') + (o.error ? ': ' + o.error : '');
       b.append(thumb(me ? toServer(S).rows : o.rows), h('span', 'hg-ship-name' + (o.error ? ' bad' : ''), name));
@@ -552,7 +582,8 @@
     const taken = opener.taken && opener.taken('custom:' + S.id);
     flyBtn.disabled = !opener.fly || !!taken;
     flyBtn.title = taken ? 'The other player is flying it' : dirty || !cur ? 'Saves it, then flies it' : '';
-    copyBtn.disabled = saved.length >= LIMITS.ships;
+    copyBtn.disabled = importBtn.disabled = saved.length >= LIMITS.ships;
+    importBtn.title = importBtn.disabled ? `The hangar holds ${LIMITS.ships} ships` : 'Open a ship file someone shared';
     trashBtn.disabled = readOnly && shared;
     trashBtn.title = trashBtn.disabled ? 'READ_ONLY: ships everyone shares stay put' : '';
   }
@@ -658,6 +689,36 @@
     load(c, true); touch();
     setStatus('A copy. Save to keep it.', 'ok');
   }
+  // Sharing: a ship as a small file, and back. A file only gets in after the server has run it
+  // through every check a save does (HangarStore.check); it lands as a new, unsaved ship.
+  const FILE_KIND = 'ph-intercept ship';
+  function exportShip() {
+    const problems = blockers();
+    if (problems.length) { setStatus(problems[0], 'bad'); return; }
+    const { id, ...ship } = toServer(S);
+    const blob = new Blob([JSON.stringify({ kind: FILE_KIND, version: 1, ship }, null, 1) + '\n'], { type: 'application/json' });
+    const a = h('a'); a.href = URL.createObjectURL(blob);
+    a.download = (ship.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'ship') + '.ship.json';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setStatus('Exported. Share the file; anyone can import it.', 'ok');
+  }
+  async function importShip(file) {
+    if (file.size > 64 * 1024) { setStatus('Not imported: too big to be a ship file.', 'bad'); return; }
+    let raw;
+    try { raw = JSON.parse(await file.text()); } catch (_) { setStatus('Not imported: that isn\'t a ship file.', 'bad'); return; }
+    if (raw && raw.kind === FILE_KIND) raw = raw.ship;
+    let clean;
+    try { clean = await HangarStore.check(raw); }
+    catch (err) {
+      setStatus(err.status ? 'Not imported: ' + err.message + '.' : 'Not imported: the server has to check it first, and it can\'t be reached.', 'bad');
+      return;
+    }
+    writeDraft();
+    const ship = fromServer({ ...clean, id: HangarStore.newId() });
+    load(ship, true); touch();
+    setStatus('Checked: ' + ship.name + ' passed every rule. Save to keep it.', 'ok');
+  }
   async function trash() {
     try {
       if (isSaved(S.id)) await HangarStore.remove(S.id);
@@ -702,6 +763,16 @@
   document.addEventListener('keydown', e => {
     if (!isOpen()) return;
     if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(); return; }
+    // Tab stays inside the window (it's modal: the game underneath can't be reached).
+    if (e.key === 'Tab') {
+      const stops = [...win.querySelectorAll('button, input, textarea, summary, canvas[tabindex], [tabindex="0"]')]
+        .filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent !== null);
+      if (!stops.length) return;
+      const first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
+      if (e.shiftKey && (at === first || !win.contains(at) || at === win)) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (at === last || !win.contains(at))) { e.preventDefault(); first.focus(); }
+      return;
+    }
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
     const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
