@@ -232,6 +232,8 @@
     cancelAnimationFrame(raf);
     lastX = Math.round(ent.x); lastY = Math.round(ent.y);
     track();
+    const snd = k => { if (window.PhSound && window.PhSound.ui) window.PhSound.ui(k); };
+    snd('scanStart');
     const id = ++reqId;
     const minDelay = new Promise(r => setTimeout(r, 450));
     const req = fetch(`/api/${api || 'pihole'}/scan?domain=` + encodeURIComponent(ent.domain), { signal: AbortSignal.timeout(15000) })
@@ -239,6 +241,7 @@
     Promise.all([req, minDelay]).then(([data]) => {
       if (id !== reqId || !isOpen()) return;
       render(ent, data || {});
+      snd(data && !data.error ? 'scanDone' : 'scanFail');
       place(mx, my);
     });
   }
@@ -246,6 +249,7 @@
   function close() {
     if (!isOpen()) return;
     reqId++;
+    if (window.PhSound && window.PhSound.ui) window.PhSound.ui('close');
     root.classList.remove('open');
     root.classList.add('closing');
     setTimeout(() => {

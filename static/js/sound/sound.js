@@ -1712,7 +1712,7 @@
   const fxv = () => FX[mix.scape] || FX.nebula;
   // Level trims, measured so each mood's warps and menu sounds land at the same loudness (Michael, 2026-12-18:
   // the warp too loud, the menus lower and the same across moods). fxGain scales every system sound while it's set.
-  const WARP_GAIN = { nebula: 0.36, deep: 0.21, crystal: 0.52 }, UI_GAIN = { nebula: 0.35, deep: 0.31, crystal: 0.22 };
+  const WARP_GAIN = { nebula: 0.29, deep: 0.17, crystal: 0.42 }, SHIP_GAIN = { nebula: 0.5, deep: 0.4, crystal: 0.6 }, UI_GAIN = { nebula: 0.35, deep: 0.31, crystal: 0.22 };
   const CRT_TRIM = { on: { deep: 0.72, crystal: 1.4 }, off: { deep: 0.73, crystal: 2.5 } };
   let fxGain = 1;
   // Step i of the domains' scale from A3 (0 = A3, 5 = A4, -5 = A2), in the mood's register.
@@ -1758,7 +1758,7 @@
     if (!on || !node || !allow('fx', 12)) return;
     const x = o.x ?? 0.5, v = fxv();
     tapEv({ kind: 'fx', fx: kind });
-    fxGain = kind === 'warpOut' || kind === 'warpIn' ? WARP_GAIN[mix.scape] || 1 : 1; fxRole = 7;
+    fxGain = (kind === 'warpOut' || kind === 'warpIn' ? WARP_GAIN : kind === 'quote' ? {} : SHIP_GAIN)[mix.scape] || 1; fxRole = 7;
     try { fxBody(kind, o, x, v); } finally { fxGain = 1; fxRole = 0; }
   }
   function fxBody(kind, o, x, v) {
@@ -1823,78 +1823,118 @@
           smp('hiss', 1.6, { x, vol: 550, delayMs: 270, fixed: true });
         }
         break;
+      // Each mood's ship is its own picture (see .claude/SOUND_DESIGN_LANGUAGE.md). Nebula: a small ship in a lit cloud,
+      // soft and close, things breathe out in warm gas and glow. Deep space: a capital ship in the void, every event
+      // landing with the hull's thoom, an octave down. Crystal: a ship made of light, quick and dry, glass ticks and
+      // glinting dust, nothing heavy and nothing that hangs.
       case 'powerDown':
-        // 0-800: the supply failing as the engine flickers out, its relay clicking at 800 as the ship goes dark;
-        // then the vents let go.
+        // 0-800: the supply failing as the engine flickers out, the ship going dark at 800, then it settles.
         if (DEEP()) {
-          // Deep space: a capital ship's reactor winding down, slower and lower, and the hull settling with a thoom.
           smp('powerdn', 0.75, { x, vol: 1150 });
           thoom(x, 1100, 800);
           smp('hiss', 0.6, { x, vol: 500, delayMs: 840, fixed: true });
-          break;
+        } else if (mix.scape === 'crystal') {
+          // The light going out: the supply stutters out quick and bright, a glass tick, the dust settling.
+          smp('powerdn', 1.25, { x, vol: 950 });
+          smp('clunk', 2.6, { x, vol: 600, delayMs: 790 });
+          smp('shimmer', 1.4, { x, vol: 600, delayMs: 800 });
+        } else {
+          // The glow fading: the supply stutters out, and the ship breathes out a long warm sigh of gas.
+          smp('powerdn', 1, { x, vol: 1000 });
+          tone({ inst: 'tri', hz: bassHz() * 2, x, lenMs: 900, vol: 520, ...adsr(6, null, 15) });
+          smp('hiss', 0.7, { x, vol: 600, delayMs: 800, fixed: true });
         }
-        smp('powerdn', 1, { x, vol: 1100 });
-        smp('hiss', 0.9, { x, vol: 500, delayMs: 820, fixed: true });
         break;
       case 'carrierIn':
         // The carrier rises fast and settles slow (2.2 s): a big roar that fades as it slows, over its reactor's hum.
+        if (mix.scape === 'crystal') {
+          smp('jetdown', 0.6, { vol: 1000, fixed: true });
+          smp('shimmer', 1.2, { vol: 600, delayMs: 300 });
+          sub({ oct: 2, lenMs: 900, vol: 600, decay: 13 });
+          break;
+        }
         smp('jetdown', DEEP() ? 0.32 : 0.42, { vol: 1050, fixed: true });
-        tone({ inst: 'saw', hz: bassHz() * (DEEP() ? 0.5 : 1), lenMs: 2400, vol: DEEP() ? 650 : 520, ...adsr(8, null, 15) });
+        tone({ inst: DEEP() ? 'saw' : 'tri', hz: bassHz() * (DEEP() ? 0.5 : 2), lenMs: 2400, vol: DEEP() ? 650 : 560, ...adsr(8, null, 15) });
         sub({ oct: 1, lenMs: 2400, vol: DEEP() ? 800 : 700, decay: 15 });
         break;
       case 'dock':
-        // The moment the ship reaches its bay: two clunks on the chord's bass, the hydraulics sealing, the computer confirming.
+        // The moment the ship reaches its bay.
         if (DEEP()) {
-          // Deep space: huge docking clamps an octave down, each with the hull's thoom, a long pressure seal, sonar.
+          // Huge clamps an octave down, each with the hull's thoom, a long pressure seal, sonar.
           smp('clunk', onBass('clunk', 0.7), { x, vol: 1400 });
           thoom(x, 1000);
           smp('clunk', onBass('clunk', 0.7) * 2 / 3, { x, vol: 1150, delayMs: 160 });
           smp('hiss', 0.6, { x, vol: 900, delayMs: 220, fixed: true });
           chatter(23, 2, { x, vol: 240, delayMs: 700 });
-          break;
+        } else if (mix.scape === 'crystal') {
+          // Two glass ticks as the ship clicks into place, a glint sealing it, the bells answering.
+          smp('clunk', 2.6, { x, vol: 1000 });
+          smp('clunk', 3.2, { x, vol: 800, delayMs: 70 });
+          smp('shimmer', 2, { x, vol: 750, delayMs: 100 });
+          chatter(23, 2, { x, vol: 220, delayMs: 380 });
+        } else {
+          // A soft clunk on the chord's bass, a warm breath of gas as it seals, the computer's boops.
+          smp('clunk', onBass('clunk', 0.7) * 2, { x, vol: 1100 });
+          sub({ x, vol: 800, lenMs: 220 });
+          smp('hiss', 0.8, { x, vol: 850, delayMs: 120, fixed: true });
+          chatter(23, 2, { x, vol: 220, delayMs: 500 });
         }
-        smp('clunk', onBass('clunk', 0.7) * 2, { x, vol: 1350 });
-        smp('clunk', onBass('clunk', 0.7) * 4 / 3, { x, vol: 1050, delayMs: 95 });
-        smp('hiss', 1, { x, vol: 900, delayMs: 140, fixed: true });
-        chatter(23, 2, { x, vol: 220, delayMs: 500 });
         break;
       case 'startup':
-        // 0-360: ignition, the engine's flare bursting and fading; 360-860: it flickers, relays catching; then the
-        // computer's checks; 360-1800: the reactor charging, full as the ship launches.
+        // 0-360: ignition, the engine's flare; 360-860: it flickers, relays catching; then the computer's checks;
+        // 360-1800: the reactor charging, full as the ship launches.
         if (DEEP()) {
-          // Deep space: the reactor lights with a thoom, heavy relays bang in, the charge builds an octave lower.
           smp('jetdown', 1.3, { x, vol: 850, fixed: true });
           thoom(x, 1000);
           smp('charge', 0.45, { x, vol: 1100, delayMs: 360 });
           [420, 610, 800].forEach((d, k) => smp('clunk', 0.9, { x, vol: 550 + k * 80, delayMs: d }));
+        } else if (mix.scape === 'crystal') {
+          // The light catching: a bright flare of dust, glass ticks with the flicker, a bright quick charge.
+          smp('shimmer', 1.6, { x, vol: 900 });
+          smp('jetdown', 2.6, { x, vol: 700, fixed: true });
+          smp('charge', 0.9, { x, vol: 900, delayMs: 360 });
+          [420, 610, 800].forEach((d, k) => smp('clunk', 2.8, { x, vol: 420 + k * 60, delayMs: d }));
         } else {
-          smp('jetdown', 2, { x, vol: 800, fixed: true });
-          smp('clunk', 1, { x, vol: 700 });
-          sub({ x, vol: 900 });
-          smp('charge', 0.625, { x, vol: 1000, delayMs: 360 });
-          [420, 610, 800].forEach((d, k) => smp('clunk', 1.8, { x, vol: 400 + k * 60, delayMs: d }));
+          // The glow coming up: a soft ignition puff, a warm hum swelling under the charge, soft relays.
+          smp('hiss', 1.2, { x, vol: 700, fixed: true });
+          sub({ x, vol: 800 });
+          tone({ inst: 'tri', hz: bassHz() * 2, x, lenMs: 1500, delayMs: 300, vol: 480, ...adsr(11, null, 13) });
+          smp('charge', 0.625, { x, vol: 950, delayMs: 360 });
+          [420, 610, 800].forEach((d, k) => smp('clunk', 1.4, { x, vol: 380 + k * 50, delayMs: d }));
         }
         chatter(37, Math.max(3, Math.floor(300 / v.chat)), { x, vol: 230, delayMs: 900 });
         break;
       case 'gunCheck': {
         // The gun check: the ship's own shot, quiet, on A and then E ("check, check").
         const inst = bank[ACT]['ping_' + o.ship] ? 'ping_' + o.ship : 'ping_protector';
-        play({ core: ACT, inst, hz: scaleHz(o.n ? 3 : 0) * 2, x, lenMs: 600, vol: 520, reverb: true, prio: 2, noBurst: true, steady: true, tilt: true, ...HOLD });
+        play({ core: ACT, inst, hz: scaleHz(o.n ? 3 : 0) * 2, x, lenMs: 600, vol: 520 * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, tilt: true, ...HOLD });
         break; }
       case 'launch':
-        // 0-550: the launch plume, blasting and fading: the clamps let go, a pssh, the thrusters' blast, a sub hit.
-        smp('clunk', DEEP() ? 0.8 : 1.5, { x, vol: 600 });
-        smp('hiss', DEEP() ? 0.7 : 1.1, { x, vol: 1000, delayMs: 20, fixed: true });
-        smp('jetdown', DEEP() ? 1.05 : 1.5, { x, vol: 1250, fixed: true });
-        if (DEEP()) thoom(x, 1100); else sub({ x, vol: 1100 });
-        // Deep space's thrust has weight (a low blast under it); Crystal's leaves a glint (a glass pair).
-        if (mix.scape === 'deep') play({ core: ACT, inst: 'boom0', hz: bassHz() * 1.5, x, lenMs: 1600, vol: 1000, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
-        if (mix.scape === 'crystal') [10, 13].forEach(st => tone({ inst: 'bleep_bell', hz: scaleHz(st), x, delayMs: 60, lenMs: 70, vol: 300, ...adsr(1, 10, 11) }));
+        // 0-550: the launch plume, blasting and fading.
+        if (DEEP()) {
+          smp('clunk', 0.8, { x, vol: 600 });
+          smp('hiss', 0.7, { x, vol: 1000, delayMs: 20, fixed: true });
+          smp('jetdown', 1.05, { x, vol: 1250, fixed: true });
+          thoom(x, 1100);
+          play({ core: ACT, inst: 'boom0', hz: bassHz() * 1.5, x, lenMs: 1600, vol: 1000 * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        } else if (mix.scape === 'crystal') {
+          // A glass tick lets go, the bright whoosh, a trail of glinting dust.
+          smp('clunk', 2.6, { x, vol: 600 });
+          smp('jetdown', 1.9, { x, vol: 1150, fixed: true });
+          sub({ x, vol: 800, lenMs: 120 });
+          smp('shimmer', 2.2, { x, vol: 700, delayMs: 60 });
+        } else {
+          // The clamps let go softly, a big warm puff of gas, the thrust blooming out.
+          smp('clunk', 1.3, { x, vol: 550 });
+          smp('hiss', 0.9, { x, vol: 1000, delayMs: 20, fixed: true });
+          smp('jetdown', 1.5, { x, vol: 1150, fixed: true });
+          sub({ x, vol: 1000, lenMs: 220 });
+        }
         break;
       case 'carrierOut':
         // The carrier drops away faster and faster (1.8 s): a roar building as it goes, cut as it leaves the screen.
-        smp('jetup', DEEP() ? 0.42 : 0.55, { vol: 850, fixed: true });
-        tone({ inst: 'saw', hz: bassHz() * (DEEP() ? 0.5 : 1), lenMs: 250, vol: 620, ...adsr(9, null, 16) });
+        smp('jetup', DEEP() ? 0.42 : mix.scape === 'crystal' ? 0.7 : 0.55, { vol: 850, fixed: true });
+        tone({ inst: DEEP() ? 'saw' : 'tri', hz: bassHz() * (DEEP() ? 0.5 : 2), lenMs: 250, vol: 620, ...adsr(9, null, 16) });
         break;
       case 'quote':
         // A ship talking: a radio's ksh, three dry blips in the mood's computer voice, and the ksh again as the key lets go.
@@ -1911,7 +1951,8 @@
   // MENU SOUNDS in the SETTINGS window turns these off; the ship's own sounds stay.
   const UI_FIGURES = { open: [[13, 1], [15, 0.8]], close: [[15, 0.9], [13, 0.7]], on: [[13, 1], [18, 0.8]], off: [[18, 0.8], [13, 0.7]],
                        save: [[13, 1], [15, 0.9], [18, 0.85]], tick: [[17, 0.3]], tap: [[15, 0.75]],
-                       listStart: [[10, 0.7], [13, 0.8]], listWork: [[13, 0.5]], listDone: [[13, 1], [15, 0.9], [18, 1]], listFail: [[15, 0.8], [11, 0.7]] };
+                       listStart: [[10, 0.7], [13, 0.8]], listWork: [[13, 0.5]], listDone: [[13, 1], [15, 0.9], [18, 1]], listFail: [[15, 0.8], [11, 0.7]],
+                       scanStart: [[10, 0.8]], scanDone: [[13, 0.9], [17, 1]], scanFail: [[15, 0.8], [11, 0.7]] };
   let lastUi = -1e9, lastTick = -1e9;
   function ui(kind, o = {}) {
     if (!on || !node || mix.ui === false) return;
@@ -1948,10 +1989,22 @@
     if (kind === 'save') { chatter(53, 4, { vol: 200 }); lead = 4 * v.chat; }
     if (kind === 'listStart') { chatter(59, 4, { vol: 200 }); smp('clunk', 1.8, { vol: 380, delayMs: 4 * v.chat }); lead = 5 * v.chat; }
     if (kind === 'listDone') smp('shimmer', 1.6, { vol: 520, delayMs: 2 * v.chat });
+    // A ship scan (scan.js, at least 450 ms before the readout): the computer pings the ship, then reads it as chatter
+    // over the mood's sensor texture: Nebula a soft breath through the gas, Deep space the sonar (its echo comes from
+    // the figure below), Crystal a sweep of glinting dust. The readout lands with a confirm.
+    if (kind === 'scanStart') {
+      chatter(61, Math.max(4, Math.floor(380 / v.chat)), { vol: 190, delayMs: v.chat * 1.5 });
+      if (mix.scape === 'nebula') smp('hiss', 1.6, { vol: 380, delayMs: 30, fixed: true });
+      if (mix.scape === 'crystal') smp('shimmer', 2.4, { vol: 420, delayMs: 30 });
+    }
+    if (kind === 'scanDone' && mix.scape !== 'deep') smp('shimmer', mix.scape === 'crystal' ? 2.2 : 1.6, { vol: 300, delayMs: v.chat });
     // The arrow touching bottom: a soft tap of the clamp under the blip.
     if (kind === 'listWork') smp('clunk', 2.2, { vol: 260, delayMs: lead });
     const len = kind === 'tick' ? 18 : v.chat * 0.75;
-    fig.forEach(([st, g], k) => tone({ hz: scaleHz(st), delayMs: lead + k * v.chat * 1.1, lenMs: len, vol: 450 * g, reverb: v.verb, ...adsr(1, 7, v.ring) }));
+    // Nebula's boops bloom a touch softer; Crystal's bells leave a faint glint of dust on anything bigger than a tick.
+    const att = mix.scape === 'nebula' && kind !== 'tick' ? 3 : 1;
+    fig.forEach(([st, g], k) => tone({ hz: scaleHz(st), delayMs: lead + k * v.chat * 1.1, lenMs: len, vol: 450 * g, reverb: v.verb, ...adsr(att, 7, v.ring) }));
+    if (mix.scape === 'crystal' && kind !== 'tick' && kind !== 'listWork') smp('shimmer', 2.6, { vol: 160, delayMs: lead + 20 });
     // Deep space: the sonar's ping comes back off the hull (the figure again, softer, from the other side), and
     // anything bigger than a tick lands with a low body under it.
     if (DEEP() && kind !== 'tick') {

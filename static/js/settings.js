@@ -16,7 +16,7 @@
   // What a voice is playing (the engine's voice roles) and its light color: the bed's chord and bass,
   // friendlies, baddies, shots and hits, and the ship's and menus' effects.
   const ROLE_RGB = { 1: '80,220,150', 2: '150,120,255', 3: '110,180,255', 5: '255,110,80', 6: '255,205,90', 7: '200,205,220' };
-  const ROLE_KEYS = [[1, 'CHORD'], [2, 'BASS'], [3, 'FRIENDLIES'], [5, 'BADDIES'], [6, 'SHOTS'], [7, 'EFFECTS']];
+  const ROLE_KEYS = [[1, 'CHORD'], [2, 'BASS'], [3, 'FRIENDLIES'], [5, 'BADDIES'], [6, 'SHOTS'], [7, 'FX']];
 
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -110,7 +110,7 @@
     const state = h('span', 'set-state');
     // The chip view dims with the sound, on the audio's own fade times (sound.js FADE_ON_S / FADE_OFF_S).
     let lightsUntil = 0;
-    top.append(h('span', 'set-strong', 'SOUND'), state, pill(pref.on, 'Sound', v => {
+    top.append(h('span', 'set-strong', 'AUDIO'), state, pill(pref.on, 'Audio', v => {
       soundOn(v); paintState();
       chip.classList.toggle('off', !v);
       if (!v) lightsUntil = performance.now() + 650;
@@ -168,7 +168,7 @@
     });
     const legend = h('div', 'set-legend');
     for (const [k, label] of ROLE_KEYS) { const it = h('span', null, label); it.prepend(h('i', 'set-led')); it.firstChild.style.background = `rgb(${ROLE_RGB[k]})`; legend.append(it); }
-    // The spec sheet (chord, chip, reverb, clock, sample memory, output), or 'Sound is off.' once it has faded.
+    // The spec sheet (chord, chip, reverb, clock, sample memory, output), or 'Audio is off.' once it has faded.
     const facts = h('div', 'set-spec');
     const chip = h('div', 'set-chip-live' + (pref.on ? '' : ' off'));
     chip.append(head, ...rows.map(r => r.row), legend, facts);
@@ -191,7 +191,7 @@
       // Lights follow the real chip while it plays, including its fade-out after sound is switched off.
       const S = window.PhSound, running = S.loaded && (pref.on ? S.state() === 'on' : performance.now() < lightsUntil);
       const view = running ? S.chipView() : null;
-      // Off and faded: back to a clean 'Sound is off.' (not the last mood's details, dimmed).
+      // Off and faded: back to a clean 'Audio is off.' (not the last mood's details, dimmed).
       const info = view || (pref.on && S.loaded && S.chipView().spec.length ? S.chipView() : null);
       let n = 0;
       rows.forEach((r, c) => {
@@ -208,7 +208,7 @@
       if (facts.dataset.key !== key) {
         facts.dataset.key = key;
         facts.replaceChildren(...(info ? spec.flatMap(([k, v]) => [h('span', 'set-spec-k', k), h('span', 'set-spec-v', v)])
-                                       : pref.on ? [] : [h('span', 'set-spec-off', 'Sound is off.')]));
+                                       : pref.on ? [] : [h('span', 'set-spec-off', 'Audio is off.')]));
       }
     }
     paint();
@@ -348,13 +348,13 @@
   // Escape closes the window first (before the page's own Escape, which can leave for RETURN_URL).
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) { e.stopPropagation(); e.preventDefault(); close(); } }, true);
 
-  // A tiny tick for any other click on a control in the SETTINGS or HANGAR windows, a moment later so a control's own
+  // A tiny tick for any other click on a control in the SETTINGS or HANGAR windows or a ship scan, a moment later so a control's own
   // sound (a switch, a tab, opening, closing, saving) plays instead.
   document.addEventListener('click', e => {
     const el = e.target.closest && e.target.closest('button, summary, [role="radio"], [role="switch"], input, select, label');
     // Not the mood cards: switching mood is heard as its own crossfade.
-    if (el && !el.closest('.set-scape') && el.closest('#settings-win, #hangar-win')) setTimeout(() => window.PhSound.ui('tick'), 40);
-  });
+    if (el && !el.closest('.set-scape') && el.closest('#settings-win, #hangar-win, .scan-panel')) setTimeout(() => window.PhSound.ui('tick'), 40);
+  }, true); // capture: the scan panel stops its clicks from bubbling
 
   window.PhSettings = { open, close, isOpen };
   window.open2PModal = () => open('players');
