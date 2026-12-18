@@ -824,6 +824,9 @@ async def admin_unlock(request: Request) -> JSONResponse:
     body = await _json_body(request)
     if body is None:
         return _bad_body()
+    # Again after the await: requests that passed the first gate together must not all get a guess.
+    if _admin.blocked(address):
+        return JSONResponse({"error": "too many wrong keys; try again in a few minutes"}, status_code=429)
     token = _admin.check(address, body.get("key"))
     if token is None:
         return JSONResponse({"error": "wrong key"}, status_code=403)
