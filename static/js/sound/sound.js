@@ -612,7 +612,7 @@
   try { saved = JSON.parse(localStorage.getItem('ph_sound_mix') || '{}') || {}; } catch {}
   DEFAULTS = defaultsFor(saved.scape);
   // Only the choices persist (scape, what plays); levels and rooms come from the scape.
-  let mix = { ...DEFAULTS, scape: DEFAULTS.scape, enemies: saved.enemies !== false, friendlies: saved.friendlies !== false };
+  let mix = { ...DEFAULTS, scape: DEFAULTS.scape, enemies: saved.enemies !== false, friendlies: saved.friendlies !== false, ui: saved.ui !== false };
   const scape = () => SCAPES[mix.scape] || SCAPES.nebula;
   // A scape on the N64 runs through a game's sound driver: VADPCM instruments, the RSP resampler and
   // envelope mixer, and the game's own reverb at its own output rate (n64-core.js, decompiled source).
@@ -1685,14 +1685,17 @@
       vol: o.vol, reverb: o.reverb !== false, tilt: true, steady: true, noBurst: true, prio: o.prio ?? (core === AMB ? 1 : 2),
       adsr1: o.adsr1, adsr2: o.adsr2 });
   }
-  // One of the system samples at a speed (1 = as made); the noise ones also run at the mood's pace.
+  // One of the system samples at a speed (1 = as made). The noise ones also run at the mood's pace, except where
+  // the timing follows an animation (fixed).
   function smp(inst, speed, o = {}) {
-    const sp = speed * (FXNAT[inst] === 440 ? fxv().air : 1);
+    const sp = speed * (FXNAT[inst] === 440 && !o.fixed ? fxv().air : 1);
     return play({ core: ACT, inst, hz: FXNAT[inst] * sp, x: o.x ?? 0.5, lenMs: FXLEN[inst] * 1000 / sp + 30, delayMs: o.delayMs || 0,
       vol: o.vol, reverb: o.reverb !== false, prio: 2, noBurst: true, steady: true, ...HOLD });
   }
   // The speed that puts a pitched sample (the buzz, the clamp) on the chord's bass, in the octave from lo to 2 lo.
   const onBass = (inst, lo) => { let sp = bassHz() / FXNAT[inst]; while (sp < lo) sp *= 2; while (sp >= lo * 2) sp /= 2; return sp; };
+  // A sub hit on the chord's bass: a sine with a fast fall, felt more than heard.
+  const sub = (o = {}) => tone({ inst: 'sine', hz: bassHz() * (o.oct || 2), x: o.x ?? 0.5, lenMs: o.lenMs || 160, delayMs: o.delayMs || 0, vol: o.vol || 1000, ...adsr(2, o.decay || 10, 11) });
   // Computer chatter: quick dry bleeps on the domains' notes, in a fixed pattern per seed, so each moment has its own.
   function chatter(seed, count, o = {}) {
     const v = fxv(), r = rng(seed);
@@ -1701,46 +1704,59 @@
         lenMs: v.chat * 0.6, vol: (o.vol || 260) * (0.75 + 0.25 * r()), reverb: false, ...adsr(1, 6, 6) });
     }
   }
+  // Each one follows its animation in game.js (times in ms from the moment the state changes).
   function fx(kind, o = {}) {
     if (!on || !node || !allow('fx', 12)) return;
-    const x = o.x ?? 0.5;
+    const x = o.x ?? 0.5, v = fxv();
     tapEv({ kind: 'fx', fx: kind });
     switch (kind) {
       case 'warpOut':
-        // Gone: a jet building to its peak as the ship dematerializes in a shimmer, with a blip of chatter.
-        smp('jetup', 1.4, { x, vol: 1000 });
-        smp('shimmer', 1.3, { x, vol: 900 });
-        chatter(11, 3, { x, vol: 200 });
+        // 0: the flash and shockwave, a jump engine firing: a deep blast on the chord's bass, a crack, a metal
+        // chunk, and the sub; 120-300: the streak away, a roar tearing off, the ship breaking up in a shimmer.
+        play({ core: ACT, inst: 'boom1', hz: bassHz() * 2, x, lenMs: 1800, vol: 1700, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        smp('hiss', 2.6, { x, vol: 1100, fixed: true });
+        smp('clunk', 0.5, { x, vol: 950 });
+        sub({ x, oct: 1, lenMs: 260, vol: 1500, decay: 11 });
+        smp('jetdown', 1.25, { x, vol: 1250, delayMs: 60, fixed: true });
+        smp('shimmer', 1.5, { x, vol: 750, delayMs: 100 });
         break;
       case 'warpIn':
-        // Here: the shimmer gathering into the new ship, a short roar past, and a low thump as it settles.
-        smp('shimmer', 0.9, { x, vol: 950 });
-        smp('jetdown', 1.6, { x, vol: 700 });
-        tone({ inst: 'sine', hz: bassHz() * 2, x, lenMs: 140, vol: 950, ...adsr(2, 10, 11) });
+        // 0-250: the streak racing in, a roar building to the arrival; 250: the ship lands with a chunk, a sub
+        // hit, and the vents; 200-475: it materializes in the shimmer.
+        smp('jetup', 2.4, { x, vol: 1100, fixed: true });
+        smp('shimmer', 1.2, { x, vol: 900, delayMs: 200 });
+        smp('clunk', 0.7, { x, vol: 1000, delayMs: 250 });
+        sub({ x, vol: 1200, delayMs: 250 });
+        smp('hiss', 1.6, { x, vol: 550, delayMs: 270, fixed: true });
         break;
       case 'powerDown':
-        // Systems off: the supply failing, gating slower and darker until a relay clicks, then the vents let go.
-        smp('powerdn', onBass('powerdn', 0.7), { x, vol: 1100 });
-        smp('hiss', 0.8, { x, vol: 500, delayMs: 750 });
+        // 0-800: the supply failing as the engine flickers out, its relay clicking at 800 as the ship goes dark;
+        // then the vents let go.
+        smp('powerdn', 1, { x, vol: 1100 });
+        smp('hiss', 0.9, { x, vol: 500, delayMs: 820, fixed: true });
         break;
       case 'carrierIn':
-        // The carrier rising into view: its reactor growling up slow and deep under a long rising jet, and its hull's drone.
-        smp('charge', onBass('charge', 0.4), { vol: 1100 });
-        smp('jetup', 0.5, { vol: 800, delayMs: 700 });
-        tone({ inst: 'saw', hz: bassHz(), lenMs: 2000, vol: 480, ...adsr(15, null, 15) });
+        // The carrier rises fast and settles slow (2.2 s): a big roar that fades as it slows, over its reactor's hum.
+        smp('jetdown', 0.42, { vol: 1050, fixed: true });
+        tone({ inst: 'saw', hz: bassHz(), lenMs: 2400, vol: 520, ...adsr(8, null, 15) });
+        sub({ oct: 1, lenMs: 2400, vol: 700, decay: 15 });
         break;
       case 'dock':
-        // Clamped in: two clunks on the chord's bass, the hydraulics sealing, and the computer confirming.
+        // The moment the ship reaches its bay: two clunks on the chord's bass, the hydraulics sealing, the computer confirming.
         smp('clunk', onBass('clunk', 0.7) * 2, { x, vol: 1350 });
         smp('clunk', onBass('clunk', 0.7) * 4 / 3, { x, vol: 1050, delayMs: 95 });
-        smp('hiss', 1, { x, vol: 900, delayMs: 140 });
+        smp('hiss', 1, { x, vol: 900, delayMs: 140, fixed: true });
         chatter(23, 2, { x, vol: 220, delayMs: 500 });
         break;
       case 'startup':
-        // Systems on: the reactor charging, three relays closing as each system comes up, then the computer running its checks.
-        smp('charge', onBass('charge', 0.6), { x, vol: 1000 });
-        [300, 650, 1000].forEach((d, k) => smp('clunk', 1.8, { x, vol: 420 + k * 60, delayMs: d }));
-        chatter(37, 6, { x, vol: 230, delayMs: 1100 });
+        // 0-360: ignition, the engine's flare bursting and fading; 360-860: it flickers, relays catching; then the
+        // computer's checks; 360-1800: the reactor charging, full as the ship launches.
+        smp('jetdown', 2, { x, vol: 800, fixed: true });
+        smp('clunk', 1, { x, vol: 700 });
+        sub({ x, vol: 900 });
+        smp('charge', 0.625, { x, vol: 1000, delayMs: 360 });
+        [420, 610, 800].forEach((d, k) => smp('clunk', 1.8, { x, vol: 400 + k * 60, delayMs: d }));
+        chatter(37, Math.max(3, Math.floor(300 / v.chat)), { x, vol: 230, delayMs: 900 });
         break;
       case 'gunCheck': {
         // The gun check: the ship's own shot, quiet, on A and then E ("check, check").
@@ -1748,42 +1764,52 @@
         play({ core: ACT, inst, hz: scaleHz(o.n ? 3 : 0) * 2, x, lenMs: 600, vol: 520, reverb: true, prio: 2, noBurst: true, steady: true, tilt: true, ...HOLD });
         break; }
       case 'launch':
-        // Away: the clamps let go with a pssh, the jet fires, a push on the bass, and the thrusters' roar trails behind.
+        // 0-550: the launch plume, blasting and fading: the clamps let go, a pssh, the thrusters' blast, a sub hit.
         smp('clunk', 1.5, { x, vol: 600 });
-        smp('hiss', 1.1, { x, vol: 1000, delayMs: 30 });
-        smp('jetup', 1, { x, vol: 1100 });
-        smp('jetdown', 0.55, { x, vol: 800, delayMs: 450 });
-        tone({ inst: 'sine', hz: bassHz() * 2, x, lenMs: 160, vol: 1000, ...adsr(2, 9, 11) });
+        smp('hiss', 1.1, { x, vol: 1000, delayMs: 20, fixed: true });
+        smp('jetdown', 1.5, { x, vol: 1250, fixed: true });
+        sub({ x, vol: 1100 });
         break;
       case 'carrierOut':
-        // The carrier dropping away: its drone fading under a long roar going past.
-        smp('jetdown', 0.45, { vol: 750 });
+        // The carrier drops away faster and faster (1.8 s): a roar building as it goes, cut as it leaves the screen.
+        smp('jetup', 0.55, { vol: 850, fixed: true });
         tone({ inst: 'saw', hz: bassHz(), lenMs: 250, vol: 620, ...adsr(9, null, 16) });
         break;
       case 'quote':
         // A ship talking: a radio's ksh, three dry blips, and the ksh again as the key lets go.
         smp('hiss', 2.2, { x, vol: 320, reverb: false });
-        [10, 8, 10].forEach((st, k) => tone({ inst: 'specsq', hz: scaleHz(st) * (fxv().shift ? 2 : 1), x, delayMs: 60 + k * 65, lenMs: 35, vol: 240, reverb: false, ...adsr(2, 8, 9) }));
+        [10, 8, 10].forEach((st, k) => tone({ inst: 'specsq', hz: scaleHz(st) * (v.shift ? 2 : 1), x, delayMs: 60 + k * 65, lenMs: 35, vol: 240, reverb: false, ...adsr(2, 8, 9) }));
         smp('hiss', 2.6, { x, vol: 220, reverb: false, delayMs: 270 });
         break;
     }
   }
-  // The menus and windows: the computer's own bleeps, short and dry. Open steps up, close steps down, on jumps up,
-  // off comes down, a plain tap is one, and saving a ship runs a little chatter before the confirm.
+  // The menus, windows, and list updates: the computer's own bleeps, short and dry. Open steps up, close steps down,
+  // on jumps up, off comes down, a tick is one tiny blip, saving a ship runs a little chatter before the confirm.
+  // A list update starts with chatter and a relay, ticks over while it works, and confirms with a shimmer when done.
+  // MENU SOUNDS in the SETTINGS window turns these off; the ship's own sounds stay.
   const UI_FIGURES = { open: [[13, 1], [15, 0.8]], close: [[15, 0.9], [13, 0.7]], on: [[13, 1], [18, 0.8]], off: [[18, 0.8], [13, 0.7]],
-                       save: [[13, 1], [15, 0.9], [18, 0.85]], tap: [[15, 0.75]] };
-  let lastUi = -1e9;
+                       save: [[13, 1], [15, 0.9], [18, 0.85]], tick: [[17, 0.5]], tap: [[15, 0.75]],
+                       listStart: [[10, 0.7], [13, 0.8]], listWork: [[15, 0.4], [13, 0.35]], listDone: [[13, 1], [15, 0.9], [18, 1]], listFail: [[15, 0.8], [11, 0.7]] };
+  let lastUi = -1e9, lastTick = -1e9;
   function ui(kind) {
-    // Two at once (a menu closing as the window it opened appears) play as one.
-    if (!on || !node || performance.now() - lastUi < 120 || !allow('ui', 8)) return;
-    lastUi = performance.now();
-    const v = fxv(), fig = UI_FIGURES[kind] || UI_FIGURES.tap, lead = kind === 'save' ? 4 * v.chat : 0;
+    if (!on || !node || mix.ui === false) return;
+    // A tick never doubles up with anything; the others only skip a repeat of their own kind (a menu closing as the window it opened appears).
+    const now = performance.now();
+    if (kind === 'tick' ? now - Math.max(lastUi, lastTick) < 120 : now - lastUi < 120) return;
+    if (!allow('ui', 10)) return;
+    if (kind === 'tick') lastTick = now; else lastUi = now;
+    const v = fxv(), fig = UI_FIGURES[kind] || UI_FIGURES.tap;
+    let lead = 0;
     tapEv({ kind: 'ui', ui: kind });
-    if (kind === 'save') chatter(53, 4, { vol: 200 });
-    fig.forEach(([st, g], k) => tone({ hz: scaleHz(st), delayMs: lead + k * v.chat * 1.1, lenMs: v.chat * 0.75, vol: 450 * g, reverb: false, ...adsr(1, 7, 7) }));
+    if (kind === 'save') { chatter(53, 4, { vol: 200 }); lead = 4 * v.chat; }
+    if (kind === 'listStart') { chatter(59, 4, { vol: 200 }); smp('clunk', 1.8, { vol: 380, delayMs: 4 * v.chat }); lead = 5 * v.chat; }
+    if (kind === 'listDone') smp('shimmer', 1.6, { vol: 520, delayMs: 2 * v.chat });
+    const len = kind === 'tick' ? 18 : v.chat * 0.75;
+    fig.forEach(([st, g], k) => tone({ hz: scaleHz(st), delayMs: lead + k * v.chat * 1.1, lenMs: len, vol: 450 * g, reverb: false, ...adsr(1, 7, 7) }));
   }
-  // The boot: when sound starts fresh (turned on, or remembered and starting after the splash), the ship's computer
-  // comes up: a run of chatter, the reactor charging, and the shimmer of everything coming online over a low thump.
+  function setMenuSounds(v) { mix.ui = !!v; saveMix(); }
+  // The boot: each time sound comes on, the ship's computer comes up: a run of chatter, the reactor charging, and
+  // the shimmer of everything coming online over a low thump.
   function boot() {
     if (!on || !node) return;
     const v = fxv(), sp = onBass('charge', 0.7), at = 10 * v.chat, full = at + FXLEN.charge * 1000 / sp;
@@ -1791,7 +1817,7 @@
     chatter({ nebula: 61, deep: 67, crystal: 71 }[mix.scape] || 61, 10, { vol: 230 });
     smp('charge', sp, { vol: 900, delayMs: at });
     smp('shimmer', 1, { vol: 850, delayMs: full - 80 });
-    tone({ inst: 'sine', hz: bassHz() * 2, lenMs: 200, vol: 900, delayMs: full - 60, ...adsr(2, 11, 12) });
+    sub({ lenMs: 200, vol: 900, delayMs: full - 60, decay: 11 });
   }
 
   // ── Start, stop, and the SETTINGS window's controls ─────────────────────
@@ -2052,7 +2078,7 @@
     const ms = ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000;
     return ms > 0 ? Math.min(400, ms) : 0;
   }
-  window.PhSound = { ship, shot, boom, missile, drone, fx, ui, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
+  window.PhSound = { ship, shot, boom, missile, drone, fx, ui, setMenuSounds, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
     setOn, state, setVolume, setPlays, chipView, scape: () => mix.scape, loaded: true,
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
     setScape,

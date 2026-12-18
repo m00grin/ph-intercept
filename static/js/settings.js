@@ -4,7 +4,7 @@
 // It also owns sound's on/off. The sound engine (sound.js and the chip files it loads) is only
 // downloaded once someone turns sound on; until then window.PhSound is the no-op stub below.
 (function () {
-  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, fx() {}, ui() {}, ahead() { return 0; } };
+  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, fx() {}, ui() {}, setMenuSounds() {}, ahead() { return 0; } };
 
   const SOUND_SRC = '/static/js/sound/sound.js?v=' + encodeURIComponent((document.currentScript && document.currentScript.dataset.soundV) || '1');
   const SCAPES = [
@@ -24,7 +24,7 @@
   // choices (scape, what plays); written here too while the engine isn't loaded.
   const pref = Object.assign({ on: false, db: 0 }, read('ph_sound', {}));
   pref.db = Math.max(VOL_MIN, Math.min(0, Math.round(+pref.db || 0)));
-  const mixPref = () => Object.assign({ scape: 'nebula', enemies: true, friendlies: true }, read('ph_sound_mix', {}));
+  const mixPref = () => Object.assign({ scape: 'nebula', enemies: true, friendlies: true, ui: true }, read('ph_sound_mix', {}));
   const setMixPref = patch => write('ph_sound_mix', Object.assign(read('ph_sound_mix', {}), patch));
 
   let engine = null;
@@ -148,7 +148,12 @@
     const plays = () => { if (window.PhSound.loaded) window.PhSound.setPlays(enemies, friendlies); else setMixPref({ enemies, friendlies }); };
     const r1 = h('div', 'set-row'); r1.append(h('span', null, 'BADDIES'), pill(enemies, 'Baddies', v => { enemies = v; plays(); }));
     const r2 = h('div', 'set-row'); r2.append(h('span', null, 'FRIENDLIES'), pill(friendlies, 'Friendlies', v => { friendlies = v; plays(); }));
-    body.append(r1, r2, h('div', 'set-hr'));
+    // Menu sounds: the clicks, windows, and list updates. The ship's own sounds stay either way.
+    const r3 = h('div', 'set-row'); r3.append(h('span', null, 'MENU SOUNDS'), pill(saved.ui !== false, 'Menu sounds', v => {
+      if (window.PhSound.loaded) window.PhSound.setMenuSounds(v); else setMixPref({ ui: v });
+      if (v) window.PhSound.ui('on'); // the switch's own sound was held while menu sounds were off
+    }));
+    body.append(r1, r2, r3, h('div', 'set-hr'));
 
     // Hardware: one light per hardware voice, lit by its real envelope level and colored by
     // what it's playing right now.
@@ -340,6 +345,13 @@
   const isOpen = () => !!overlay && overlay.classList.contains('open');
   // Escape closes the window first (before the page's own Escape, which can leave for RETURN_URL).
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) { e.stopPropagation(); e.preventDefault(); close(); } }, true);
+
+  // A tiny tick for any other click on a control in the SETTINGS or HANGAR windows, a moment later so a control's own
+  // sound (a switch, a tab, opening, closing, saving) plays instead.
+  document.addEventListener('click', e => {
+    const el = e.target.closest && e.target.closest('button, summary, [role="radio"], [role="switch"], input, select, label');
+    if (el && el.closest('#settings-win, #hangar-win')) setTimeout(() => window.PhSound.ui('tick'), 40);
+  });
 
   window.PhSettings = { open, close, isOpen };
   window.open2PModal = () => open('players');

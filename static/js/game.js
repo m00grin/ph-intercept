@@ -685,11 +685,17 @@
     const now = {
       w1: P1.warpState, w2: P2.warpState, pw: shipPowerState, c1: P1.carrierState, c2: P2.carrierState,
       g10: P1.gunCheckFiredAt[0], g11: P1.gunCheckFiredAt[1], g20: P2.gunCheckFiredAt[0], g21: P2.gunCheckFiredAt[1],
-      s2: P2.startupAt, l2: P2.launchAt, d2: P2.powerdownAt, q1: P1.shipQuote, q2: P2.shipQuote,
+      s2: P2.startupAt, l2: P2.launchAt, d2: P2.powerdownAt, q1: P1.shipQuote, q2: P2.shipQuote, gv1: P1.gravityState, gv2: P2.gravityState,
+      // Docked: the carrier has settled and the ship has reached its bay (it glides in after the carrier stops).
+      dk1: P1.carrierState === 'present' && (shipPowerState === 'down' || shipPowerState === 'startup')
+        && Math.abs(P1.shipY - (P1.carrierRestY + (CARRIER_SHIP_ORDER.indexOf(P1.currentShip) >= 0 ? CARRIER_BAY_DY[CARRIER_SHIP_ORDER.indexOf(P1.currentShip)] : 0))) < 3,
+      gvWork: 0,
       menu: !!(settingsMenuOpen || bgMenuOpen || P1.shieldMenuOpen || P1.shipMenuOpen || P2.shieldMenuOpen || P2.shipMenuOpen),
     };
     const was = _sfx; _sfx = now;
     if (!was || !S.fx || !W) return;
+    now.gvWork = was.gvWork;
+    now.dkOnce = now.c1 === 'present' && (was.dkOnce || now.dk1);
     const fx = (k, o) => S.fx(k, o), p1 = { x: P1.shipX / W }, p2 = { x: P2.shipX / W }, two = _p2ShipVisible;
     if (now.w1 !== was.w1 && now.w1 !== 'none') fx(now.w1 === 'out' ? 'warpOut' : 'warpIn', p1);
     if (two && now.w2 !== was.w2 && now.w2 !== 'none') fx(now.w2 === 'out' ? 'warpOut' : 'warpIn', p2);
@@ -704,7 +710,7 @@
     for (const [c, w, p] of [[now.c1, was.c1, p1], [two ? now.c2 : was.c2, was.c2, p2]]) {
       if (c === w) continue;
       if (c === 'arriving') fx('carrierIn');
-      else if (c === 'present' && w === 'arriving') fx('dock', p);
+      else if (c === 'present' && w === 'arriving' && p === p2) fx('dock', p);
       else if (c === 'leaving') fx('carrierOut');
     }
     if (now.g10 && now.g10 !== was.g10) fx('gunCheck', { ...p1, n: 0, ship: P1.currentShip });
@@ -713,7 +719,16 @@
     if (two && now.g21 && now.g21 !== was.g21) fx('gunCheck', { ...p2, n: 1, ship: P2.currentShip });
     if (now.q1 && now.q1 !== was.q1) fx('quote', p1);
     if (now.q2 && now.q2 !== was.q2) fx('quote', p2);
+    if (now.dk1 && !was.dkOnce) fx('dock', p1);
     if (now.menu !== was.menu && S.ui) S.ui(now.menu ? 'open' : 'close');
+    // A list update: started, ticking over every 1.5 s while it works, then done (or given up).
+    for (const [g, w] of [[now.gv1, was.gv1], [two ? now.gv2 : was.gv2, was.gv2]]) {
+      if (g === w) continue;
+      if (g === 'updating') { S.ui('listStart'); now.gvWork = performance.now(); }
+      else if (g === 'done') S.ui('listDone');
+      else if (w === 'updating') S.ui('listFail');
+    }
+    if ((now.gv1 === 'updating' || (two && now.gv2 === 'updating')) && performance.now() - now.gvWork > 1500) { now.gvWork = performance.now(); S.ui('listWork'); }
   }
 
   function initWarpOut(P, nextShip) {
@@ -4183,6 +4198,8 @@
   }
   window.addEventListener('pointermove', _onHudPointer, { passive: true });
   window.addEventListener('pointerdown', _onHudPointer, { passive: true });
+  // A tiny tick for a click inside an open menu, a moment later so a menu opening or closing plays its own sound instead.
+  canvas.addEventListener('click', () => { if (_sfx && _sfx.menu) setTimeout(() => window.PhSound.ui('tick'), 40); });
 
   // The settings button sits above the canvas (z-index 16) and captures pointer events,
   // so canvas mousemove never fires while hovering it.
