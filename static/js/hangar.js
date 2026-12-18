@@ -766,7 +766,8 @@
     // Tab stays inside the window (it's modal: the game underneath can't be reached).
     if (e.key === 'Tab') {
       const stops = [...win.querySelectorAll('button, input, textarea, summary, canvas[tabindex], [tabindex="0"]')]
-        .filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent !== null);
+        .filter(x => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length
+          && !(x.closest('details:not([open])') && x.tagName !== 'SUMMARY'));
       if (!stops.length) return;
       const first = stops[0], last = stops[stops.length - 1], at = document.activeElement;
       if (e.shiftKey && (at === first || !win.contains(at) || at === win)) { e.preventDefault(); last.focus(); }
