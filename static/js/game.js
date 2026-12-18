@@ -143,7 +143,7 @@
     if (crtEnabled && document.body) document.body.classList.add('crt-on');
   })();
   // With HIDE_DOMAIN the server sends opaque tokens: never draw them, but keep the stored preference.
-  const _domainPref = showDomain;
+  let _domainPref = showDomain;
   if (window.HIDE_DOMAIN) showDomain = false;
   function _saveDisplaySettings() {
     const domain = window.HIDE_DOMAIN ? _domainPref : showDomain;
@@ -217,7 +217,7 @@
   let _p2BottomEntry = false;   // true when ship enters from bottom (suppress rip-in trail)
   let _p2SnapReveal = false;    // true on page-load refresh: snap P2 ship to position, no animation
 
-  // 'protector'|'falcon'|'swordfish'|'enterprise'|'serenity'|'normandy'|'pes'
+  // 'protector'|'falcon'|'swordfish'|'arwing'|'enterprise'|'serenity'|'normandy'|'pes'
   // 'none' | 'out' | 'in'
   const WARP_OUT_DUR = 300;
   const WARP_IN_DUR = 500;
@@ -304,17 +304,7 @@
   let shipClickTimes = [];    // recent ship-click times, windowed for quintuple-click detection
   // Overshoot easing: settles past the target then eases back, for the "boing".
   function _easeOutBack(x) { const c1 = 2.2, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); }
-  const SHIP_QUOTES = {
-    protector:  ["Never give up, never surrender!", "By Grabthar's hammer, by the suns of Warvan, you shall be avenged.", "EXPLAIN.", "I'm just the guy who dies in episode 3!", "Can you form some sort of rudimentary lathe?", "Are you enjoying your Kep-mok blood ticks, Dr. Lazarus?", "It's all real."],
-    falcon:     ["Never tell me the odds!", "I'd just as soon kiss a Wookiee.", "BUT SIR!!", "I am a Jedi, like my father before me.", "I can fly anything.", "It's not my fault!", "Shut him up or shut him down!"],
-    swordfish:  ["Bang.", "Whatever happens, happens.", "I'm not going there to die. I'm going to find out if I'm really alive.", "I'm not a bounty hunter for the money.", "I love a man who can cook.", "Ed and Ein are hungry!"],
-    enterprise: ["THERE ARE FOUR LIGHTS!", "Good tea, nice house.", "Shaka, when the walls fell.", "Will you.. Please... Sit down?", "Live long and prosper.", "The needs of the many outweigh the needs of the few, or the one.", "He's dead, Jim.", "Risk is our business.", "Fascinating."],
-    serenity:   ["Time for some thrilling heroics.", "I am a leaf on the wind. Watch how I soar.", "Curse your sudden but inevitable betrayal!", "Also, I can kill you with my brain."],
-    normandy:   ["Just because I like you doesn't mean I won't kill you.", "I'm Commander Shepard, and this is my favorite store on the Citadel.", "I should go.", "You big stupid jellyfish!", "Does this unit have a soul?", "Emergency... Induction... Port.", "I've had enough of your snide insinuations!"],
-    pes:        ["Good news everyone!", "I don't want to live on this planet anymore.", "Shut up and take my money!", "I did do the nasty in the pasty."],
-    inbound:    ["[coming soon.]"],
-  };
-  Object.assign(SHIP_QUOTES, CustomShips.quotes());
+  const SHIP_QUOTES = Ships.quotes();
   function _secsUntilMidnight() {
     const now = new Date(), midnight = new Date(now);
     midnight.setHours(24, 0, 0, 0);
@@ -351,22 +341,23 @@
     ['rgba(190,60,255,1)', 'rgba(190,60,255,0.35)', 'rgba(255,210,50,0.9)', 'rgba(255,175,30,0.6)'],
   ];
   // Draws one nacelle engine exhaust flame centered at (x, base).
+  const flareInk = Ships.flareInk;
   function drawEngineFlare(x, base, ft, wScale = 1, lScale = wScale, taper = 0.6, shape = 'arch', wobble = 1, col = null) {
-    const fire = col === 'fire';
+    const k = flareInk(col);
     const l = (21 + 2 * Math.sin(ft * 1.9) + 1.5 * Math.sin(ft * 3.1 + 0.7)) * lScale;
     const fw = (3.5 + 0.4 * wobble * Math.sin(ft * 2.7 + 0.3)) * wScale;
     const og = ctx.createRadialGradient(x, base + l * 0.3, 0, x, base + l * 0.3, l * 0.7);
-    og.addColorStop(0, fire ? 'rgba(255,100,30,0.22)' : 'rgba(80,140,255,0.22)');
-    og.addColorStop(1, fire ? 'rgba(180,30,0,0)'      : 'rgba(40,80,255,0)');
+    og.addColorStop(0, k[0]);
+    og.addColorStop(1, k[1]);
     ctx.fillStyle = og;
     ctx.beginPath(); ctx.ellipse(x, base + l * 0.3, l * 0.35, l * 0.7, 0, 0, Math.PI * 2); ctx.fill();
     const fg = ctx.createLinearGradient(x, base, x, base + l);
-    fg.addColorStop(0,    fire ? 'rgba(255,160,80,0)'    : 'rgba(150,200,255,0)');
-    fg.addColorStop(0.12, fire ? 'rgba(255,160,80,0.70)' : 'rgba(150,200,255,0.70)');
-    fg.addColorStop(0.4,  fire ? 'rgba(220,80,20,0.55)'  : 'rgba(70,120,255,0.55)');
-    fg.addColorStop(1,    fire ? 'rgba(180,30,0,0)'       : 'rgba(40,80,255,0)');
+    fg.addColorStop(0,    k[2]);
+    fg.addColorStop(0.12, k[3]);
+    fg.addColorStop(0.4,  k[4]);
+    fg.addColorStop(1,    k[5]);
     ctx.fillStyle = fg;
-    ctx.shadowColor = fire ? 'rgba(255,100,30,0.3)' : 'rgba(80,140,255,0.3)'; ctx.shadowBlur = 8;
+    ctx.shadowColor = k[6]; ctx.shadowBlur = 8;
     ctx.beginPath();
     if (shape === 'column') {
       ctx.moveTo(x - fw, base);
@@ -380,9 +371,9 @@
     }
     ctx.closePath(); ctx.fill(); ctx.shadowBlur = 0;
     const ig = ctx.createLinearGradient(x, base, x, base + l * 0.5);
-    ig.addColorStop(0,    fire ? 'rgba(255,235,200,0)'    : 'rgba(210,235,255,0)');
-    ig.addColorStop(0.15, fire ? 'rgba(255,235,200,0.90)' : 'rgba(210,235,255,0.90)');
-    ig.addColorStop(1,    fire ? 'rgba(255,180,100,0)'    : 'rgba(160,205,255,0)');
+    ig.addColorStop(0,    k[7]);
+    ig.addColorStop(0.15, k[8]);
+    ig.addColorStop(1,    k[9]);
     ctx.fillStyle = ig;
     ctx.beginPath();
     ctx.moveTo(x - fw * 0.3, base);
@@ -578,13 +569,30 @@
   }
   // A locked shot's sound goes out early by the output latency (beam and lasers hit at once, so the
   // explosion too). Seeker volleys keep their sound at launch: it follows bolts that don't exist yet.
-  function shotStyle(ent) {
-    if (!ent.style) ent.style = Math.min(ent.count, 3) >= 3 ? (Math.random() < 0.5 ? 'beam' : 'seeker') : 'laser';
+  function shotStyle(ent, P) {
+    if (!ent.style) ent.style = Math.min(ent.count, 3) >= 3
+      ? (!shipGuns(P.currentShip).fire.seeker.length ? 'beam' : Math.random() < 0.5 ? 'beam' : 'seeker') : 'laser';
     return ent.style;
+  }
+  // Shot colors: by threat size, unless the gun was given its own in the hangar.
+  const LASER_INK = [null, ['#4fffaa', 'rgba(80,255,160,0.8)'], ['#00ddff', 'rgba(0,200,255,0.8)'], ['#ffdd44', 'rgba(255,200,40,0.8)']];
+  const MUZZLE_INK = [null, ['rgba(100,255,175,0.9)', 'rgba(100,255,175,0.7)'], ['rgba(0,220,255,0.9)', 'rgba(0,200,255,0.7)'], ['rgba(255,220,70,0.9)', 'rgba(255,195,30,0.7)']];
+  const SEEKER_INK = { trail: 'rgba(255,180,20,0.45)', trailGlow: 'rgba(255,160,0,0.6)', core: '#ffee66', coreGlow: 'rgba(255,220,60,0.9)',
+                       head: 'rgba(255,200,60,0.85)', headGlow: 'rgba(255,180,0,0.9)', ring: 'rgba(255,230,100,0.9)', ringGlow: 'rgba(255,200,40,0.8)' };
+  const _inkCache = new Map();
+  function gunInk(kind, gun, tier) {
+    const rgb = gun && gun.color;
+    if (!rgb) return kind === 'seeker' ? SEEKER_INK : (kind === 'laser' ? LASER_INK : MUZZLE_INK)[Math.min(tier, 3)];
+    const k = kind + rgb;
+    if (!_inkCache.has(k)) _inkCache.set(k, kind === 'laser' ? [`rgb(${rgb})`, `rgba(${rgb},0.8)`]
+      : kind === 'muzzle' ? [`rgba(${rgb},0.9)`, `rgba(${rgb},0.7)`]
+      : { trail: `rgba(${rgb},0.45)`, trailGlow: `rgba(${rgb},0.6)`, core: `rgb(${rgb})`, coreGlow: `rgba(${rgb},0.9)`,
+          head: `rgba(${rgb},0.85)`, headGlow: `rgba(${rgb},0.9)`, ring: `rgba(${rgb},0.9)`, ringGlow: `rgba(${rgb},0.8)` });
+    return _inkCache.get(k);
   }
   function preSound(P, ent) {
     ent.preTried = true;
-    if (shotStyle(ent) === 'seeker') return;
+    if (shotStyle(ent, P) === 'seeker') return;
     ent.preSounded = true;
     const tier = Math.min(ent.count, 3);
     window.PhSound.boom(ent.domain, ent.x / W, P === P2 ? 2 : 1);
@@ -597,46 +605,45 @@
     const now = performance.now();
     const tier = Math.min(ent.count, 3);
     let seekerFire = false;
+    const ship = shipGuns(P.currentShip), plan = ship.fire;
     if (tier >= 3) {
-      if (shotStyle(ent) === 'beam') {
-        // Beam style - triple spread from left gun, nose, right gun
+      if (shotStyle(ent, P) === 'beam') {
+        // Beam style - a spread from every laser and beam gun, left to right
         ent.state = 'shot';
         const sp = 10;
-        P.lasers.push({ side: 0, tier, x1: ent.x - sp, y1: ent.y, born: now });
-        P.lasers.push({ side: 2, tier, x1: ent.x,      y1: ent.y, born: now });
-        P.lasers.push({ side: 1, tier, x1: ent.x + sp, y1: ent.y, born: now });
+        plan.beam.forEach((gun, i) => P.lasers.push({ gun, tier, x1: ent.x + plan.beamSpread[i] * sp, y1: ent.y, born: now }));
       } else {
-        // Seeker style - 5 rapid bolts from nose gun, each arcing a different path to target
+        // Seeker style - 5 rapid bolts from the seeker guns in turn, each arcing a different path to target
         // Delay explosion until the last bolt arrives (born offset 4*30 + dur 210 = 330ms)
         seekerFire = true;
         ent.state = 'seeker-incoming';
         ent.detonateAt = now + 330;
-        const gtp0 = shipGunTipPos(P.currentShip, Math.round(P.shipX), Math.round(P.shipY));
-        const sx0 = gtp0.nx, sy0 = gtp0.ny;
+        const shx = Math.round(P.shipX), shy = Math.round(P.shipY);
         const tx = ent.x, ty = ent.y;
-        const ddx = tx - sx0, ddy = ty - sy0, ddist = Math.hypot(ddx, ddy) || 1;
-        const px = -ddy / ddist, py = ddx / ddist; // unit perpendicular to path
-        const midX = (sx0 + tx) / 2, midY = (sy0 + ty) / 2;
         const offsets = [-52, 38, -24, 58, -10];
         for (let bi = 0; bi < offsets.length; bi++) {
+          const gun = plan.seeker[bi % plan.seeker.length], g = ship.guns[gun];
+          const sx0 = shx + g.x, sy0 = shy + g.y;
+          const ddx = tx - sx0, ddy = ty - sy0, ddist = Math.hypot(ddx, ddy) || 1;
+          const px = -ddy / ddist, py = ddx / ddist; // unit perpendicular to path
+          const midX = (sx0 + tx) / 2, midY = (sy0 + ty) / 2;
           const off = offsets[bi] + (Math.random() - 0.5) * 18;
-          P.lasers.push({ style: 'seeker', tier, target: ent,
+          P.lasers.push({ style: 'seeker', gun, tier, target: ent,
                         x0: sx0, y0: sy0, x1: tx, y1: ty,
                         cpx: midX + px * off, cpy: midY + py * off,
                         born: now + bi * 30, dur: 210 });
         }
       }
     } else if (tier === 2) {
-      // Double: both wing guns converge on target
+      // Double: every laser gun converges on target
       ent.state = 'shot';
-      P.lasers.push({ side: 0, tier, x1: ent.x, y1: ent.y, born: now });
-      P.lasers.push({ side: 1, tier, x1: ent.x, y1: ent.y, born: now });
+      for (const gun of plan.laser) P.lasers.push({ gun, tier, x1: ent.x, y1: ent.y, born: now });
     } else {
-      // Single: alternating gun
+      // Single: the laser guns take turns
       ent.state = 'shot';
-      const side = P.lastGun;
-      P.lastGun = 1 - P.lastGun;
-      P.lasers.push({ side, tier, x1: ent.x, y1: ent.y, born: now });
+      const k = P.lastGun % plan.laser.length;
+      P.lastGun = (k + 1) % plan.laser.length;
+      P.lasers.push({ gun: plan.laser[k], tier, x1: ent.x, y1: ent.y, born: now });
     }
     if (!seekerFire) {
       const ps = [];
@@ -661,6 +668,14 @@
   // (settings menu, the triple-click size egg) and the entity warp flags; the P2
   // ship has no equivalent of those, so that work is genuinely one-sided rather
   // than a mirror waiting to be filled in.
+  // The hangar opens over the game for the player whose picker asked; FLY IT warps that player to the ship.
+  function _openHangar(P, other) {
+    Ships.openEditor({
+      current: P.currentShip,
+      taken: key => twoPlayerMode !== 'off' && other.currentShip === key,
+      fly: key => { if (_SHIP_CONFIGS[key] && key !== P.currentShip) initWarpOut(P, key); },
+    });
+  }
   function initWarpOut(P, nextShip) {
     P.warpPrevShip = null;
     P.warpNextShip = nextShip;
@@ -1400,25 +1415,9 @@
   const _p2Icon = P2_PROVIDER_ICON === PROVIDER_ICON ? _phIcon : new Image();
   if (_p2Icon !== _phIcon && P2_PROVIDER_ICON) _p2Icon.src = P2_PROVIDER_ICON;
 
-  const _SHIP_CONFIGS = {
-    protector:  { bmp: PROTECTOR_BMP,     color: 'rgba(195,208,240,0.95)', glow: 'rgba(170,190,235,0.55)', dimColor: 'rgba(195,208,240,0.55)',
-                  flares: [{ xOff: -20, yOff: 0, size: 1, burstWScale: 0 }, { xOff: 20, yOff: 0, size: 1, burstWScale: 0 }] },
-    falcon:     { bmp: FALCON_BMP,     color: 'rgba(195,208,240,0.95)', glow: 'rgba(170,190,235,0.45)', dimColor: 'rgba(195,208,240,0.55)',
-                  flares: [{ xOff: -3, yOff: 1, size: 3.2, len: 0.75, taper: 0.85, shape: 'column', wobble: 0.15, burstWScale: 0 }] },
-    swordfish:  { bmp: SWORDFISH_BMP,  color: 'rgba(207,50,33,0.95)', glow: 'rgba(203,38,20,0.55)', dimColor: 'rgba(207,50,33,0.55)',
-                  flares: [{ xOff: 0, yOff: 5, size: 1.5, len: 1.0, burstWScale: 0 }] },
-    enterprise: { bmp: ENTERPRISE_BMP, color: 'rgba(195,208,240,0.95)', glow: 'rgba(170,190,235,0.48)', dimColor: 'rgba(195,208,240,0.55)',
-                  flares: [{ xOff: -13.5, yOff: 2, size: 0.9, burstWScale: 0 }, { xOff: 13.5, yOff: 2, size: 0.9, burstWScale: 0 }, { xOff: 0, yOff: -40, size: 0.50, burstWScale: 0, col: 'fire' }] },
-    serenity:   { bmp: SERENITY_BMP,   color: 'rgba(195,208,240,0.95)', glow: 'rgba(170,190,235,0.55)', dimColor: 'rgba(195,208,240,0.55)',
-                  flares: [{ xOff: -19.5, yOff: -17, size: 1, burstWScale: 0 }, { xOff: 19.5, yOff: -17, size: 1, burstWScale: 0 }] },
-    normandy:   { bmp: NORMANDY_BMP,   color: 'rgba(195,208,240,0.95)', glow: 'rgba(170,190,235,0.55)', dimColor: 'rgba(195,208,240,0.55)',
-                  flares: [{ xOff: -7.5, yOff: 4, size: 0.8, burstWScale: 0 }, { xOff: 7.5, yOff: 4, size: 0.8, burstWScale: 0 }, { xOff: -16.5, yOff: -2, size: 0.8, burstWScale: 0 }, { xOff: 16.5, yOff: -2, size: 0.8, burstWScale: 0 }] },
-    pes:        { bmp: PES_BMP,        color: 'rgba(89,223,139,0.95)', glow: 'rgba(89,223,139,0.55)', dimColor: 'rgba(89,223,139,0.55)',
-                  flares: [{ xOff: 0, yOff: -24, size: 1.5, burstWScale: 0 }], flareSplitRow: 22, launchBlastYOff: -24, launchBlastSourceHW: 4.5 },
-    inbound:    { bmp: INBOUND_BMP,    color: 'rgba(140,145,155,0.50)', glow: 'rgba(120,125,135,0.28)', dimColor: 'rgba(140,145,155,0.15)',
-                  flares: [] },
-  };
-  Object.assign(_SHIP_CONFIGS, CustomShips.configs());
+  const _SHIP_CONFIGS = Ships.configs();
+  // Ships saved in the hangar fly without a reload.
+  Ships.onChange(() => { Object.assign(_SHIP_CONFIGS, Ships.configs()); Object.assign(SHIP_QUOTES, Ships.quotes()); });
 
   // ── Render ────────────────────────────────────────────────────────
   // Hand the strip its immutables once; the rest arrives per frame in draw().
@@ -1627,7 +1626,7 @@
 
           let _waypoints, _returnPath, _fleeX, _fleeViaY;
           if (_type === 'fuel') {
-            const _shipBackY = ccy + _bayDY + Math.ceil(bmpH(_SHIP_CONFIGS[P1.currentShip].bmp) * PX / 2) - (P1.currentShip === 'enterprise' ? 9 : 0) + (P1.currentShip === 'swordfish' ? 4 : 0) - (P1.currentShip === 'protector' ? 9 : 0) + (P1.currentShip === 'falcon' ? 2 : 0);
+            const _shipBackY = ccy + _bayDY + Math.ceil(bmpH(_SHIP_CONFIGS[P1.currentShip].bmp) * PX / 2) + Ships.bayDy(P1.currentShip);
             if (_isSideBump) {
               _fleeX = _gapX; _fleeViaY = _topRail;
               _waypoints = [
@@ -1827,7 +1826,7 @@
           const _p2BumpX = ccx + CARRIER_BUMP_DX[_p2SI], _p2BumpY = ccy + CARRIER_BUMP_DY[_p2SI];
           let _p2Wp, _p2Ret, _p2FleeX, _p2FleeViaY;
           if (_type === 'fuel') {
-            const _p2ShipBackY = ccy + _p2BayDY + Math.ceil(bmpH(_SHIP_CONFIGS[P2.currentShip].bmp) * PX / 2) - (P2.currentShip === 'enterprise' ? 9 : 0) + (P2.currentShip === 'swordfish' ? 4 : 0) - (P2.currentShip === 'protector' ? 9 : 0) + (P2.currentShip === 'falcon' ? 2 : 0);
+            const _p2ShipBackY = ccy + _p2BayDY + Math.ceil(bmpH(_SHIP_CONFIGS[P2.currentShip].bmp) * PX / 2) + Ships.bayDy(P2.currentShip);
             if (_p2IsRow1) {
               _p2FleeX = _p2GapX; _p2FleeViaY = _p2TopRail;
               _p2Wp  = [{ x: _p2HatchX, y: _p2TopRail }, { x: _p2GapX, y: _p2TopRail }, { x: _p2GapX, y: _p2BumpY }, { x: _p2BumpX, y: _p2BumpY }, { x: _p2BayX, y: _p2ShipBackY }];
@@ -1994,7 +1993,7 @@
           const _p2BumpX = _p2ccx + CARRIER_BUMP_DX[_p2SI], _p2BumpY = _p2ccy + CARRIER_BUMP_DY[_p2SI];
           let _p2Wp, _p2Ret, _p2FleeX, _p2FleeViaY;
           if (_type === 'fuel') {
-            const _p2ShipBackY = _p2ccy + _p2BayDY + Math.ceil(bmpH(_SHIP_CONFIGS[P2.currentShip].bmp) * PX / 2) - (P2.currentShip === 'enterprise' ? 9 : 0) + (P2.currentShip === 'swordfish' ? 4 : 0) - (P2.currentShip === 'protector' ? 9 : 0) + (P2.currentShip === 'falcon' ? 2 : 0);
+            const _p2ShipBackY = _p2ccy + _p2BayDY + Math.ceil(bmpH(_SHIP_CONFIGS[P2.currentShip].bmp) * PX / 2) + Ships.bayDy(P2.currentShip);
             if (_p2IsRow1) {
               _p2FleeX = _p2GapX; _p2FleeViaY = _p2TopRail;
               _p2Wp  = [{ x: _p2HatchX, y: _p2TopRail }, { x: _p2GapX, y: _p2TopRail }, { x: _p2GapX, y: _p2BumpY }, { x: _p2BumpX, y: _p2BumpY }, { x: _p2BayX, y: _p2ShipBackY }];
@@ -2334,7 +2333,6 @@
     const passiveBob = shipPowerState === 'up' ? 2.5 * Math.sin(t * 0.00055) + 1 * Math.sin(t * 0.00093) : 0;
     const cx = Math.round(P1.shipX);
     const cy = Math.round(P1.shipY + passiveBob);
-    const gtp = shipGunTipPos(P1.currentShip, cx, cy);
 
     // Triple-click size egg: bouncy grow/shrink with squash-and-stretch. _eggSX/_eggSY are
     // the per-axis scale and _eggRot a decaying tilt; all identity when settled at 1x.
@@ -2376,8 +2374,9 @@
         if (age < 0 || age > l.dur + 60) continue;
         const prog = Math.min(1, age / l.dur);
         const inv = 1 - prog;
-        // Translate bezier so origin tracks the live nose gun tip (fixes floating after ship recoil)
-        const odx = gtp.nx - l.x0, ody = gtp.ny - l.y0;
+        // Translate bezier so origin tracks the live gun tip (fixes floating after ship recoil)
+        const sg = shipGunAt(P1.currentShip, l.gun), ink = gunInk('seeker', sg, l.tier);
+        const odx = cx + sg.x - l.x0, ody = cy + sg.y - l.y0;
         const ox = l.x0 + odx, oy = l.y0 + ody;
         const cpx = l.cpx + odx, cpy = l.cpy + ody;
         const ex1 = l.target && l.target.state === 'seeker-incoming' ? l.target.x : l.x1;
@@ -2400,22 +2399,22 @@
         ctx.globalAlpha = alpha;
         if (inFlight) {
           // outer glow trail
-          ctx.strokeStyle = 'rgba(255,180,20,0.45)';
+          ctx.strokeStyle = ink.trail;
           ctx.lineWidth = 5;
-          ctx.shadowColor = 'rgba(255,160,0,0.6)';
+          ctx.shadowColor = ink.trailGlow;
           ctx.shadowBlur = 18;
           ctx.beginPath(); ctx.moveTo(trx, trY); ctx.lineTo(bx, by); ctx.stroke();
           // bright core trail
-          ctx.strokeStyle = '#ffee66';
+          ctx.strokeStyle = ink.core;
           ctx.lineWidth = 2;
-          ctx.shadowColor = 'rgba(255,220,60,0.9)';
+          ctx.shadowColor = ink.coreGlow;
           ctx.shadowBlur = 10;
           ctx.beginPath(); ctx.moveTo(trx, trY); ctx.lineTo(bx, by); ctx.stroke();
         }
         // head / impact burst - full alpha in flight, impactF fade after arrival
         ctx.globalAlpha = inFlight ? alpha : impactF;
-        ctx.fillStyle = 'rgba(255,200,60,0.85)';
-        ctx.shadowColor = 'rgba(255,180,0,0.9)';
+        ctx.fillStyle = ink.head;
+        ctx.shadowColor = ink.headGlow;
         ctx.shadowBlur = 22 + approachF * 24;
         ctx.beginPath(); ctx.arc(bx, by, headR, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = 'rgba(255,255,220,1)';
@@ -2424,9 +2423,9 @@
         // expanding ring on arrival
         if (!inFlight) {
           const ringR = 6 + (1 - impactF) * 26;
-          ctx.strokeStyle = 'rgba(255,230,100,0.9)';
+          ctx.strokeStyle = ink.ring;
           ctx.lineWidth = 1.5;
-          ctx.shadowColor = 'rgba(255,200,40,0.8)';
+          ctx.shadowColor = ink.ringGlow;
           ctx.shadowBlur = 12;
           ctx.globalAlpha = impactF * 0.85;
           ctx.beginPath(); ctx.arc(bx, by, ringR, 0, Math.PI * 2); ctx.stroke();
@@ -2434,13 +2433,9 @@
         ctx.restore();
       } else {
         const a = Math.max(0, 1 - (t - l.born) / 300);
-        const sx = l.side === 2 ? gtp.nx : l.side === 1 ? gtp.rx : gtp.lx;
-        const sy = l.side === 2 ? gtp.ny : gtp.gy;
-        const [lCol, lGlow] = l.tier >= 3
-          ? ['#ffdd44', 'rgba(255,200,40,0.8)']
-          : l.tier === 2
-          ? ['#00ddff', 'rgba(0,200,255,0.8)']
-          : ['#4fffaa', 'rgba(80,255,160,0.8)'];
+        const lg = shipGunAt(P1.currentShip, l.gun);
+        const sx = cx + lg.x, sy = cy + lg.y;
+        const [lCol, lGlow] = gunInk('laser', lg, l.tier);
         ctx.save();
         ctx.globalAlpha = a;
         ctx.strokeStyle = lCol;
@@ -2457,7 +2452,6 @@
     if (twoPlayerMode !== 'off' && P2.lasers.length > 0) {
       const _p2cx_l = Math.round(P2.shipX);
       const _p2cy_l = Math.round(P2.shipY + 2.5 * Math.sin(t * 0.00055 + Math.PI));
-      const gtp2 = shipGunTipPos(P2.currentShip, _p2cx_l, _p2cy_l);
       ctx.save(); ctx.beginPath(); ctx.rect(W / 2, 0, W / 2, H); ctx.clip();
       for (const l of P2.lasers) {
         if (l.style === 'seeker') {
@@ -2465,7 +2459,8 @@
           if (age < 0 || age > l.dur + 60) continue;
           const prog = Math.min(1, age / l.dur);
           const inv = 1 - prog;
-          const odx = gtp2.nx - l.x0, ody = gtp2.ny - l.y0;
+          const sg = shipGunAt(P2.currentShip, l.gun), ink = gunInk('seeker', sg, l.tier);
+          const odx = _p2cx_l + sg.x - l.x0, ody = _p2cy_l + sg.y - l.y0;
           const ox = l.x0 + odx, oy = l.y0 + ody;
           const cpx = l.cpx + odx, cpy = l.cpy + ody;
           const ex1 = l.target && l.target.state === 'seeker-incoming' ? l.target.x : l.x1;
@@ -2484,36 +2479,32 @@
           ctx.save();
           ctx.globalAlpha = alpha;
           if (inFlight) {
-            ctx.strokeStyle = 'rgba(255,180,20,0.45)'; ctx.lineWidth = 5;
-            ctx.shadowColor = 'rgba(255,160,0,0.6)'; ctx.shadowBlur = 18;
+            ctx.strokeStyle = ink.trail; ctx.lineWidth = 5;
+            ctx.shadowColor = ink.trailGlow; ctx.shadowBlur = 18;
             ctx.beginPath(); ctx.moveTo(trx, trY); ctx.lineTo(bx, by); ctx.stroke();
-            ctx.strokeStyle = '#ffee66'; ctx.lineWidth = 2;
-            ctx.shadowColor = 'rgba(255,220,60,0.9)'; ctx.shadowBlur = 10;
+            ctx.strokeStyle = ink.core; ctx.lineWidth = 2;
+            ctx.shadowColor = ink.coreGlow; ctx.shadowBlur = 10;
             ctx.beginPath(); ctx.moveTo(trx, trY); ctx.lineTo(bx, by); ctx.stroke();
           }
           ctx.globalAlpha = inFlight ? alpha : impactF;
-          ctx.fillStyle = 'rgba(255,200,60,0.85)';
-          ctx.shadowColor = 'rgba(255,180,0,0.9)'; ctx.shadowBlur = 22 + approachF * 24;
+          ctx.fillStyle = ink.head;
+          ctx.shadowColor = ink.headGlow; ctx.shadowBlur = 22 + approachF * 24;
           ctx.beginPath(); ctx.arc(bx, by, headR, 0, Math.PI * 2); ctx.fill();
           ctx.fillStyle = 'rgba(255,255,220,1)'; ctx.shadowBlur = 8;
           ctx.beginPath(); ctx.arc(bx, by, inFlight ? 2.5 : 4, 0, Math.PI * 2); ctx.fill();
           if (!inFlight) {
             const ringR = 6 + (1 - impactF) * 26;
-            ctx.strokeStyle = 'rgba(255,230,100,0.9)'; ctx.lineWidth = 1.5;
-            ctx.shadowColor = 'rgba(255,200,40,0.8)'; ctx.shadowBlur = 12;
+            ctx.strokeStyle = ink.ring; ctx.lineWidth = 1.5;
+            ctx.shadowColor = ink.ringGlow; ctx.shadowBlur = 12;
             ctx.globalAlpha = impactF * 0.85;
             ctx.beginPath(); ctx.arc(bx, by, ringR, 0, Math.PI * 2); ctx.stroke();
           }
           ctx.restore();
         } else {
           const a = Math.max(0, 1 - (t - l.born) / 300);
-          const sx = l.side === 2 ? gtp2.nx : l.side === 1 ? gtp2.rx : gtp2.lx;
-          const sy = l.side === 2 ? gtp2.ny : gtp2.gy;
-          const [lCol, lGlow] = l.tier >= 3
-            ? ['#ffdd44', 'rgba(255,200,40,0.8)']
-            : l.tier === 2
-            ? ['#00ddff', 'rgba(0,200,255,0.8)']
-            : ['#4fffaa', 'rgba(80,255,160,0.8)'];
+          const lg = shipGunAt(P2.currentShip, l.gun);
+          const sx = _p2cx_l + lg.x, sy = _p2cy_l + lg.y;
+          const [lCol, lGlow] = gunInk('laser', lg, l.tier);
           ctx.save();
           ctx.globalAlpha = a;
           ctx.strokeStyle = lCol; ctx.lineWidth = 2;
@@ -2640,13 +2631,10 @@
       for (const gl of P1.lasers) {
         const glAge = t - gl.born;
         if (glAge < 0 || glAge >= 120) continue;
-        const fx = gl.style === 'seeker' ? gl.x0 : gl.side === 2 ? gtp.nx : gl.side === 1 ? gtp.rx : gtp.lx;
-        const fy = gl.style === 'seeker' ? gl.y0 : gl.side === 2 ? gtp.ny : gtp.gy;
-        const [fCol, fGlow] = gl.tier >= 3
-          ? ['rgba(255,220,70,0.9)',  'rgba(255,195,30,0.7)']
-          : gl.tier === 2
-          ? ['rgba(0,220,255,0.9)',   'rgba(0,200,255,0.7)']
-          : ['rgba(100,255,175,0.9)', 'rgba(100,255,175,0.7)'];
+        const mg = shipGunAt(P1.currentShip, gl.gun);
+        const fx = gl.style === 'seeker' ? gl.x0 : cx + mg.x;
+        const fy = gl.style === 'seeker' ? gl.y0 : cy + mg.y;
+        const [fCol, fGlow] = gunInk('muzzle', mg, gl.tier);
         ctx.fillStyle = fCol;
         ctx.shadowColor = fGlow;
         ctx.shadowBlur = 10;
@@ -2668,10 +2656,10 @@
           ctx.lineWidth = 1.5;
           ctx.shadowColor = 'rgba(80,255,160,0.8)';
           ctx.shadowBlur = 14;
-          ctx.beginPath(); ctx.arc(gx, gtp2.gy, r, 0, Math.PI * 2); ctx.stroke();
+          ctx.beginPath(); ctx.arc(gx, gi === 0 ? gtp2.gy : gtp2.ry, r, 0, Math.PI * 2); ctx.stroke();
           ctx.fillStyle = 'rgba(180,255,220,0.95)';
           ctx.shadowBlur = 6;
-          ctx.beginPath(); ctx.arc(gx, gtp2.gy, 2.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(gx, gi === 0 ? gtp2.gy : gtp2.ry, 2.5, 0, Math.PI * 2); ctx.fill();
           ctx.restore();
         }
       }
@@ -3114,9 +3102,9 @@
             ctx.globalAlpha = a * 0.9;
             ctx.strokeStyle = 'rgba(100,255,175,1)'; ctx.lineWidth = 1.5;
             ctx.shadowColor = 'rgba(80,255,160,0.8)'; ctx.shadowBlur = 14;
-            ctx.beginPath(); ctx.arc(gx, _gctp2.gy, r, 0, Math.PI * 2); ctx.stroke();
+            ctx.beginPath(); ctx.arc(gx, gi === 0 ? _gctp2.gy : _gctp2.ry, r, 0, Math.PI * 2); ctx.stroke();
             ctx.fillStyle = 'rgba(180,255,220,0.95)'; ctx.shadowBlur = 6;
-            ctx.beginPath(); ctx.arc(gx, _gctp2.gy, 2.5, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(gx, gi === 0 ? _gctp2.gy : _gctp2.ry, 2.5, 0, Math.PI * 2); ctx.fill();
             ctx.restore();
           }
         }
@@ -3367,6 +3355,11 @@
     }
     fetchP2Stats();
     p2StatsPollTimer = setInterval(fetchP2Stats, 1000);
+    _openP2Events();
+  }
+
+  function _openP2Events() {
+    if (P2.evtSource) { P2.evtSource.close(); P2.evtSource = null; }
     P2.evtSource = new EventSource('/api/pihole2/events');
     P2.evtSource.onmessage = e => {
       try {
@@ -3924,7 +3917,7 @@
       e.stopPropagation();
       for (const item of P2.shipMenuItems) {
         if (_inBox(mx, my, item.hitbox)) {
-          if (CustomShips.isEditor(item.ship)) { CustomShips.openEditor(); return; }
+          if (Ships.isEditor(item.ship)) { P2.shipMenuOpen = false; _openHangar(P2, P1); return; }
           if (!item.active && !item.locked) initWarpOut(P2, item.ship);
           if (item.locked && !item.taken && performance.now() >= missingnoGlitchCooldown) { missingnoGlitchAt = performance.now(); missingnoGlitchCooldown = missingnoGlitchAt + 2200; }
           return;
@@ -3951,7 +3944,7 @@
       e.stopPropagation();
       for (const item of P1.shipMenuItems) {
         if (_inBox(mx, my, item.hitbox)) {
-          if (CustomShips.isEditor(item.ship)) { CustomShips.openEditor(); return; }
+          if (Ships.isEditor(item.ship)) { P1.shipMenuOpen = false; _openHangar(P1, P2); return; }
           if (!item.active && !item.locked) initWarpOut(P1, item.ship);
           if (item.locked && !item.taken && performance.now() >= missingnoGlitchCooldown) { missingnoGlitchAt = performance.now(); missingnoGlitchCooldown = missingnoGlitchAt + 2200; }
           return;
@@ -4191,6 +4184,7 @@
     if (e.key !== 'Escape') return;
     if (window.Scan && window.Scan.isOpen()) return;
     if (window.PhSettings && window.PhSettings.isOpen()) return;
+    if (window.PhHangar && window.PhHangar.isOpen()) return;
     const ret = (window.BG_CONFIG || {}).return_url;
     if (!ret || /^(javascript|vbscript|data|blob):/i.test(ret.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+/, ''))) return;
     const veil = document.createElement('div');
@@ -4212,6 +4206,24 @@
     if (P1.gravityPollTimer) { clearTimeout(P1.gravityPollTimer); P1.gravityPollTimer = null; }
     window.enterPiholeMode();
   });
+
+  // ADMIN_KEY: the settings window unlocks or locks this browser and hands over what it may now see.
+  // Applied in place, no reload: the live streams reopen so the server sends the matching copy, and on
+  // lock anything already here that the compose hides is dropped or blanked.
+  window._gameApplyView = function(v) {
+    const wasHidden = !!window.HIDE_DOMAIN;
+    window.READ_ONLY = !!v.read_only; window.HIDE_CLIENT = !!v.hide_client; window.HIDE_DOMAIN = !!v.hide_domain;
+    window.ADMIN = !!v.admin;
+    if (window.HIDE_DOMAIN && !wasHidden) { _domainPref = showDomain; showDomain = false; }
+    else if (!window.HIDE_DOMAIN && wasHidden) showDomain = _domainPref;
+    if (window.HIDE_CLIENT || window.HIDE_DOMAIN) {
+      P1.queue.length = 0; P2.queue.length = 0;
+      if (window.HIDE_CLIENT) for (const e of [...P1.entities, ...P2.entities]) e.client = '';
+    }
+    if (!active) return;
+    connect();
+    if (P2.evtSource) _openP2Events();
+  };
 
   // Called by the settings window (settings.js) when it closes after a 2-player change, so mode changes take effect immediately
   window._game2PReconnect = function() {

@@ -1,7 +1,6 @@
 import asyncio
 import calendar
 import csv
-import json
 import logging
 import math
 import os
@@ -13,11 +12,11 @@ import httpx
 from .config import (
     p2_name, p2_name_cap,
     BLOCKY_BASE, BLOCKY_LOG_DIR, BLOCKY2_BASE, BLOCKY2_LOG_DIR,
-    HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
+    P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
 from .notice import clear, unreachable, warn_once
 from .settings import display_url
-from .redact import public_domain
+from .fanout import send
 
 logger = logging.getLogger("ph-intercept")
 
@@ -262,10 +261,10 @@ def _row_to_event(row: list[str], inst: _Instance | None = None) -> dict | None:
     else:
         source = "upstream"
     return {
-        "domain": public_domain(domain),
+        "domain": domain,
         "status": "blocked" if source == "blocked" else "allowed",
         "source": source,
-        "client": "" if HIDE_CLIENT else (name or ip),
+        "client": name or ip,
     }
 
 
@@ -386,16 +385,7 @@ async def _refresh_lists(http_client: httpx.AsyncClient, inst: _Instance) -> dic
 # ── Broadcast / SSE plumbing ─────────────────────────────────────────────────
 
 async def _broadcast(inst: _Instance, events: list[dict]) -> None:
-    if not events or not inst.ws_clients:
-        return
-    payload = json.dumps(events)
-    for q in list(inst.ws_clients):
-        try:
-            q.put_nowait(payload)
-        except asyncio.QueueFull:
-            q.get_nowait()   # full: make room, so the close sentinel always lands
-            q.put_nowait(None)
-            inst.ws_clients.discard(q)
+    send(inst.ws_clients, events)
 
 
 async def _run_poller(inst: _Instance) -> None:

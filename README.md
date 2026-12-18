@@ -122,7 +122,7 @@ Open `http://your-host:4653`.
 | Tag | What it is |
 |-----|------------|
 | `:latest` | Latest stable release. |
-| `:X.Y.Z` | Pinned release (e.g. `1.7.1`). |
+| `:X.Y.Z` | Pinned release (e.g. `1.7.2`). |
 | `:X.Y` | Newest patch of a release line (e.g. `1.7`). |
 | `:develop` | GHCR only. Built automatically on every push to the `develop` branch. May be unstable. Good for trying out what I'm working on. |
 
@@ -171,7 +171,7 @@ git -c gpg.ssh.allowedSignersFile=.git/allowed_signers tag -v "$tag"
 docker build -t ph-intercept .
 ```
 
-`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.7.1 && git checkout -q "$tag"` instead.
+`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.7.2 && git checkout -q "$tag"` instead.
 
 On Podman, use `podman build --format docker -t ph-intercept .` to keep the image's healthcheck.
 
@@ -234,6 +234,7 @@ All configuration is via environment variables in `compose.yaml`.
 | `READ_ONLY` | `false` | `true` for a wall display or a shared page: anything that changes your ad-blocker or 2-player mode is refused (HTTP 403), and those controls are disabled or hidden. Scans are off; status and stats stay. |
 | `HIDE_CLIENT` | `false` | `true` keeps client names and IPs out of the browser. Scans show only a device count. |
 | `HIDE_DOMAIN` | `false` | `true` swaps every domain for a token before it reaches the browser (a keyed hash with a new random key each start, so tokens can't be matched to known domains). Ships still group by domain; scans work without the domain, CNAMEs, and list patterns. |
+| `ADMIN_KEY` | _(unset)_ | A key of your own, 8 or more characters, that lets your browsers past `READ_ONLY`, `HIDE_CLIENT`, and `HIDE_DOMAIN`. Type it once per browser under Settings → ADMIN; everyone else stays as set. Common passwords are refused and the log says why. In compose, write any `$` as `$$`. `ADMIN_KEY_FILE` reads it from a Docker secret. |
 | `IGNORE_DOMAINS` | _(unset)_ | Comma-separated regex patterns; matching domains spawn no ships, on both sides. Case-insensitive; escape dots: `.*\.local$,.*\.internal$` |
 | `IGNORE_CLIENTS` | _(unset)_ | The same for client names and IPs: `^uptime-kuma$,^10\.0\.0\.5$` |
 | `BLOCKER_IGNORE_DOMAINS`, `BLOCKER_IGNORE_CLIENTS` | _(unset)_ | The same, for one side only (`BLOCKER2_IGNORE_*` for player 2). |
@@ -295,7 +296,7 @@ On Podman, `podman logs ph-intercept`.
 **How the log works.** It opens with a banner and one line per ad-blocker. A healthy start looks like this:
 
 ```text
-  version  1.7.1   log level  info
+  version  1.7.2   log level  info
   P1  Pi-hole       http://192.168.1.2/api   ● detected
       BLOCKER_* settings, password set
   P2  not configured
@@ -326,7 +327,7 @@ Lines start with `P1` or `P2` for the side, and name the settings you actually u
 
 ph-intercept only talks to your own ad-blocker(s). It never phones home, has no analytics, and collects nothing. Your display settings (ship, background, toggles) are saved in your browser's local storage and never leave it. Requests from other websites to the blocking controls are refused, so a page you visit can't toggle your ad-blocker through ph-intercept.
 
-**Shared screens:** on a wall display or a page other people can open, `READ_ONLY` stops anyone from changing your ad-blocker, and `HIDE_CLIENT` and `HIDE_DOMAIN` keep client names and domains out of the browser. See [Optional settings](#optional).
+**Shared screens:** on a wall display or a page other people can open, `READ_ONLY` stops anyone from changing your ad-blocker, and `HIDE_CLIENT` and `HIDE_DOMAIN` keep client names and domains out of the browser. Add `ADMIN_KEY` to see and do everything on your own browsers: the server only sends names and domains to browsers that typed the key, and the browser keeps a cookie holding a token made from the key, never the key itself. See [Optional settings](#optional).
 
 ---
 

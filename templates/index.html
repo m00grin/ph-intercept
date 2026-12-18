@@ -13,7 +13,7 @@
   <script>
   (function () {
     var mode = {{ bg_mode | tojson }};
-    try { var s = JSON.parse(localStorage.getItem('ph_bg')); if (s && ['starfield', 'nebula', 'outrun', 'dark'].indexOf(s.mode) >= 0) mode = s.mode; } catch (e) {}
+    try { var s = JSON.parse(localStorage.getItem('ph_bg')); if (s && ['starfield', 'nebula', 'outrun', 'dark'].indexOf(s.mode) >= 0) mode = s.mode; else if (s && s.mode === 'image' && {{ (bg_config.bg_image or '') | tojson }}) mode = 'image'; } catch (e) {}
     if (mode !== 'starfield') return;
     var l = document.createElement('link');
     l.rel = 'preload'; l.href = '/static/stars-lite.json'; l.as = 'fetch'; l.type = 'application/json'; l.crossOrigin = 'anonymous';
@@ -26,15 +26,15 @@
   <link rel="preload" href="/static/fonts/PressStart2P.woff2"          as="font" type="font/woff2" crossorigin>
 
   <link rel="stylesheet" href="/static/css/theme.css">
-  <link rel="stylesheet" href="/static/css/game.css">
+  <link rel="stylesheet" href="/static/css/game.css?v=3">
   <link rel="stylesheet" href="/static/css/scan.css?v=7">
-  <link rel="stylesheet" href="/static/css/settings.css?v=9">
+  <link rel="stylesheet" href="/static/css/settings.css?v=16">
 </head>
 <body class="pihole-mode">
 
 <!-- BG config injected server-side so JS doesn't need a separate fetch -->
 <script type="application/json" id="bg-config">{{ bg_config | tojson }}</script>
-<script>window.PROVIDER = {{ provider | tojson }}; window.P2_PROVIDER = {{ p2_provider | default(provider) | tojson }}; window.P2_DASHBOARD = {{ p2_dashboard | tojson }}; window.TWO_PLAYER_ENABLED = {{ two_player_enabled | tojson }}; window.READ_ONLY = {{ read_only | tojson }}; window.HIDE_CLIENT = {{ hide_client | tojson }}; window.HIDE_DOMAIN = {{ hide_domain | tojson }}; window.APP_VERSION = {{ app_version | default('') | tojson }};</script>
+<script>window.PROVIDER = {{ provider | tojson }}; window.P2_PROVIDER = {{ p2_provider | default(provider) | tojson }}; window.P2_DASHBOARD = {{ p2_dashboard | tojson }}; window.TWO_PLAYER_ENABLED = {{ two_player_enabled | tojson }}; window.READ_ONLY = {{ read_only | tojson }}; window.HIDE_CLIENT = {{ hide_client | tojson }}; window.HIDE_DOMAIN = {{ hide_domain | tojson }}; window.ADMIN_ENABLED = {{ admin_enabled | default(false) | tojson }}; window.ADMIN = {{ admin | default(false) | tojson }}; window.APP_VERSION = {{ app_version | default('') | tojson }};</script>
 <script>window.CUSTOM_SHIPS = {{ custom_ships | default([]) | tojson }};</script>
 
 <div id="bg-image"></div>
@@ -99,15 +99,15 @@ if (window.BG_CONFIG.bg_image) {
   {% endif %}
 </div>
 
-<!-- Starfield deps (always loaded; no-ops when BG_MODE != starfield) -->
+<!-- Starfield deps (always loaded; the star data itself loads only when the starfield shows) -->
 <script src="/static/js/star-catalog.js"></script>
 <script src="/static/js/planets.js"></script>
 <script src="/static/js/transients.js"></script>
 <script src="/static/js/dso-render.js"></script>
 <script src="/static/js/starfield-lite.js"></script>
 
-<!-- Procedural bg renderers: always loaded so they can be switched on in-app; each idles
-     unless its mode is active (nebula | outrun). -->
+<!-- Procedural bg renderers: always loaded so they can be switched on in-app; each loop stops
+     while its mode is off (nebula | outrun). -->
 <script src="/static/js/bg-nebula.js"></script>
 <script src="/static/js/bg-outrun.js"></script>
 
@@ -115,14 +115,15 @@ if (window.BG_CONFIG.bg_image) {
 <script src="/static/js/splash.js"></script>
 
 <!-- Game -->
-<script src="/static/js/game-bitmaps.js"></script>
-<!-- custom-ships.js adds the ship editor's ships to game-bitmaps.js and must load before hud.js -->
-<script src="/static/js/custom-ships.js?v=1"></script>
+<script src="/static/js/game-bitmaps.js?v=5"></script>
+<!-- every player ship: stock-ships.js, then ships.js (adds the hangar's), both before hud.js -->
+<script src="/static/js/stock-ships.js?v=2"></script>
+<script src="/static/js/ships.js?v=2" data-hangar-v="13"></script>
 <!-- hud.js defines window.HUD and must load before game.js, which calls HUD.init() -->
-<script src="/static/js/hud.js?v=8"></script>
+<script src="/static/js/hud.js?v=12"></script>
 <!-- settings.js sets up window.PhSound (a silent stub until sound is turned on) and must load before game.js -->
-<script src="/static/js/settings.js?v=12" data-sound-v="156"></script>
-<script src="/static/js/game.js?v=10"></script>
+<script src="/static/js/settings.js?v=16" data-sound-v="156"></script>
+<script src="/static/js/game.js?v=18"></script>
 <script src="/static/js/scan.js?v=7"></script>
 
 </body>

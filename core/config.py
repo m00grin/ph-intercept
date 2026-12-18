@@ -2,7 +2,7 @@ import logging
 import re
 
 from .log import configure as _configure_logging
-from .settings import PROVIDERS, display_url, legacy_name, resolve as _resolve
+from .settings import PROVIDERS, _read_secret, display_url, legacy_name, resolve as _resolve
 
 # The HTTP library logs every request URL at INFO, query string included. Keep it
 # to warnings so a raised log level can never print a URL's credentials.
@@ -272,6 +272,53 @@ BG_MODE = "image" if BG_IMAGE else _choice("BG_MODE", _env.get("BG_MODE", "starf
 READ_ONLY = _env.get("READ_ONLY", "false").strip().lower() in ("true", "1", "yes")
 HIDE_CLIENT = _env.get("HIDE_CLIENT", "false").strip().lower() in ("true", "1", "yes")
 HIDE_DOMAIN = _env.get("HIDE_DOMAIN", "false").strip().lower() in ("true", "1", "yes")
+
+ADMIN_KEY_MIN = 8
+# Words anyone would try first against this app, compared with case and punctuation dropped.
+_ADMIN_APP_WORDS = {"phintercept", "intercept", "pihole", "adguard", "adguardhome", "technitium",
+                    "blocky", "admin", "administrator", "adminkey", "password", "passwd"}
+
+
+def _admin_key(raw: str) -> str:
+    """ADMIN_KEY as used, or "" (off). A bad key turns the feature off and never falls back to no key.
+    Blank stays quiet: Unraid, CasaOS, and compose's ${ADMIN_KEY} pass "" when nobody set it.
+    The log names the reason and the length, never the key."""
+    key = raw.strip()
+    if not key:
+        return ""
+    from pathlib import Path
+    common = set(Path(__file__).with_name("common_keys.txt").read_text().split())
+    low = key.lower()
+    core = re.sub(r"[\d\W_]+$", "", low)
+    bare = re.sub(r"[\W_]+", "", low)
+    if len(key) < ADMIN_KEY_MIN:
+        why = f"{len(key)} characters, needs at least {ADMIN_KEY_MIN}"
+    elif len(set(key)) == 1:
+        why = "one character repeated"
+    elif low in common or core in common:
+        why = "it's on the list of the most common passwords"
+    elif bare in _ADMIN_APP_WORDS or core in _ADMIN_APP_WORDS or re.sub(r"[\d\W_]+$", "", bare) in _ADMIN_APP_WORDS:
+        why = "it's a word anyone would try first here"
+    else:
+        return key
+    _log.warning("ADMIN_KEY ignored (%s); admin unlock is off. Pick another key, for example "
+                 "the output of: openssl rand -base64 24", why)
+    return ""
+
+
+def _admin_key_raw() -> str:
+    """ADMIN_KEY, or the file ADMIN_KEY_FILE names (Docker secrets) when ADMIN_KEY is blank."""
+    raw, path = _env.get("ADMIN_KEY", ""), _env.get("ADMIN_KEY_FILE", "")
+    if raw.strip() or not path.strip():
+        return raw
+    notes: list[str] = []
+    found = _read_secret("ADMIN_KEY", path, notes)
+    for note in notes:
+        _log.warning("%s; admin unlock is off", note)
+    return found or ""
+
+
+ADMIN_KEY = _admin_key(_admin_key_raw())
 
 SKY_PRESETS = {
     "summer_triangle": {"ra": 19.27, "dec": 15.86},

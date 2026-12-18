@@ -1,5 +1,4 @@
 import asyncio
-import json
 import logging
 import time
 from collections import deque
@@ -12,11 +11,11 @@ from .config import (
     TECHNITIUM_TOTP, TECHNITIUM_LOG_APP, TECHNITIUM_LOG_CLASS,
     TECHNITIUM2_BASE, TECHNITIUM2_TOKEN, TECHNITIUM2_USER, TECHNITIUM2_PASSWORD,
     TECHNITIUM2_TOTP, TECHNITIUM2_LOG_APP, TECHNITIUM2_LOG_CLASS,
-    HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
+    P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
 from .notice import clear, shape, unreachable, warn_once
 from .settings import display_url
-from .redact import public_domain
+from .fanout import send
 
 logger = logging.getLogger("ph-intercept")
 
@@ -386,10 +385,10 @@ def _entry_to_event(entry: dict, inst: _Instance | None = None) -> dict | None:
         return None
     source = _source_for(str(entry.get("responseType") or ""))
     return {
-        "domain": public_domain(domain),
+        "domain": domain,
         "status": "blocked" if source == "blocked" else "allowed",
         "source": source,
-        "client": "" if HIDE_CLIENT else client,
+        "client": client,
     }
 
 
@@ -432,16 +431,7 @@ async def _fetch_events(http_client: httpx.AsyncClient, inst: _Instance) -> list
 # ── Broadcast / SSE plumbing ─────────────────────────────────────────────────
 
 async def _broadcast(inst: _Instance, events: list[dict]) -> None:
-    if not events or not inst.ws_clients:
-        return
-    payload = json.dumps(events)
-    for q in list(inst.ws_clients):
-        try:
-            q.put_nowait(payload)
-        except asyncio.QueueFull:
-            q.get_nowait()   # full: make room, so the close sentinel always lands
-            q.put_nowait(None)
-            inst.ws_clients.discard(q)
+    send(inst.ws_clients, events)
 
 
 async def _run_poller(http_client: httpx.AsyncClient, inst: _Instance) -> None:

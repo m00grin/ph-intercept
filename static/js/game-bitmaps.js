@@ -108,28 +108,6 @@ const F4 = [
   [0,0,0,1,0,0,0,0,0,1,0,0,0],
 ];
 
-// Protector (21x17)
-const PROTECTOR_BMP = [
-  [0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0],  // r0
-  [0,0,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0],  // r1
-  [0,0,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0],  // r2
-  [0,0,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0],  // r3
-  [0,0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0],  // r4
-  [0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0],  // r5
-  [0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0],  // r6
-  [0,0,0,1,1,1,0,0,1,1,1,1,1,0,0,1,1,1,0,0,0],  // r7
-  [0,0,1,1,1,0,0,0,1,1,1,1,1,0,0,0,1,1,1,0,0],  // r8
-  [0,1,1,1,0,0,0,0,1,1,1,1,1,0,0,0,0,1,1,1,0],  // r9
-  [1,1,1,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,1,1,1],  // r10
-  [1,1,1,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1],  // r11
-  [1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1],  // r12
-  [0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,0],  // r13
-  [0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0],  // r14
-  [0,0,1,1,1,1,0,0,0,0,0,0,0,0,0,1,1,1,1,0,0],  // r15
-  [0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0],  // r16
-];
-const GUN_L_COL = 6, GUN_R_COL = 14, GUN_ROW = 5;
-
 // Support drone - small delta fighter, cyan (7×5)
 const DRONE_BMP = [
   [0,0,0,1,0,0,0],
@@ -171,258 +149,6 @@ const DRONE2_PX = 3;
 const DRONE2_DEPLOY_THRESHOLD = 10;
 const DRONE2_RECALL_THRESHOLD = 6;
 const DRONE2_FIRE_INTERVAL = 1100;
-
-// Exact canvas center of each gun pixel - matches drawBmp's fillRect placement.
-function gunTipPos(cx, cy) {
-  const ox = cx - bmpW(PROTECTOR_BMP) * PX / 2;
-  const oy = cy - bmpH(PROTECTOR_BMP) * PX / 2;
-  const half = (PX - 1) / 2;
-  return {
-    lx: ox + GUN_L_COL * PX + half,
-    rx: ox + GUN_R_COL * PX + half,
-    nx: ox + 10 * PX + half,      // nose (col 10, row 0) for triple center shot
-    gy: oy + GUN_ROW * PX + half,
-    ny: oy + half,
-  };
-}
-
-// Falcon (15×17)
-const FALCON_BMP = [
-  [0,0,0,0,1,1,0,1,1,0,0,0,0,0,0], // r0
-  [0,0,0,0,1,1,0,1,1,0,0,0,0,0,0], // r1
-  [0,0,0,1,1,1,0,1,1,1,0,0,0,0,0], // r2
-  [0,0,0,1,1,1,1,1,1,1,0,0,0,0,0], // r3
-  [0,0,1,1,1,1,1,1,1,1,1,0,0,1,1], // r4
-  [0,1,1,1,1,1,1,1,1,1,1,1,0,1,1], // r5
-  [0,1,1,1,1,1,1,1,1,1,1,1,1,1,1], // r6
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1], // r7
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,0], // r8
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,0,0], // r9
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,0,0], // r10
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,0,0], // r11
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,0,0], // r12
-  [0,1,1,1,1,1,1,1,1,1,1,1,0,0,0], // r13
-  [0,1,1,1,1,1,1,1,1,1,1,1,0,0,0], // r14
-  [0,0,1,1,1,1,1,1,1,1,1,0,0,0,0], // r15
-  [0,0,0,0,1,1,1,1,1,0,0,0,0,0,0], // r16
-];
-const FALCON_GUN_L = 3, FALCON_GUN_R = 9, FALCON_GUN_ROW = 3;
-
-// Swordfish (15×17)
-const SWORDFISH_BMP = [
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0], // r0
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0], // r1
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0], // r2
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0], // r3
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0], // r4
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0], // r5
-  [1,0,0,0,0,0,1,1,1,0,0,0,0,0,1], // r6
-  [1,0,0,0,0,0,1,1,1,0,0,0,0,0,1], // r7
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1], // r8
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1], // r9
-  [0,0,0,0,0,1,1,1,1,1,0,0,0,0,0], // r10
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0], // r11
-  [0,0,0,0,0,1,1,1,1,1,0,0,0,0,0], // r12
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0], // r13
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0], // r14
-  [0,0,0,0,1,1,1,1,1,1,1,0,0,0,0], // r15
-  [0,0,0,0,0,1,1,1,1,1,0,0,0,0,0], // r16
-];
-const SWORDFISH_GUN_L = 7, SWORDFISH_GUN_R = 7, SWORDFISH_GUN_ROW = 0;
-
-// Enterprise (13×25)
-const ENTERPRISE_BMP = [
-  [0,0,0,0,0,1,1,1,0,0,0,0,0],  // r0
-  [0,0,0,1,1,1,1,1,1,1,0,0,0],  // r1
-  [0,0,1,1,1,1,1,1,1,1,1,0,0],  // r2
-  [0,1,1,1,1,1,1,1,1,1,1,1,0],  // r3
-  [1,1,1,1,1,1,1,1,1,1,1,1,1],  // r4
-  [1,1,1,1,1,1,1,1,1,1,1,1,1],  // r5
-  [1,1,1,1,1,1,1,1,1,1,1,1,1],  // r6
-  [1,1,1,1,1,1,1,1,1,1,1,1,1],  // r7
-  [0,1,1,1,1,1,1,1,1,1,1,1,0],  // r8
-  [0,1,1,1,1,1,1,1,1,1,1,1,0],  // r9
-  [0,0,1,1,1,1,1,1,1,1,1,0,0],  // r10
-  [0,0,0,0,1,1,1,1,1,0,0,0,0],  // r11
-  [0,0,0,0,0,1,1,1,0,0,0,0,0],  // r12
-  [0,0,0,0,0,1,1,1,0,0,0,0,0],  // r13
-  [0,0,1,0,0,1,1,1,0,0,1,0,0],  // r14
-  [0,1,1,0,1,1,1,1,1,0,1,1,0],  // r15
-  [0,1,1,1,1,1,1,1,1,1,1,1,0],  // r16
-  [0,1,1,1,0,1,1,1,0,1,1,1,0],  // r17
-  [0,1,1,1,0,1,1,1,0,1,1,1,0],  // r18
-  [0,1,1,0,0,1,1,1,0,0,1,1,0],  // r19
-  [0,1,1,0,0,0,1,0,0,0,1,1,0],  // r20
-  [0,1,1,0,0,0,0,0,0,0,1,1,0],  // r21
-  [0,1,1,0,0,0,0,0,0,0,1,1,0],  // r22
-  [0,1,1,0,0,0,0,0,0,0,1,1,0],  // r23
-  [0,1,1,0,0,0,0,0,0,0,1,1,0],  // r24
-  [0,1,1,0,0,0,0,0,0,0,1,1,0],  // r25
-  [0,0,1,0,0,0,0,0,0,0,1,0,0],  // r26
-];
-const ENT_GUN_L = 3, ENT_GUN_R = 9, ENT_GUN_ROW = 1;
-
-const SERENITY_BMP = [
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],  // r0
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r1
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r2
-  [0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r3
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r4
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r5
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r6
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r7
-  [1,1,0,0,0,1,1,1,1,1,0,0,0,1,1],  // r8
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],  // r9
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],  // r10
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],  // r11
-  [1,1,0,0,0,1,1,1,1,1,0,0,0,1,1],  // r12
-  [0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r13
-  [0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r14
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r15
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r16
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r17
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r18
-  [0,0,0,0,0,0,1,0,1,0,0,0,0,0,0],  // r19
-];
-const SERENITY_GUN_L = 5, SERENITY_GUN_R = 9, SERENITY_GUN_ROW = 8;
-
-const NORMANDY_GUN_L = 3, NORMANDY_GUN_R = 9, NORMANDY_GUN_ROW = 9;
-
-const NORMANDY_BMP = [
-  [0,0,0,0,0,0,1,0,0,0,0,0,0],  // r0
-  [0,0,0,0,0,0,1,0,0,0,0,0,0],  // r1
-  [0,0,0,0,0,0,1,0,0,0,0,0,0],  // r2
-  [0,0,0,0,0,1,1,1,0,0,0,0,0],  // r3
-  [0,0,0,0,0,1,1,1,0,0,0,0,0],  // r4
-  [0,0,0,0,0,1,1,1,0,0,0,0,0],  // r5
-  [0,0,0,0,0,1,1,1,0,0,0,0,0],  // r6
-  [0,0,0,0,1,1,1,1,1,0,0,0,0],  // r7
-  [0,0,0,0,1,1,1,1,1,0,0,0,0],  // r8
-  [0,0,0,1,1,1,1,1,1,1,0,0,0],  // r9
-  [0,0,0,1,1,1,1,1,1,1,0,0,0],  // r10
-  [0,0,1,1,1,1,1,1,1,1,1,0,0],  // r11
-  [0,1,1,1,1,1,1,1,1,1,1,1,0],  // r12
-  [1,1,1,1,1,1,1,1,1,1,1,1,1],  // r13
-  [1,1,1,1,1,1,1,1,1,1,1,1,1],  // r14
-  [1,1,1,1,1,1,1,1,1,1,1,1,1],  // r15
-  [1,1,0,1,1,0,1,0,1,1,0,1,1],  // r16
-  [1,1,0,1,1,0,0,0,1,1,0,1,1],  // r17
-  [1,1,0,1,1,0,0,0,1,1,0,1,1],  // r18
-  [1,1,0,1,1,0,0,0,1,1,0,1,1],  // r19
-  [0,0,0,1,1,0,0,0,1,1,0,0,0],  // r20
-  [0,0,0,1,1,0,0,0,1,1,0,0,0],  // r21
-];
-
-const PES_GUN_L = 5, PES_GUN_R = 9, PES_GUN_ROW = 2;
-
-const PES_BMP = [
-  [0,0,0,0,0,0,1,1,1,0,0,0,0,0,0],  // r0
-  [0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r1
-  [0,0,0,0,1,1,1,1,1,1,1,0,0,0,0],  // r2
-  [0,0,0,0,1,1,1,1,1,1,1,0,0,0,0],  // r3
-  [0,0,0,1,1,1,1,1,1,1,1,1,0,0,0],  // r4
-  [0,0,0,1,1,1,1,1,1,1,1,1,0,0,0],  // r5
-  [0,0,0,1,1,1,1,1,1,1,1,1,0,0,0],  // r6
-  [0,0,0,1,1,1,1,1,1,1,1,1,0,0,0],  // r7
-  [0,0,0,1,1,1,1,1,1,1,1,1,0,0,0],  // r8
-  [0,0,0,1,1,1,1,1,1,1,1,1,0,0,0],  // r9
-  [0,0,0,1,1,1,1,1,1,1,1,1,0,0,0],  // r10
-  [0,0,0,1,1,1,1,1,1,1,1,1,0,0,0],  // r11
-  [0,0,0,0,1,1,1,1,1,1,1,0,0,0,0],  // r12
-  [0,0,0,0,1,1,1,1,1,1,1,0,0,0,0],  // r13
-  [0,0,0,0,1,1,1,1,1,1,1,0,0,0,0],  // r14
-  [0,0,0,1,1,1,1,1,1,1,1,1,0,0,0],  // r15
-  [0,1,1,1,1,1,1,1,1,1,1,1,1,1,0],  // r16
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],  // r17
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],  // r18
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],  // r19
-  [1,1,1,0,0,0,1,1,1,0,0,0,1,1,1],  // r20
-  [0,1,1,0,0,0,1,1,1,0,0,0,1,1,0],  // r21
-  [0,1,1,0,0,0,0,1,0,0,0,0,1,1,0],  // r22
-  [0,1,1,0,0,0,0,1,0,0,0,0,1,1,0],  // r23
-  [0,0,1,0,0,0,0,1,0,0,0,0,1,0,0],  // r24
-  [0,0,1,0,0,0,0,1,0,0,0,0,1,0,0],  // r25
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],  // r26
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],  // r27
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],  // r28
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],  // r29
-  [0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],  // r30
-];
-
-const INBOUND_GUN_L = 6, INBOUND_GUN_R = 10, INBOUND_GUN_ROW = 2;
-
-const INBOUND_BMP = [
-  [0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r0
-  [0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r1
-  [0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r2
-  [0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r3
-  [0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r4
-  [0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r5
-  [0,0,0,0,0,0,0,1,1,1,1,1,0,0,0,0,0],  // r6
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r7
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r8
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r9
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r10
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r11
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r12
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r13
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r14
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r15
-  [0,0,0,0,0,1,1,1,1,1,1,1,0,0,0,0,0],  // r16
-];
-
-function shipGunTipPos(ship, cx, cy) {
-  if (ship === 'falcon') {
-    const ox = cx - bmpW(FALCON_BMP) * PX / 2;
-    const oy = cy - bmpH(FALCON_BMP) * PX / 2;
-    const half = (PX - 1) / 2;
-    return { lx: ox + FALCON_GUN_L * PX + half, rx: ox + FALCON_GUN_R * PX + half,
-              nx: ox + 6 * PX + half, gy: oy + FALCON_GUN_ROW * PX + half, ny: oy + half };
-  }
-  if (ship === 'swordfish') {
-    const ox = cx - bmpW(SWORDFISH_BMP) * PX / 2;
-    const oy = cy - bmpH(SWORDFISH_BMP) * PX / 2;
-    const half = (PX - 1) / 2;
-    return { lx: ox + SWORDFISH_GUN_L * PX + half, rx: ox + SWORDFISH_GUN_R * PX + half,
-              nx: ox + 7 * PX + half, gy: oy + SWORDFISH_GUN_ROW * PX + half, ny: oy + half };
-  }
-  if (ship === 'enterprise') {
-    const ox = cx - bmpW(ENTERPRISE_BMP) * PX / 2;
-    const oy = cy - bmpH(ENTERPRISE_BMP) * PX / 2;
-    const half = (PX - 1) / 2;
-    return { lx: ox + ENT_GUN_L * PX + half, rx: ox + ENT_GUN_R * PX + half,
-              nx: ox + 6 * PX + half, gy: oy + ENT_GUN_ROW * PX + half, ny: oy + half };
-  }
-  if (ship === 'normandy') {
-    const ox = cx - bmpW(NORMANDY_BMP) * PX / 2;
-    const oy = cy - bmpH(NORMANDY_BMP) * PX / 2;
-    const half = (PX - 1) / 2;
-    return { lx: ox + NORMANDY_GUN_L * PX + half, rx: ox + NORMANDY_GUN_R * PX + half,
-              nx: ox + 6 * PX + half, gy: oy + NORMANDY_GUN_ROW * PX + half, ny: oy + NORMANDY_GUN_ROW * PX + half };
-  }
-  if (ship === 'serenity') {
-    const ox = cx - bmpW(SERENITY_BMP) * PX / 2;
-    const oy = cy - bmpH(SERENITY_BMP) * PX / 2;
-    const half = (PX - 1) / 2;
-    return { lx: ox + SERENITY_GUN_L * PX + half, rx: ox + SERENITY_GUN_R * PX + half,
-              nx: ox + 7 * PX + half, gy: oy + SERENITY_GUN_ROW * PX + half, ny: oy + half };
-  }
-  if (ship === 'pes') {
-    const ox = cx - bmpW(PES_BMP) * PX / 2;
-    const oy = cy - bmpH(PES_BMP) * PX / 2;
-    const half = (PX - 1) / 2;
-    return { lx: ox + PES_GUN_L * PX + half, rx: ox + PES_GUN_R * PX + half,
-              nx: ox + 7 * PX + half, gy: oy + PES_GUN_ROW * PX + half, ny: oy + half };
-  }
-  if (ship === 'inbound') {
-    const ox = cx - bmpW(INBOUND_BMP) * PX / 2;
-    const oy = cy - bmpH(INBOUND_BMP) * PX / 2;
-    const half = (PX - 1) / 2;
-    return { lx: ox + INBOUND_GUN_L * PX + half, rx: ox + INBOUND_GUN_R * PX + half,
-              nx: ox + 8 * PX + half, gy: oy + INBOUND_GUN_ROW * PX + half, ny: oy + half };
-  }
-  return gunTipPos(cx, cy);
-}
 
 // Ground crew sprites - drawn at CREW_PX=2
 const CREW_PX = 2;
@@ -522,18 +248,18 @@ const CARRIER_LIGHT_OFFSETS = [
   { dx: -222, dy:  99 }, // port bottom corner (col 0, row 36)
 ];
 
-// Bay assignment - 2×4 grid (4 cols × 2 rows), 8th slot empty
+// Bay assignment - 2×4 grid (4 cols × 2 rows), all 8 bays taken
 // Row 1 (DY=-54): enterprise, falcon, normandy, pes
-// Row 2 (DY=+54): protector, serenity, swordfish, [empty]
-const CARRIER_SHIP_ORDER = ['enterprise', 'falcon', 'normandy', 'pes', 'protector', 'serenity', 'swordfish'];
-const CARRIER_BAY_DX = [-135, -45, 45, 135, -135, -45, 45];
-const CARRIER_BAY_DY = [-42, -42, -42, -42, 42, 42, 42];
+// Row 2 (DY=+54): protector, serenity, swordfish, arwing
+const CARRIER_SHIP_ORDER = ['enterprise', 'falcon', 'normandy', 'pes', 'protector', 'serenity', 'swordfish', 'arwing'];
+const CARRIER_BAY_DX = [-135, -45, 45, 135, -135, -45, 45, 135];
+const CARRIER_BAY_DY = [-42, -42, -42, -42, 42, 42, 42, 42];
 // Fuel bump positions per bay (screen px from carrier center, at CARRIER_PX=6)
 // Row 1 left pair  → port side bump   (cols 0-2, rows 20-21): dx=-216, dy=6
 // Row 1 right pair → starboard bump   (cols 72-74, rows 20-21): dx=+216, dy=6
 // Row 2 each ship  → bottom bump directly below (row 38): dx matches bay, dy=111
-const CARRIER_BUMP_DX = [-204, -204, 204, 204, -135, -45, 45];
-const CARRIER_BUMP_DY = [   6,    6,   6,   6,  111, 111, 111];
+const CARRIER_BUMP_DX = [-204, -204, 204, 204, -135, -45, 45, 135];
+const CARRIER_BUMP_DY = [   6,    6,   6,   6,  111, 111, 111, 111];
 
 function drawBmp(ctx, bmp, cx, cy, color, glowColor, px, solid = false, rowFrom = 0, rowTo = Infinity) {
   const cols = bmpW(bmp), rows = bmpH(bmp);
@@ -545,9 +271,22 @@ function drawBmp(ctx, bmp, cx, cy, color, glowColor, px, solid = false, rowFrom 
     ctx.shadowBlur = 4;
   }
   const size = solid ? px - 2 : px - 1;
-  for (let r = rowFrom; r < Math.min(rows, rowTo); r++) {
-    for (let c = 0; c < cols; c++) {
-      if (bmp[r][c]) ctx.fillRect(ox + c * px, oy + r * px, size, size);
+  if (bmp.paint) {
+    // A painted hangar ship: each palette index in its own color, at the alpha `color` carries.
+    const m = /([\d.]+)\)$/.exec(color), a = m ? m[1] : '1';
+    for (const ink of bmp.inks) {
+      ctx.fillStyle = `rgba(${bmp.paint[ink]},${a})`;
+      for (let r = rowFrom; r < Math.min(rows, rowTo); r++) {
+        for (let c = 0; c < cols; c++) {
+          if (bmp[r][c] === ink) ctx.fillRect(ox + c * px, oy + r * px, size, size);
+        }
+      }
+    }
+  } else {
+    for (let r = rowFrom; r < Math.min(rows, rowTo); r++) {
+      for (let c = 0; c < cols; c++) {
+        if (bmp[r][c]) ctx.fillRect(ox + c * px, oy + r * px, size, size);
+      }
     }
   }
   if (glowColor) {
