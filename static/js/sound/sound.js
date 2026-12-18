@@ -516,7 +516,8 @@
   }
   try { localStorage.removeItem('ph_sound_lab'); } catch {} // the A/B lab's saved settings, no longer used
   // Voice roles, for the Sound lab's voice map (what each of a core's 24 voices is doing).
-  const voiceRole = new Uint8Array(48); // 0 idle, 1 chord, 2 bass, 3 note, 5 enemy, 6 shot or effect (4 was a stereo-pair partner)
+  const voiceRole = new Uint8Array(48); // 0 idle, 1 chord, 2 bass, 3 note, 5 enemy, 6 shot, 7 ship or menu effect (4 was a stereo-pair partner)
+  let fxRole = 0;
 
 
   const ramUsed = [0, 0]; // sample RAM in use per chip (live info) // notes asked to go past the pitch register's ceiling (would play flat); checked to be 0
@@ -587,7 +588,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 40000 }, bed: { hold: [8000, 5000], rest: [8000, 5000], restTau: 5000, back: 0.02 }, bedCeil: 300, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 16, softGap: 4000, subLevel: 0.8, fatigue: [30000, 20000], bedVib: 3, homeThird: true, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 40000 }, bed: { hold: [8000, 5000], rest: [8000, 5000], restTau: 5000, back: 0.02 }, bedCeil: 300, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 15, softGap: 4000, subLevel: 0.8, fatigue: [30000, 20000], bedVib: 3, homeThird: true, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -599,13 +600,13 @@
     // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
     // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
     // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
-    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], bedCeil: 300, noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 17, softGap: 6000, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
+    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], bedCeil: 300, noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 15, softGap: 6000, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
             arp: 1, noteEvery: 1, blockedShift: -12, fallback: 'E',
             mix: { ambienceRoom: 'space_echo', ambienceWash: 0.58, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 24000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, bedCeil: 300, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13, subLevel: 0.8, fatigue: [30000, 20000],
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 24000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, bedCeil: 300, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 12, subLevel: 0.8, fatigue: [30000, 20000],
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -877,7 +878,7 @@
     // is hidden), and skipped if this voice has been started again by then.
     regs(core, [n < 16 ? [A.KOF0, 1 << n] : [A.KOF1, 1 << (n - 16)]], { delay: d + o.lenMs, guard: { n, g: gen[core][n] } });
     env[i] = 0x7FFF; // counts as sounding until the next status update
-    voiceRole[i] = o.role || (core === AMB ? 3 : p === 1 ? 5 : 6);
+    voiceRole[i] = o.role || (fxRole || (core === AMB ? 3 : p === 1 ? 5 : 6));
     tapEv({ kind: 'play', core, inst: o.inst, hz: Math.round(o.hz), vol: Math.round(vol), x: +(o.x ?? 0.5).toFixed(2), prio: p });
     if (o.follow) followers.push({ core, n, i, vol, stamp: offAt[i], until: now + o.lenMs + 4000, getX: o.follow, x: o.x });
     return n;
@@ -1263,11 +1264,11 @@
         // (A mood with its own [on, cycle] breathes even over a thin chord: Deep space's bass held on through it.)
         if (!breathOut && (!bb || (now - chordSince) % bCyc < bOn || (others < 2 && !Array.isArray(bb)))) want.set(`chord#bass@${chord}`, { x, inst: lt.bass || lt.low, steps: 0, gain: 0.75, hz: root * 2, sub: true });
       }
-      // Above the foundation, the busiest owner's own note, voiced into the chord (160-330 Hz). It rests
+      // Above the foundation, the busiest owner's own note, voiced into the chord (150-300 Hz, under the bed's ceiling). It rests
       // and rotates with that owner, so the away chord's colour moves with live traffic like home does.
       if (ranked.length) {
         const [k, ox] = ranked[0];
-        let hz = noteHz(ox, 0); while (hz > 330) hz /= 2; while (hz < 160) hz *= 2;
+        let hz = noteHz(ox, 0); while (hz > 300) hz /= 2; while (hz < 150) hz *= 2;
         want.set(`${k}#color@${chord}`, { x: ox, inst: lt.low, steps: 0, gain: 0.5, hz, sub: true });
       }
     }
@@ -1697,7 +1698,7 @@
   }
 
   // ── System sounds ──────────────────────────────────────────────────────
-  // Warps, power down and start-up, the carrier, the gun check, a ship's comms, the boot, and the menus, as sci-fi
+  // Warps, power down and start-up, the carrier, the gun check, a ship's comms, and the menus, as sci-fi
   // machinery: jets, charge-ups, teleport shimmer, hydraulics, relays, and computer chatter. Pitched parts sit on the
   // playing chord's bass or the domains' five notes (A C D E G), so nothing clashes with the music. Each mood has its
   // own: Deep space slower and darker, Crystal quicker and brighter, and each its own computer voice (the chip's
@@ -1711,7 +1712,7 @@
   const fxv = () => FX[mix.scape] || FX.nebula;
   // Level trims, measured so each mood's warps and menu sounds land at the same loudness (Michael, 2026-12-18:
   // the warp too loud, the menus lower and the same across moods). fxGain scales every system sound while it's set.
-  const WARP_GAIN = { nebula: 0.6, deep: 0.35, crystal: 0.57 }, UI_GAIN = { nebula: 0.63, deep: 0.73, crystal: 0.4 };
+  const WARP_GAIN = { nebula: 0.36, deep: 0.21, crystal: 0.52 }, UI_GAIN = { nebula: 0.35, deep: 0.31, crystal: 0.22 };
   const CRT_TRIM = { on: { deep: 0.72, crystal: 1.4 }, off: { deep: 0.73, crystal: 2.5 } };
   let fxGain = 1;
   // Step i of the domains' scale from A3 (0 = A3, 5 = A4, -5 = A2), in the mood's register.
@@ -1737,6 +1738,12 @@
   // The speed that puts a pitched sample (the buzz, the clamp) on the chord's bass, in the octave from lo to 2 lo.
   const onBass = (inst, lo) => { let sp = bassHz() / FXNAT[inst]; while (sp < lo) sp *= 2; while (sp >= lo * 2) sp /= 2; return sp; };
   // A sub hit on the chord's bass: a sine with a fast fall, felt more than heard.
+  // Deep space's weight: a long low hull thoom (the chord's bass, an octave down, with the low blast under it).
+  const DEEP = () => mix.scape === 'deep';
+  const thoom = (x, vol, delayMs = 0) => {
+    tone({ inst: 'sine', hz: bassHz(), x, lenMs: 700, delayMs, vol, ...adsr(2, 13, 14) });
+    play({ core: ACT, inst: 'boom0', hz: bassHz(), x, lenMs: 1800, delayMs, vol: vol * 0.7 * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+  };
   const sub = (o = {}) => tone({ inst: 'sine', hz: bassHz() * (o.oct || 2), x: o.x ?? 0.5, lenMs: o.lenMs || 160, delayMs: o.delayMs || 0, vol: o.vol || 1000, ...adsr(2, o.decay || 10, 11) });
   // Computer chatter: quick dry bleeps on the domains' notes, in a fixed pattern per seed, so each moment has its own.
   function chatter(seed, count, o = {}) {
@@ -1751,15 +1758,15 @@
     if (!on || !node || !allow('fx', 12)) return;
     const x = o.x ?? 0.5, v = fxv();
     tapEv({ kind: 'fx', fx: kind });
-    fxGain = kind === 'warpOut' || kind === 'warpIn' ? WARP_GAIN[mix.scape] || 1 : 1;
-    try { fxBody(kind, o, x, v); } finally { fxGain = 1; }
+    fxGain = kind === 'warpOut' || kind === 'warpIn' ? WARP_GAIN[mix.scape] || 1 : 1; fxRole = 7;
+    try { fxBody(kind, o, x, v); } finally { fxGain = 1; fxRole = 0; }
   }
   function fxBody(kind, o, x, v) {
     switch (kind) {
       case 'warpOut': {
         // 0: the flash and shockwave, a jump engine firing; 120-300: the streak away, a roar tearing off, the ship
         // breaking up in a shimmer. Each mood its own: Nebula a warm thunderclap through gas; Deep space a sonar ping, then slower and huge, the
-        // blast an octave down and two jets split wide; Crystal a glass strike, a sharp bright crack, a metal zap, and glinting sparkle.
+        // blast an octave down and two jets split wide; Crystal nothing tuned, glinting dust and a bright whoosh.
         const boom = (hz, vol, delayMs = 0) => play({ core: ACT, inst: 'boom1', hz, x, lenMs: 2200, delayMs, vol: vol * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
         if (mix.scape === 'deep') {
           // The drive's sonar ping goes out first, into the void's echo.
@@ -1773,15 +1780,13 @@
           smp('shimmer', 0.8, { x: x - 0.3, vol: 650, delayMs: 100 });
           smp('shimmer', 0.85, { x: x + 0.3, vol: 650, delayMs: 140 });
         } else if (mix.scape === 'crystal') {
-          boom(bassHz() * 4, 1150);
-          smp('hiss', 3.2, { x, vol: 1100, fixed: true });
-          // The glass strike: three bells struck at once, the ship's light breaking.
-          [8, 10, 13].forEach(st => tone({ inst: 'bleep_bell', hz: scaleHz(st), x, lenMs: 90, vol: 300, ...adsr(1, 10, 12) }));
-          sub({ x, lenMs: 140, vol: 1000 });
-          smp('jetdown', 1.6, { x, vol: 1150, delayMs: 50, fixed: true });
-          smp('clunk', 2, { x, vol: 700 });
-          smp('shimmer', 1.8, { x, vol: 900, delayMs: 40 });
-          smp('shimmer', 2.2, { x, vol: 550, delayMs: 150 });
+          // Light through glass, nothing tuned: the ship breaks into glinting dust and a bright whoosh carries it off.
+          smp('shimmer', 1.8, { x, vol: 1000 });
+          smp('hiss', 3.2, { x, vol: 700, fixed: true });
+          sub({ x, lenMs: 120, vol: 800 });
+          smp('jetdown', 1.6, { x, vol: 1000, delayMs: 40, fixed: true });
+          smp('shimmer', 2.4, { x: x - 0.2, vol: 600, delayMs: 120 });
+          smp('shimmer', 2.6, { x: x + 0.2, vol: 500, delayMs: 180 });
         } else {
           boom(bassHz() * 2, 1700);
           smp('hiss', 1.8, { x, vol: 800, fixed: true });
@@ -1793,8 +1798,7 @@
         break; }
       case 'warpIn':
         // 0-250: the streak racing in, a roar building to the arrival; 250: the ship lands; 200-475: it
-        // materializes in the shimmer. Deep space lands with a deep impact, wide; Crystal with a bright chunk and
-        // a second burst of sparkle; Nebula with a warm chunk and the vents.
+        // materializes in the shimmer. Deep space lands with a deep impact, wide; Crystal's dust gathers back into a ship; Nebula with a warm chunk and the vents.
         if (mix.scape === 'deep') {
           smp('jetup', 2.4, { x: x - 0.3, vol: 950, fixed: true });
           smp('jetup', 2.3, { x: x + 0.3, vol: 950, fixed: true });
@@ -1804,13 +1808,13 @@
           sub({ x, oct: 1, vol: 1300, delayMs: 250, lenMs: 300, decay: 12 });
           tone({ inst: 'bleep_sine', hz: scaleHz(10), x, lenMs: 120, vol: 420, delayMs: 260, ...adsr(1, 12, 14) });
         } else if (mix.scape === 'crystal') {
-          smp('jetup', 2.4, { x, vol: 1050, fixed: true });
-          smp('shimmer', 1.6, { x, vol: 900, delayMs: 200 });
-          smp('clunk', 1.2, { x, vol: 950, delayMs: 250 });
-          sub({ x, vol: 950, delayMs: 250 });
-          smp('hiss', 2.4, { x, vol: 650, delayMs: 255, fixed: true });
-          [10, 13, 15].forEach(st => tone({ inst: 'bleep_bell', hz: scaleHz(st), x, lenMs: 90, vol: 260, delayMs: 250, ...adsr(1, 10, 12) }));
-          smp('shimmer', 2.2, { x, vol: 600, delayMs: 260 });
+          // The whoosh racing in, then the dust gathering back into a ship.
+          smp('jetup', 2.4, { x, vol: 950, fixed: true });
+          smp('shimmer', 2.4, { x: x - 0.2, vol: 550, delayMs: 150 });
+          smp('shimmer', 2.6, { x: x + 0.2, vol: 550, delayMs: 190 });
+          sub({ x, vol: 800, lenMs: 120, delayMs: 250 });
+          smp('shimmer', 1.8, { x, vol: 900, delayMs: 250 });
+          smp('hiss', 2.4, { x, vol: 500, delayMs: 255, fixed: true });
         } else {
           smp('jetup', 2.4, { x, vol: 1100, fixed: true });
           smp('shimmer', 1.2, { x, vol: 900, delayMs: 200 });
@@ -1822,17 +1826,33 @@
       case 'powerDown':
         // 0-800: the supply failing as the engine flickers out, its relay clicking at 800 as the ship goes dark;
         // then the vents let go.
+        if (DEEP()) {
+          // Deep space: a capital ship's reactor winding down, slower and lower, and the hull settling with a thoom.
+          smp('powerdn', 0.75, { x, vol: 1150 });
+          thoom(x, 1100, 800);
+          smp('hiss', 0.6, { x, vol: 500, delayMs: 840, fixed: true });
+          break;
+        }
         smp('powerdn', 1, { x, vol: 1100 });
         smp('hiss', 0.9, { x, vol: 500, delayMs: 820, fixed: true });
         break;
       case 'carrierIn':
         // The carrier rises fast and settles slow (2.2 s): a big roar that fades as it slows, over its reactor's hum.
-        smp('jetdown', 0.42, { vol: 1050, fixed: true });
-        tone({ inst: 'saw', hz: bassHz(), lenMs: 2400, vol: 520, ...adsr(8, null, 15) });
-        sub({ oct: 1, lenMs: 2400, vol: 700, decay: 15 });
+        smp('jetdown', DEEP() ? 0.32 : 0.42, { vol: 1050, fixed: true });
+        tone({ inst: 'saw', hz: bassHz() * (DEEP() ? 0.5 : 1), lenMs: 2400, vol: DEEP() ? 650 : 520, ...adsr(8, null, 15) });
+        sub({ oct: 1, lenMs: 2400, vol: DEEP() ? 800 : 700, decay: 15 });
         break;
       case 'dock':
         // The moment the ship reaches its bay: two clunks on the chord's bass, the hydraulics sealing, the computer confirming.
+        if (DEEP()) {
+          // Deep space: huge docking clamps an octave down, each with the hull's thoom, a long pressure seal, sonar.
+          smp('clunk', onBass('clunk', 0.7), { x, vol: 1400 });
+          thoom(x, 1000);
+          smp('clunk', onBass('clunk', 0.7) * 2 / 3, { x, vol: 1150, delayMs: 160 });
+          smp('hiss', 0.6, { x, vol: 900, delayMs: 220, fixed: true });
+          chatter(23, 2, { x, vol: 240, delayMs: 700 });
+          break;
+        }
         smp('clunk', onBass('clunk', 0.7) * 2, { x, vol: 1350 });
         smp('clunk', onBass('clunk', 0.7) * 4 / 3, { x, vol: 1050, delayMs: 95 });
         smp('hiss', 1, { x, vol: 900, delayMs: 140, fixed: true });
@@ -1841,11 +1861,19 @@
       case 'startup':
         // 0-360: ignition, the engine's flare bursting and fading; 360-860: it flickers, relays catching; then the
         // computer's checks; 360-1800: the reactor charging, full as the ship launches.
-        smp('jetdown', 2, { x, vol: 800, fixed: true });
-        smp('clunk', 1, { x, vol: 700 });
-        sub({ x, vol: 900 });
-        smp('charge', 0.625, { x, vol: 1000, delayMs: 360 });
-        [420, 610, 800].forEach((d, k) => smp('clunk', 1.8, { x, vol: 400 + k * 60, delayMs: d }));
+        if (DEEP()) {
+          // Deep space: the reactor lights with a thoom, heavy relays bang in, the charge builds an octave lower.
+          smp('jetdown', 1.3, { x, vol: 850, fixed: true });
+          thoom(x, 1000);
+          smp('charge', 0.45, { x, vol: 1100, delayMs: 360 });
+          [420, 610, 800].forEach((d, k) => smp('clunk', 0.9, { x, vol: 550 + k * 80, delayMs: d }));
+        } else {
+          smp('jetdown', 2, { x, vol: 800, fixed: true });
+          smp('clunk', 1, { x, vol: 700 });
+          sub({ x, vol: 900 });
+          smp('charge', 0.625, { x, vol: 1000, delayMs: 360 });
+          [420, 610, 800].forEach((d, k) => smp('clunk', 1.8, { x, vol: 400 + k * 60, delayMs: d }));
+        }
         chatter(37, Math.max(3, Math.floor(300 / v.chat)), { x, vol: 230, delayMs: 900 });
         break;
       case 'gunCheck': {
@@ -1855,23 +1883,24 @@
         break; }
       case 'launch':
         // 0-550: the launch plume, blasting and fading: the clamps let go, a pssh, the thrusters' blast, a sub hit.
-        smp('clunk', 1.5, { x, vol: 600 });
-        smp('hiss', 1.1, { x, vol: 1000, delayMs: 20, fixed: true });
-        smp('jetdown', 1.5, { x, vol: 1250, fixed: true });
-        sub({ x, vol: 1100 });
+        smp('clunk', DEEP() ? 0.8 : 1.5, { x, vol: 600 });
+        smp('hiss', DEEP() ? 0.7 : 1.1, { x, vol: 1000, delayMs: 20, fixed: true });
+        smp('jetdown', DEEP() ? 1.05 : 1.5, { x, vol: 1250, fixed: true });
+        if (DEEP()) thoom(x, 1100); else sub({ x, vol: 1100 });
         // Deep space's thrust has weight (a low blast under it); Crystal's leaves a glint (a glass pair).
         if (mix.scape === 'deep') play({ core: ACT, inst: 'boom0', hz: bassHz() * 1.5, x, lenMs: 1600, vol: 1000, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
         if (mix.scape === 'crystal') [10, 13].forEach(st => tone({ inst: 'bleep_bell', hz: scaleHz(st), x, delayMs: 60, lenMs: 70, vol: 300, ...adsr(1, 10, 11) }));
         break;
       case 'carrierOut':
         // The carrier drops away faster and faster (1.8 s): a roar building as it goes, cut as it leaves the screen.
-        smp('jetup', 0.55, { vol: 850, fixed: true });
-        tone({ inst: 'saw', hz: bassHz(), lenMs: 250, vol: 620, ...adsr(9, null, 16) });
+        smp('jetup', DEEP() ? 0.42 : 0.55, { vol: 850, fixed: true });
+        tone({ inst: 'saw', hz: bassHz() * (DEEP() ? 0.5 : 1), lenMs: 250, vol: 620, ...adsr(9, null, 16) });
         break;
       case 'quote':
         // A ship talking: a radio's ksh, three dry blips in the mood's computer voice, and the ksh again as the key lets go.
         smp('hiss', 2.2, { x, vol: 320, reverb: false });
         [10, 8, 10].forEach((st, k) => tone({ hz: scaleHz(st), x, delayMs: 60 + k * 65, lenMs: 35, vol: 260, reverb: false, ...adsr(2, 8, 9) }));
+        if (DEEP()) [10, 8, 10].forEach((st, k) => tone({ hz: scaleHz(st), x: 1 - x, delayMs: 300 + k * 65, lenMs: 35, vol: 100, ...adsr(2, 8, 12) }));
         smp('hiss', 2.6, { x, vol: 220, reverb: false, delayMs: 270 });
         break;
     }
@@ -1881,7 +1910,7 @@
   // A list update starts with chatter and a relay, ticks over while it works, and confirms with a shimmer when done.
   // MENU SOUNDS in the SETTINGS window turns these off; the ship's own sounds stay.
   const UI_FIGURES = { open: [[13, 1], [15, 0.8]], close: [[15, 0.9], [13, 0.7]], on: [[13, 1], [18, 0.8]], off: [[18, 0.8], [13, 0.7]],
-                       save: [[13, 1], [15, 0.9], [18, 0.85]], tick: [[17, 0.5]], tap: [[15, 0.75]],
+                       save: [[13, 1], [15, 0.9], [18, 0.85]], tick: [[17, 0.3]], tap: [[15, 0.75]],
                        listStart: [[10, 0.7], [13, 0.8]], listWork: [[13, 0.5]], listDone: [[13, 1], [15, 0.9], [18, 1]], listFail: [[15, 0.8], [11, 0.7]] };
   let lastUi = -1e9, lastTick = -1e9;
   function ui(kind, o = {}) {
@@ -1894,8 +1923,8 @@
     const v = fxv(), fig = UI_FIGURES[kind] || UI_FIGURES.tap;
     let lead = o.delayMs || 0;
     tapEv({ kind: 'ui', ui: kind });
-    fxGain = UI_GAIN[mix.scape] || 1;
-    try { uiBody(kind, v, fig, lead); } finally { fxGain = 1; }
+    fxGain = UI_GAIN[mix.scape] || 1; fxRole = 7;
+    try { uiBody(kind, v, fig, lead); } finally { fxGain = 1; fxRole = 0; }
   }
   function uiBody(kind, v, fig, lead) {
     // The CRT filter, timed to its flash (game.css crt-power-on 460 ms, crt-power-off 420 ms). On: the set's relay
@@ -1923,19 +1952,15 @@
     if (kind === 'listWork') smp('clunk', 2.2, { vol: 260, delayMs: lead });
     const len = kind === 'tick' ? 18 : v.chat * 0.75;
     fig.forEach(([st, g], k) => tone({ hz: scaleHz(st), delayMs: lead + k * v.chat * 1.1, lenMs: len, vol: 450 * g, reverb: v.verb, ...adsr(1, 7, v.ring) }));
+    // Deep space: the sonar's ping comes back off the hull (the figure again, softer, from the other side), and
+    // anything bigger than a tick lands with a low body under it.
+    if (DEEP() && kind !== 'tick') {
+      fig.forEach(([st, g], k) => tone({ hz: scaleHz(st), x: 0.2, delayMs: lead + 240 + k * v.chat * 1.1, lenMs: len, vol: 170 * g, ...adsr(1, 7, v.ring + 1) }));
+      sub({ oct: 2, lenMs: 120, vol: 700, delayMs: lead, decay: 12 });
+    }
   }
   function setMenuSounds(v) { mix.ui = !!v; saveMix(); }
-  // The boot: each time sound comes on, the ship's computer comes up: a run of chatter, the reactor charging, and
-  // the shimmer of everything coming online over a low thump.
-  function boot() {
-    if (!on || !node) return;
-    const v = fxv(), sp = onBass('charge', 0.7), at = 10 * v.chat, full = at + FXLEN.charge * 1000 / sp;
-    tapEv({ kind: 'fx', fx: 'boot' });
-    chatter({ nebula: 61, deep: 67, crystal: 71 }[mix.scape] || 61, 10, { vol: 230 });
-    smp('charge', sp, { vol: 900, delayMs: at });
-    smp('shimmer', 1, { vol: 850, delayMs: full - 80 });
-    sub({ lenMs: 200, vol: 900, delayMs: full - 60, decay: 11 });
-  }
+
 
   // ── Start, stop, and the SETTINGS window's controls ─────────────────────
   let reviveHooked = false, revive = () => {};
@@ -2124,8 +2149,6 @@
         await Promise.resolve(ctx.resume()).catch(() => {});
         if (seq !== onSeq) return;
         glideTo(master.gain, ctx, x => Math.sin(x * Math.PI / 2), masterTarget(), FADE_ON_S);
-        // The boot plays each time sound comes on, once the browser lets it (the first click, if it held it).
-        setTimeout(() => { if (seq === onSeq && on) boot(); }, 250);
         setTimeout(() => { if (seq === onSeq) { fadingIn = false; applyMix('master'); } }, FADE_ON_S * 1000 + 50);
       } else if (ctx) {
         on = false; fadingIn = true;

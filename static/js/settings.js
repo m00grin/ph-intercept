@@ -14,9 +14,9 @@
   ];
   const VOL_MIN = -40;
   // What a voice is playing (the engine's voice roles) and its light color: the bed's chord and bass,
-  // friendlies, baddies, and shots and hits.
-  const ROLE_RGB = { 1: '80,220,150', 2: '150,120,255', 3: '110,180,255', 5: '255,110,80', 6: '255,205,90' };
-  const ROLE_KEYS = [[1, 'CHORD'], [2, 'BASS'], [3, 'FRIENDLIES'], [5, 'BADDIES'], [6, 'SHOTS']];
+  // friendlies, baddies, shots and hits, and the ship's and menus' effects.
+  const ROLE_RGB = { 1: '80,220,150', 2: '150,120,255', 3: '110,180,255', 5: '255,110,80', 6: '255,205,90', 7: '200,205,220' };
+  const ROLE_KEYS = [[1, 'CHORD'], [2, 'BASS'], [3, 'FRIENDLIES'], [5, 'BADDIES'], [6, 'SHOTS'], [7, 'EFFECTS']];
 
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -62,7 +62,7 @@
   // ── The window ─────────────────────────────────────────────────────
   const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   let overlay = null, win = null, body = null, tabBtns = {}, tab = 'sound', live = null;
-  const tabs = () => [['sound', 'SOUND'], ...(window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY ? [['players', 'PLAYERS']] : []),
+  const tabs = () => [['sound', 'AUDIO'], ...(window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY ? [['players', 'PLAYERS']] : []),
                       ...(window.ADMIN_ENABLED ? [['admin', 'ADMIN']] : [])];
 
   function build() {
