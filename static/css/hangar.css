@@ -42,7 +42,8 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 8px 8px 16px;
+  height: 70px;   /* fixed, so the first ship (or its scrollbar) never moves the drawing */
+  padding: 0 8px 0 16px;
   border-bottom: 1px solid rgba(140, 160, 175, 0.18);
   min-width: 0;
 }
