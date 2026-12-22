@@ -1999,11 +1999,22 @@
     }
     if (kind === 'scanDone' && mix.scape !== 'deep') smp('shimmer', mix.scape === 'crystal' ? 2.2 : 1.6, { vol: 300, delayMs: v.chat });
     // The arrow touching bottom: a soft tap of the clamp under the blip.
-    if (kind === 'listWork') smp('clunk', 2.2, { vol: 260, delayMs: lead });
+    if (kind === 'listWork' && DEEP()) smp('clunk', 2.2, { vol: 260, delayMs: lead });
     const len = kind === 'tick' ? 18 : v.chat * 0.75;
-    // Nebula's boops bloom a touch softer; Crystal's bells leave a faint glint of dust on anything bigger than a tick.
-    const att = mix.scape === 'nebula' && kind !== 'tick' ? 3 : 1;
-    fig.forEach(([st, g], k) => tone({ hz: scaleHz(st), delayMs: lead + k * v.chat * 1.1, lenMs: len, vol: 450 * g, reverb: v.verb, ...adsr(att, 7, v.ring) }));
+    // The same figure in each mood's own material. Nebula: a low round boop that swells in, over a padded thump, with a
+    // breath of gas on anything bigger than a tick. Crystal: a struck glass tick with the bell only as the glint on top.
+    // Deep space: the sonar's sine.
+    fig.forEach(([st, g], k) => {
+      const at = lead + k * v.chat * 1.1, soft = g * (kind === 'tick' ? (mix.scape === 'nebula' ? 0.5 : 0.95) : kind === 'listWork' ? 1.4 : 1);
+      if (mix.scape === 'nebula') {
+        tone({ hz: scaleHz(st - 6), delayMs: at, lenMs: len + 22, vol: 195 * soft, ...adsr(8, 9, 10) });
+        smp('clunk', 0.8, { vol: 72 * soft, delayMs: at });
+      } else if (mix.scape === 'crystal') {
+        smp('clunk', 3.7, { vol: 250 * soft, delayMs: at, reverb: false });
+        tone({ hz: scaleHz(st), delayMs: at, lenMs: 12, vol: 480 * soft, reverb: false, ...adsr(1, 5, 7) });
+      } else tone({ hz: scaleHz(st), delayMs: at, lenMs: len, vol: 450 * g, reverb: v.verb, ...adsr(1, 7, v.ring) });
+    });
+    if (mix.scape === 'nebula' && kind !== 'tick' && kind !== 'listWork') smp('hiss', 0.7, { vol: 95, delayMs: lead });
     if (mix.scape === 'crystal' && kind !== 'tick' && kind !== 'listWork') smp('shimmer', 2.6, { vol: 160, delayMs: lead + 20 });
     // Deep space: the sonar's ping comes back off the hull (the figure again, softer, from the other side), and
     // anything bigger than a tick lands with a low body under it.
