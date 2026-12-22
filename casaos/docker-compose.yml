@@ -1,7 +1,7 @@
 name: ph-intercept
 services:
   ph-intercept:
-    image: m00grin/ph-intercept:1.7.2
+    image: m00grin/ph-intercept:1.7.3
     container_name: ph-intercept
     restart: unless-stopped
     network_mode: bridge
@@ -144,10 +144,10 @@ x-casaos:
     - amd64
     - arm64
     - arm
-  version: "1.7.2"
-  update_at: "2026-12-17"
+  version: "1.7.3"
+  update_at: "2026-12-21"
   release_notes:
-    en_US: "Security: SQLite 3.54.1; CI. Fixed: HUD buttons lit up at once; Screen flicker on slow devices. Changed: Less load on your ad-blocker; Lighter on the box it runs on; Faster page loads; Less drawing in the browser; Dependency bumps."
+    en_US: "Security: BusyBox and SQLite patched; Fresh packages in every release. Changed: Dependency bumps."
   website: https://hub.docker.com/r/m00grin/ph-intercept
   repo: https://github.com/m00grin/ph-intercept
   support: https://github.com/m00grin/ph-intercept/issues
