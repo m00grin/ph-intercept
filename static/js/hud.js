@@ -24,6 +24,7 @@
   const HUD = {
     // Shared with game.js: written by its pointer/resize handlers as well as here.
     revealAt: 0,
+    ptrY: -1,
     slideAt: 0,
     slideFrom: 0,
     slideTo: 0,
@@ -83,7 +84,7 @@
       if (S.hudAutoHide) {
         if (HUD.revealAt === 0) HUD.revealAt = S.t;   // grace period on first frame / enable
         const _zoneTop = S.H - S.hudSH - S.safeBottom - 50;
-        const _hover = S._lastPtrType === 'mouse' && S.mouseX >= 0 && S.mouseY >= _zoneTop;
+        const _hover = S._lastPtrType === 'mouse' && HUD.ptrY >= _zoneTop;
         const _menusOpen = S.settingsMenuOpen || C.P1.shieldMenuOpen || C.P1.shipMenuOpen || C.P2.shieldMenuOpen || C.P2.shipMenuOpen;
         // A gravity/blocklist pull in progress keeps the HUD up so the UPDATING
         // status stays visible until it lands.

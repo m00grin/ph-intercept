@@ -3994,11 +3994,16 @@
   // timer. Pointer Events unify mouse/touch/pen, so touch taps summon the HUD too.
   function _onHudPointer(e) {
     _lastPtrType = e.pointerType || 'mouse';
+    HUD.ptrY = e.clientY;
     if (!hudAutoHide) return;
     if (e.clientY >= H - hudSH - safeBottom - 50) HUD.revealAt = performance.now();
   }
   window.addEventListener('pointermove', _onHudPointer, { passive: true });
   window.addEventListener('pointerdown', _onHudPointer, { passive: true });
+  // No move event fires once the cursor is outside the window, so forget where it was
+  // or the HUD would count it as still hovering. The whole page, not the canvas: the
+  // settings button sits on top of the canvas and must keep the HUD up.
+  document.documentElement.addEventListener('mouseleave', () => { HUD.ptrY = -1; });
 
   // The settings button sits above the canvas (z-index 16) and captures pointer events,
   // so canvas mousemove never fires while hovering it.
