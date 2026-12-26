@@ -3,7 +3,7 @@
 Everything goes through TelltaleDNS's REST API (/api/v1, OpenAPI at
 /api/v1/openapi.json) with an API token sent as a Bearer header. Live queries
 come from its Server-Sent Events stream (/api/v1/queries/stream), which delivers
-each query as it happens; the paged query log trails by a few seconds because it
+each query as it happens; the paged query log trails by about 10 seconds because it
 is written in batches. The stream is only held open while a browser is watching.
 """
 
@@ -12,6 +12,7 @@ import json
 import logging
 import math
 import time
+from collections import deque
 from datetime import datetime
 
 import httpx
@@ -32,6 +33,11 @@ _BURST = 20                # newest events kept per batch
 _STREAM_RATE = 50          # events per second the server sends us at most; it reports what it skipped
 _MAX_EVENT_BYTES = 64 * 1024
 _MAX_PENDING = 200
+# TelltaleDNS writes its query log about every 10 s, so a scan right after a ship appears wouldn't
+# find it there. The stream has it at once, so scans add the last rows it sent.
+_RECENT_S = 30.0
+_MAX_RECENT = 1000
+_RECENT_KEYS = ("status", "time", "tsUnixMicros", "client", "clientName", "totalMs", "upstream", "list", "rule")
 _RETRY_FIRST, _RETRY_MAX = 1.0, 30.0
 _HEALTHY_STREAM_S = 5.0    # a stream open this long resets the back-off
 _GRAVITY_TTL = 60.0        # list sizes change at most a few times a day
@@ -54,6 +60,7 @@ class _Instance:
         self.ignore_domains, self.ignore_clients = ignore_patterns("telltale", slot)
         self.ws_clients: set = set()
         self.pending: list[dict] = []
+        self.recent: deque[tuple[float, str, dict]] = deque(maxlen=_MAX_RECENT)
         self.retry_delay = _RETRY_FIRST
         self.retry_at = 0.0
         self.gravity: int | None = None
@@ -255,6 +262,24 @@ def _row_to_event(row: dict, inst: _Instance | None = None) -> dict | None:
     }
 
 
+def _row_id(row: dict) -> str:
+    return repr((row.get("tsUnixMicros"), row.get("client")))
+
+
+def _remember(inst: _Instance, row: dict) -> None:
+    name = row.get("name")
+    if not isinstance(name, str) or len(name) > 254 or not _int(row.get("tsUnixMicros")):
+        return
+    kept = {k: v for k in _RECENT_KEYS if isinstance(v := row.get(k), (str, int, float)) and len(str(v)) <= 256}
+    inst.recent.append((time.monotonic(), name.rstrip(".").lower(), kept))
+
+
+def _not_logged_yet(inst: _Instance, domain: str, logged: list[dict]) -> list[dict]:
+    """This domain's rows from the live stream that the query log doesn't have yet, newest first."""
+    since, name, seen = time.monotonic() - _RECENT_S, domain.rstrip(".").lower(), {_row_id(r) for r in logged}
+    return [row for at, n, row in reversed(inst.recent) if at >= since and n == name and _row_id(row) not in seen]
+
+
 def _take(inst: _Instance, event: str, data: str) -> None:
     if event != "query" or not data:
         return
@@ -264,6 +289,7 @@ def _take(inst: _Instance, event: str, data: str) -> None:
         return
     if not isinstance(row, dict):
         return
+    _remember(inst, row)
     ev = _row_to_event(row, inst)
     if ev:
         inst.pending.append(ev)
@@ -474,8 +500,9 @@ async def _scan(http_client: httpx.AsyncClient, inst: _Instance, domain: str) ->
                        {"name": domain, "match": "exact", "from": "-7d", "limit": str(SAMPLE)})
     if data is None:
         return {"error": "TelltaleDNS query log unavailable"}
+    logged = _items(data)
     records, matches, seen = [], [], set()
-    for row in _items(data):
+    for row in _not_logged_yet(inst, domain, logged) + logged:
         status = row.get("status")
         if not isinstance(status, str) or status in _UNANSWERED:
             continue
