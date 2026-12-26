@@ -334,14 +334,21 @@
           { key: 'crt',        label: 'CRT FILTER',  state: S.crtEnabled },
           { key: 'autohide',   label: 'AUTO-HIDE',   state: S.hudAutoHide },
         ].filter(it => !(it.key === 'client' && window.HIDE_CLIENT) && !(it.key === 'domain' && window.HIDE_DOMAIN));
-        const smw = 186, smItemH = 28, smPad = 10, smDivH = 10, smPhRowH = 34;
+        const smw = 186;
+        let smItemH = 28, smPad = 10, smDivH = 10, smPhRowH = 34;
         const _has2P = window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY;
-        let _togH = 0;
-        for (const it of _sitems) { _togH += smItemH; if (it.divAfter) _togH += smDivH; }
-        // Background section: a single BACKGROUND row; mode + sky presets live in flyouts off it.
-        const _bgRows = 1;
-        const smh = smPad + _togH + _bgRows * smItemH + (_has2P ? smDivH + smItemH : 0) + smDivH + smPhRowH + (S.twoPlayerMode === 'local' ? smPhRowH : 0) + smPad;
-        const smX = 6, smY = SY - smh - 6;
+        // The toggles, then BACKGROUND (mode + sky presets live in flyouts off it), READ TIME, and 2-PLAYER MODE.
+        const _rows = _sitems.length + 2 + (_has2P ? 1 : 0);
+        const _divs = _sitems.filter(it => it.divAfter).length + (_has2P ? 1 : 0) + 1;
+        const _phRows = S.twoPlayerMode === 'local' ? 2 : 1;
+        const _menuH = () => smPad * 2 + _rows * smItemH + _divs * smDivH + _phRows * smPhRowH;
+        // A short screen (a phone on its side) gets tighter spacing first, then shorter rows.
+        if (_menuH() > SY - 10) {
+          smPad = 5; smDivH = 5; smPhRowH = 24;
+          smItemH = Math.max(18, Math.min(28, Math.floor((SY - 10 - (_menuH() - _rows * smItemH)) / _rows)));
+        }
+        const smh = _menuH();
+        const smX = 6, smY = Math.max(4, SY - smh - 6);
         HUD.settingsMenuPopupBox = { x: smX, y: smY, w: smw, h: smh };
         ctx.fillStyle = 'rgba(8,11,16,0.92)';
         ctx.fillRect(smX, smY, smw, smh);
@@ -364,7 +371,7 @@
           // Row label (static, no row-level hover)
           ctx.textAlign = 'left';
           ctx.fillStyle = 'rgba(175,200,238,0.65)';
-          ctx.fillText(item.label, smX + 12, siy + 19);
+          ctx.fillText(item.label, smX + 12, siy + smItemH / 2 + 5);
           // Toggle switch (track + sliding knob); hover state on pill only
           const pillW = 36, pillH = 14, pillX = smX + smw - 12 - pillW, pillY = siy + (smItemH - pillH) / 2;
           const pillHov = S.mouseX >= pillX && S.mouseX <= pillX + pillW && S.mouseY >= pillY && S.mouseY <= pillY + pillH;
@@ -382,7 +389,7 @@
             ? (pillHov ? 'rgba(80,240,150,1)'     : 'rgba(50,215,120,0.95)')
             : (pillHov ? 'rgba(135,140,155,0.90)' : 'rgba(95,100,115,0.75)');
           ctx.fillRect(knobX, knobY, knobSz, knobSz);
-          HUD.settingsMenuItems.push({ key: item.key, hitbox: { x: pillX - 4, y: pillY - 6, w: pillW + 8, h: pillH + 12 } });
+          HUD.settingsMenuItems.push({ key: item.key, hitbox: { x: pillX - 4, y: Math.max(siy, pillY - 6), w: pillW + 8, h: Math.min(smItemH, pillH + 12) } });
           siy += smItemH;
           if (item.divAfter) {
             ctx.strokeStyle = 'rgba(140,160,175,0.14)'; ctx.lineWidth = 1;
@@ -401,7 +408,7 @@
           ctx.font = `${_fSub}px "Press Start 2P", monospace`;
           ctx.textAlign = 'left';
           ctx.fillStyle = _bgHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
-          ctx.fillText('BACKGROUND', smX + 12, siy + 19);
+          ctx.fillText('BACKGROUND', smX + 12, siy + smItemH / 2 + 5);
           const _bAx = smX + smw - 14, _bAy = siy + smItemH / 2;
           ctx.strokeStyle = _bgHov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.32)';
           ctx.lineWidth = 1.5; ctx.lineCap = 'round';
@@ -410,6 +417,37 @@
           ctx.stroke();
           HUD.settingsMenuItems.push({ key: 'bg-mode', hitbox: _bgHb });
           _bgModeRowY = siy;
+          siy += smItemH;
+        }
+        // ── Read time row: a 3-bar level meter. A bar sets that level; the rest of the row cycles. ──
+        {
+          const rowHb = { x: smX, y: siy, w: smw, h: smItemH };
+          const _in = hb => S.mouseX >= hb.x && S.mouseX <= hb.x + hb.w && S.mouseY >= hb.y && S.mouseY <= hb.y + hb.h;
+          const rowHov = _in(rowHb);
+          if (rowHov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(rowHb.x, rowHb.y, rowHb.w, rowHb.h); }
+          ctx.font = `${_fSub}px "Press Start 2P", monospace`;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = rowHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
+          ctx.fillText('READ TIME', smX + 12, siy + smItemH / 2 + 5);
+          // The bars stay compact; each one's target reaches halfway to its neighbors and well past the
+          // outer bars, so a level is easy to hit by touch.
+          const n = S.readLevels, barW = 6, gap = 5, base = siy + smItemH / 2 + 7;
+          const x0 = smX + smw - 12 - (n * barW + (n - 1) * gap);
+          for (let i = 0; i < n; i++) {
+            const bx = x0 + i * (barW + gap), bh = 6 + i * 4;
+            const left = i === 0 ? bx - 14 : bx - gap / 2, right = i === n - 1 ? smX + smw : bx + barW + gap / 2;
+            const hb = { x: left, y: siy, w: right - left, h: smItemH };
+            const hov = _in(hb), on = i <= S.readLevel;
+            ctx.fillStyle = on ? (hov ? 'rgba(80,240,150,1)' : 'rgba(50,215,120,0.85)')
+                               : (hov ? 'rgba(135,140,155,0.55)' : 'rgba(30,32,40,0.55)');
+            ctx.fillRect(bx, base - bh, barW, bh);
+            if (!on) {
+              ctx.strokeStyle = hov ? 'rgba(130,135,150,0.85)' : 'rgba(85,88,100,0.60)'; ctx.lineWidth = 1;
+              ctx.strokeRect(bx + 0.5, base - bh + 0.5, barW - 1, bh - 1);
+            }
+            HUD.settingsMenuItems.push({ key: 'read-time', level: i, hitbox: hb });
+          }
+          HUD.settingsMenuItems.push({ key: 'read-time', hitbox: rowHb });
           siy += smItemH;
         }
         if (_has2P) {
@@ -427,7 +465,7 @@
             ctx.textAlign = 'left';
             ctx.font = `${_fSub}px "Press Start 2P", monospace`;
             ctx.fillStyle = tpHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.55)';
-            ctx.fillText('2-PLAYER MODE', smX + 12, siy + 19);
+            ctx.fillText('2-PLAYER MODE', smX + 12, siy + smItemH / 2 + 5);
             const _tpAx = smX + smw - 14, _tpAy = siy + smItemH / 2;
             ctx.strokeStyle = tpHov ? 'rgba(215,225,248,0.70)' : 'rgba(140,160,175,0.32)';
             ctx.lineWidth = 1.5; ctx.lineCap = 'round';

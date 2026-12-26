@@ -72,6 +72,7 @@ A hamburger button at the left edge of the HUD opens the **Settings** panel, whi
 - **CRT filter**: a scanline overlay
 - **Auto-hide**: slides the HUD away until you hover it
 - **Background**: switch style and sky region live
+- **Read time**: three levels. Higher ones keep ships and their labels on screen longer and rest your ship lower, to make room. A busy network eases back toward the first level, so the screen doesn't fill up
 - **Pi-hole** (or your ad-blocker's name): opens its web interface, one per player
 
 Display settings are saved in your browser.
