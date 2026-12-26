@@ -11,6 +11,8 @@ Designed to be dropped in alongside an existing DNS setup with no extra dependen
 
 Try the [live demo](https://ph-intercept.com/demo/) in your browser first, no install needed.
 
+2.0 is in the works: [see what's coming and share your ideas](https://github.com/m00grin/ph-intercept/discussions/67).
+
 <img alt="ph-intercept shooting down blocked DNS queries live" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/demo.gif" />
 
 **Backgrounds:** Starfield (above), Nebula, Outrun, or [your own image](docs/using.md#the-background) with `BG_IMAGE`. You can switch live from **Background** in the settings menu.
@@ -123,7 +125,7 @@ Open `http://your-host:4653`.
 | Tag | What it is |
 |-----|------------|
 | `:latest` | Latest stable release. |
-| `:X.Y.Z` | Pinned release (e.g. `1.7.3`). |
+| `:X.Y.Z` | Pinned release (e.g. `1.8.0`). |
 | `:X.Y` | Newest patch of a release line (e.g. `1.7`). |
 | `:develop` | GHCR only. Built automatically on every push to the `develop` branch. May be unstable. Good for trying out what I'm working on. |
 
@@ -172,7 +174,7 @@ git -c gpg.ssh.allowedSignersFile=.git/allowed_signers tag -v "$tag"
 docker build -t ph-intercept .
 ```
 
-`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.7.3 && git checkout -q "$tag"` instead.
+`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.8.0 && git checkout -q "$tag"` instead.
 
 On Podman, use `podman build --format docker -t ph-intercept .` to keep the image's healthcheck.
 
@@ -243,7 +245,7 @@ All configuration is via environment variables in `compose.yaml`.
 
 ### Older settings
 
-The names from before 1.6 (each ad-blocker's own) still work, exactly as before. Blocky, new in 1.6, and TelltaleDNS, new in 2.0, have their own names too. Use whichever you like; if both are set, the ad-blocker's own name wins.
+The names from before 1.6 (each ad-blocker's own) still work, exactly as before. Blocky, new in 1.6, and TelltaleDNS, new in 1.8, have their own names too. Use whichever you like; if both are set, the ad-blocker's own name wins.
 
 - **Pi-hole:** `PIHOLE_URL` (ends in `/api`), `PIHOLE_PASSWORD`, `PIHOLE_VERIFY_SSL`
 - **AdGuard Home:** `ADGUARD_URL` (ends in `/control`), `ADGUARD_USERNAME`, `ADGUARD_PASSWORD`, `ADGUARD_VERIFY_SSL`
@@ -298,7 +300,7 @@ On Podman, `podman logs ph-intercept`.
 **How the log works.** It opens with a banner and one line per ad-blocker. A healthy start looks like this:
 
 ```text
-  version  1.7.3   log level  info
+  version  1.8.0   log level  info
   P1  Pi-hole       http://192.168.1.2/api   ● detected
       BLOCKER_* settings, password set
   P2  not configured
