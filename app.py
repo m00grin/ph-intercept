@@ -1,4 +1,4 @@
-"""ph-intercept - DNS game (Pi-hole, AdGuard Home, Technitium, and Blocky)."""
+"""ph-intercept - DNS game (Pi-hole, AdGuard Home, Technitium, Blocky, and TelltaleDNS)."""
 
 import asyncio
 import gzip
@@ -48,6 +48,7 @@ _P1_SETTINGS = {
     "adguard": ("ADGUARD_DASHBOARD", "ADGUARD_VERIFY_SSL"),
     "technitium": ("TECHNITIUM_DASHBOARD", "TECHNITIUM_VERIFY_SSL"),
     "blocky": ("BLOCKY_DASHBOARD", "BLOCKY_VERIFY_SSL"),
+    "telltale": ("TELLTALE_DASHBOARD", "TELLTALE_VERIFY_SSL"),
 }
 
 
@@ -824,6 +825,9 @@ async def admin_unlock(request: Request) -> JSONResponse:
     body = await _json_body(request)
     if body is None:
         return _bad_body()
+    # Again after the await: requests that passed the first gate together must not all get a guess.
+    if _admin.blocked(address):
+        return JSONResponse({"error": "too many wrong keys; try again in a few minutes"}, status_code=429)
     token = _admin.check(address, body.get("key"))
     if token is None:
         return JSONResponse({"error": "wrong key"}, status_code=403)

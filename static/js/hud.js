@@ -24,6 +24,7 @@
   const HUD = {
     // Shared with game.js: written by its pointer/resize handlers as well as here.
     revealAt: 0,
+    ptrY: -1,
     slideAt: 0,
     slideFrom: 0,
     slideTo: 0,
@@ -112,7 +113,7 @@
       if (S.hudAutoHide) {
         if (HUD.revealAt === 0) HUD.revealAt = S.t;   // grace period on first frame / enable
         const _zoneTop = S.H - S.hudSH - S.safeBottom - 50;
-        const _hover = S._lastPtrType === 'mouse' && S.mouseX >= 0 && S.mouseY >= _zoneTop;
+        const _hover = S._lastPtrType === 'mouse' && HUD.ptrY >= _zoneTop;
         const _menusOpen = S.settingsMenuOpen || C.P1.shieldMenuOpen || C.P1.shipMenuOpen || C.P2.shieldMenuOpen || C.P2.shipMenuOpen;
         // A gravity/blocklist pull in progress keeps the HUD up so the UPDATING
         // status stays visible until it lands.
@@ -349,11 +350,8 @@
           { key: 'crt',        label: 'CRT FILTER',  state: S.crtEnabled },
           { key: 'autohide',   label: 'AUTO-HIDE',   state: S.hudAutoHide },
         ].filter(it => !(it.key === 'client' && window.HIDE_CLIENT) && !(it.key === 'domain' && window.HIDE_DOMAIN));
-        const smw = 186, smItemH = 28, smPad = 10, smDivH = 10, smLinkRowH = 38;
-        let _togH = 0;
-        for (const it of _sitems) { _togH += smItemH; if (it.divAfter) _togH += smDivH; }
-        // Background section: a single BACKGROUND row; mode + sky presets live in flyouts off it.
-        const _bgRows = 1;
+        const smw = 186;
+        let smItemH = 28, smPad = 10, smDivH = 10, smLinkRowH = 38;
         // Bottom row: a logo button per player, then SETTINGS on the right. When two logos leave
         // no room, SETTINGS takes its own row just above them.
         const _links = [{ side: 1, img: C._phIcon, key: 'pihole-link',
@@ -362,14 +360,22 @@
         const _numbered = _links.length > 1;
         // Logos are drawn bare (no button box); two players get slightly smaller ones so both fit
         // beside SETTINGS. The whole row height stays clickable.
-        const _iconRowH = _numbered ? 30 : 34;
+        let _iconRowH = _numbered ? 30 : 34;
         for (const L of _links) L.w = HUD.iconBox(0, 0, _iconRowH, L.side).w + 8 + (_numbered ? 10 : 0);
         const _linksW = _links.reduce((a, L) => a + L.w, 0) + 2 * (_links.length - 1);
         ctx.font = `${_fSub}px "Press Start 2P", monospace`;
         const _setTextW = Math.ceil(ctx.measureText('SETTINGS').width);
         const _setOwnRow = 8 + _linksW + 10 + _setTextW + 24 > smw;
-        const smh = smPad + _togH + _bgRows * smItemH + smItemH + smDivH + (_setOwnRow ? smItemH : 0) + smLinkRowH + smPad;
-        const smX = 6, smY = SY - smh - 6;
+        // The toggles, then BACKGROUND (mode + sky presets live in flyouts off it), READ TIME, and maybe SETTINGS.
+        const _rows = _sitems.length + 2 + (_setOwnRow ? 1 : 0), _divs = _sitems.filter(it => it.divAfter).length + 1;
+        const _menuH = () => smPad * 2 + _rows * smItemH + _divs * smDivH + smLinkRowH;
+        // A short screen (a phone on its side) gets tighter spacing first, then shorter rows.
+        if (_menuH() > SY - 10) {
+          smPad = 5; smDivH = 5; smLinkRowH = 28; _iconRowH = 24;
+          smItemH = Math.max(18, Math.min(28, Math.floor((SY - 10 - (_menuH() - _rows * smItemH)) / _rows)));
+        }
+        const smh = _menuH();
+        const smX = 6, smY = Math.max(4, SY - smh - 6);
         HUD.settingsMenuPopupBox = { x: smX, y: smY, w: smw, h: smh };
         ctx.fillStyle = 'rgba(8,11,16,0.92)';
         ctx.fillRect(smX, smY, smw, smh);
@@ -386,7 +392,7 @@
           // Row label (static, no row-level hover)
           ctx.textAlign = 'left';
           ctx.fillStyle = 'rgba(175,200,238,0.65)';
-          ctx.fillText(item.label, smX + 12, siy + 19);
+          ctx.fillText(item.label, smX + 12, siy + smItemH / 2 + 5);
           // Toggle switch (track + sliding knob); hover state on pill only
           const pillW = 36, pillH = 14, pillX = smX + smw - 12 - pillW, pillY = siy + (smItemH - pillH) / 2;
           const pillHov = S.mouseX >= pillX && S.mouseX <= pillX + pillW && S.mouseY >= pillY && S.mouseY <= pillY + pillH;
@@ -404,7 +410,7 @@
             ? (pillHov ? 'rgba(80,240,150,1)'     : 'rgba(50,215,120,0.95)')
             : (pillHov ? 'rgba(135,140,155,0.90)' : 'rgba(95,100,115,0.75)');
           ctx.fillRect(knobX, knobY, knobSz, knobSz);
-          HUD.settingsMenuItems.push({ key: item.key, hitbox: { x: pillX - 4, y: pillY - 6, w: pillW + 8, h: pillH + 12 } });
+          HUD.settingsMenuItems.push({ key: item.key, hitbox: { x: pillX - 4, y: Math.max(siy, pillY - 6), w: pillW + 8, h: Math.min(smItemH, pillH + 12) } });
           siy += smItemH;
           if (item.divAfter) {
             ctx.strokeStyle = 'rgba(140,160,175,0.14)'; ctx.lineWidth = 1;
@@ -423,8 +429,8 @@
           ctx.font = `${_fSub}px "Press Start 2P", monospace`;
           ctx.textAlign = 'left';
           ctx.fillStyle = _bgHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
-          ctx.fillText('BACKGROUND', smX + 12, siy + 19);
-          HUD.arrow(ctx, smX + smw - 16, HUD.inkMid(ctx, 'BACKGROUND', siy + 19), _bgHov ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
+          ctx.fillText('BACKGROUND', smX + 12, siy + smItemH / 2 + 5);
+          HUD.arrow(ctx, smX + smw - 16, HUD.inkMid(ctx, 'BACKGROUND', siy + smItemH / 2 + 5), _bgHov ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
           HUD.settingsMenuItems.push({ key: 'bg-mode', hitbox: _bgHb });
           _bgModeRowY = siy;
           siy += smItemH;
@@ -438,7 +444,7 @@
           ctx.font = `${_fSub}px "Press Start 2P", monospace`;
           ctx.textAlign = 'left';
           ctx.fillStyle = rowHov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
-          ctx.fillText('READ TIME', smX + 12, siy + 19);
+          ctx.fillText('READ TIME', smX + 12, siy + smItemH / 2 + 5);
           // The bars stay compact; each one's target reaches halfway to its neighbors and well past the
           // outer bars, so a level is easy to hit by touch.
           const n = S.readLevels, barW = 6, gap = 5, base = siy + smItemH / 2 + 7;
@@ -476,7 +482,7 @@
           ctx.textAlign = 'left';
           ctx.font = `${_fSub}px "Press Start 2P", monospace`;
           ctx.fillStyle = hov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
-          const by = own ? siy + 19 : hb.y + hb.h / 2 + Math.round(_fSub / 2);
+          const by = own ? siy + smItemH / 2 + 5 : hb.y + hb.h / 2 + Math.round(_fSub / 2);
           ctx.fillText('SETTINGS', tx, by);
           HUD.arrow(ctx, smX + smw - 16, HUD.inkMid(ctx, 'SETTINGS', by), hov ? 'rgba(215,225,248,0.85)' : 'rgba(140,160,175,0.5)');
           HUD.settingsMenuItems.push({ key: 'settings', hitbox: hb });

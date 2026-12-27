@@ -4,7 +4,7 @@ One unauthenticated request per provider, sent together, plus one more only to
 confirm an AdGuard Home that requires a login. Exactly one provider must match;
 anything else is reported, never guessed. Fingerprints were measured on Pi-hole
 2026.11.0, AdGuard Home v1.0.0 and v0.107.52 to .80 (older ones answer 403 instead
-of 401 without a login), Technitium 15.6.2, and Blocky v0.37.0.
+of 401 without a login), Technitium 15.6.2, Blocky v0.37.0, and TelltaleDNS 0.11.0.
 """
 
 import asyncio
@@ -41,6 +41,13 @@ def _is_blocky(resp) -> bool:
             and isinstance(body.get("enabled"), bool) and "status" not in body)
 
 
+def _is_telltale(resp) -> bool:
+    """GET /api/v1/auth/status is public: who is signed in, and whether setup is still needed."""
+    body = _json(resp)
+    return (body is not None and resp.status_code == 200
+            and all(isinstance(body.get(k), bool) for k in ("setupRequired", "authenticated", "localLogin")))
+
+
 async def _is_adguard(client: httpx.AsyncClient, root: str, resp) -> bool:
     if not isinstance(resp, httpx.Response):
         return False
@@ -74,6 +81,7 @@ async def identify(client: httpx.AsyncClient, root: str) -> tuple[str | None, st
         "adguard": "/control/status",
         "technitium": "/api/user/session/get",
         "blocky": "/api/blocking/status",
+        "telltale": "/api/v1/auth/status",
     }
     responses = await asyncio.gather(
         *(client.get(f"{root}{p}", timeout=_TIMEOUT, follow_redirects=False) for p in paths.values()),
@@ -89,11 +97,12 @@ async def identify(client: httpx.AsyncClient, root: str) -> tuple[str | None, st
         ("adguard", await _is_adguard(client, root, by["adguard"])),
         ("technitium", _is_technitium(by["technitium"])),
         ("blocky", _is_blocky(by["blocky"])),
+        ("telltale", _is_telltale(by["telltale"])),
     ) if ok]
     if len(matches) == 1:
         return matches[0], ""
     if not matches and _adguard_setting_up(by["adguard"]):
         return None, "adguard-setup"
     if not matches:
-        return None, "no Pi-hole, AdGuard Home, Technitium, or Blocky answered there"
+        return None, "no Pi-hole, AdGuard Home, Technitium, Blocky, or TelltaleDNS answered there"
     return None, "it answered like more than one of " + ", ".join(matches)

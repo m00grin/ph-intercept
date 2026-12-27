@@ -5,11 +5,13 @@
 <a href="https://github.com/m00grin/ph-intercept/actions/workflows/codeql.yml"><img alt="CodeQL status" src="https://img.shields.io/github/actions/workflow/status/m00grin/ph-intercept/codeql.yml?style=for-the-badge&label=CodeQL&logo=github&logoColor=fff"></a>
 <a href="https://www.bestpractices.dev/projects/16750"><img alt="OpenSSF Best Practices" src="https://img.shields.io/cii/level/16750?style=for-the-badge&label=OpenSSF%20Best%20Practices&logo=linuxfoundation&logoColor=fff"></a>
 
-A visualizer and dashboard for Pi-hole v6, AdGuard Home, Technitium DNS, and Blocky that runs as a single container on Docker, Podman, or any other OCI runtime. It streams live DNS queries from your server and renders them as pixel-art friendlies and enemies. Blocked queries are destroyed by the ship, allowed queries fly through. Toggle blocking, set timed disables, update block lists, and switch ships from the HUD.
+A visualizer and dashboard for Pi-hole v6, AdGuard Home, Technitium DNS, Blocky, and TelltaleDNS that runs as a single container on Docker, Podman, or any other OCI runtime. It streams live DNS queries from your server and renders them as pixel-art friendlies and enemies. Blocked queries are destroyed by the ship, allowed queries fly through. Toggle blocking, set timed disables, update block lists, and switch ships from the HUD.
 
 Designed to be dropped in alongside an existing DNS setup with no extra dependencies. Two ad-blockers, even different kinds, can run side by side in [local 2-player split-screen](docs/two-player.md).
 
 Try the [live demo](https://ph-intercept.com/demo/) in your browser first, no install needed.
+
+2.0 is in the works: [see what's coming and share your ideas](https://github.com/m00grin/ph-intercept/discussions/67).
 
 <img alt="ph-intercept shooting down blocked DNS queries live" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/demo.gif" />
 
@@ -19,7 +21,7 @@ Try the [live demo](https://ph-intercept.com/demo/) in your browser first, no in
 
 ---
 
-> **One compose for every ad-blocker.** Pi-hole, AdGuard Home, Technitium DNS, and Blocky all use the compose below. ph-intercept works out which one you run. A few servers need one extra step: see [Your ad-blocker](#your-ad-blocker).
+> **One compose for every ad-blocker.** Pi-hole, AdGuard Home, Technitium DNS, Blocky, and TelltaleDNS all use the compose below. ph-intercept works out which one you run. A few servers need one extra step: see [Your ad-blocker](#your-ad-blocker).
 
 ## Quick Start
 
@@ -29,6 +31,7 @@ Try the [live demo](https://ph-intercept.com/demo/) in your browser first, no in
 - **AdGuard Home:** your username and password.
 - **Technitium DNS:** an API token (**Administration → Sessions → Create Token**), or your username and password.
 - **Blocky:** no login. It needs its query log shared instead: see [Blocky setup](docs/setup/blocky.md).
+- **TelltaleDNS:** an API token with the write scope (**Settings → API tokens**).
 
 - **CLI users:** Create a `.env` file in the same directory as your `compose.yaml`:
 
@@ -36,11 +39,11 @@ Try the [live demo](https://ph-intercept.com/demo/) in your browser first, no in
   BLOCKER_PASSWORD=your_password
   ```
 
-  With a Technitium API token, put `BLOCKER_TOKEN=your_token` there instead. Blocky needs no `.env`.
+  With a Technitium or TelltaleDNS API token, put `BLOCKER_TOKEN=your_token` there instead. Blocky needs no `.env`.
 
 - **Portainer users:** Skip the `.env` file. Add `BLOCKER_PASSWORD` as an environment variable directly in the Portainer stack config.
 
-**2.** Create a `compose.yaml` (copy the example below or grab [`compose.yaml`](compose.yaml) from the repo) and set `BLOCKER_URL` to the address you open in a browser to manage your ad-blocker. For AdGuard Home, also uncomment `BLOCKER_USERNAME`. For Technitium, uncomment `BLOCKER_TOKEN` and delete the `BLOCKER_PASSWORD` line, or uncomment `BLOCKER_USERNAME`. For Blocky, delete the `BLOCKER_PASSWORD` line and uncomment its log volume:
+**2.** Create a `compose.yaml` (copy the example below or grab [`compose.yaml`](compose.yaml) from the repo) and set `BLOCKER_URL` to the address you open in a browser to manage your ad-blocker. For AdGuard Home, also uncomment `BLOCKER_USERNAME`. For Technitium, uncomment `BLOCKER_TOKEN` and delete the `BLOCKER_PASSWORD` line, or uncomment `BLOCKER_USERNAME`. For TelltaleDNS, uncomment `BLOCKER_TOKEN` and delete the `BLOCKER_PASSWORD` line. For Blocky, delete the `BLOCKER_PASSWORD` line and uncomment its log volume:
 
 ```yaml
 services:
@@ -56,13 +59,13 @@ services:
           cpus: "1"
           pids: 20
     environment:
-      # The address you open to manage your ad-blocker: Pi-hole v6, AdGuard Home, Technitium, or Blocky
+      # The address you open to manage your ad-blocker: Pi-hole v6, AdGuard Home, Technitium, Blocky, or TelltaleDNS
       BLOCKER_URL: "http://CHANGE.ME"
-      # Pi-hole: an app password. AdGuard Home or Technitium: your login password. Blocky: remove this line.
+      # Pi-hole: an app password. AdGuard Home or Technitium: your login password. Blocky or TelltaleDNS: remove this line.
       BLOCKER_PASSWORD: ${BLOCKER_PASSWORD}
       # AdGuard Home and Technitium: your login username
       # BLOCKER_USERNAME: "admin"
-      # Technitium: an API token instead of a username and password
+      # Technitium: an API token instead of a username and password. TelltaleDNS: an API token.
       # BLOCKER_TOKEN: ${BLOCKER_TOKEN}
       # Where ESC goes, like your dashboard. Blank turns ESC off.
       RETURN_URL: ""
@@ -122,7 +125,7 @@ Open `http://your-host:4653`.
 | Tag | What it is |
 |-----|------------|
 | `:latest` | Latest stable release. |
-| `:X.Y.Z` | Pinned release (e.g. `1.7.2`). |
+| `:X.Y.Z` | Pinned release (e.g. `1.8.0`). |
 | `:X.Y` | Newest patch of a release line (e.g. `1.7`). |
 | `:develop` | GHCR only. Built automatically on every push to the `develop` branch. May be unstable. Good for trying out what I'm working on. |
 
@@ -171,7 +174,7 @@ git -c gpg.ssh.allowedSignersFile=.git/allowed_signers tag -v "$tag"
 docker build -t ph-intercept .
 ```
 
-`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.7.2 && git checkout -q "$tag"` instead.
+`tag -v` should report a good signature with key `SHA256:34Xm5zcAM5p/n6QZD3nJ7p/bbzp21Mh3/e8sHkGk+co`. The second line checks out the newest release. To build a specific one, use `tag=v1.8.0 && git checkout -q "$tag"` instead.
 
 On Podman, use `podman build --format docker -t ph-intercept .` to keep the image's healthcheck.
 
@@ -216,15 +219,15 @@ All configuration is via environment variables in `compose.yaml`.
 | Variable | Description |
 |----------|-------------|
 | `BLOCKER_URL` | The address you open in a browser to manage your ad-blocker, e.g. `http://192.168.1.2`. A pasted `/admin` or `/api` on the end is fine. |
-| `BLOCKER_PASSWORD` | Pi-hole: app password. AdGuard Home or Technitium: login password. Not used by Blocky. CLI: set in a `.env` file. Portainer: add as an environment variable in the stack. |
+| `BLOCKER_PASSWORD` | Pi-hole: app password. AdGuard Home or Technitium: login password. Not used by Blocky or TelltaleDNS. CLI: set in a `.env` file. Portainer: add as an environment variable in the stack. |
 
 ### Optional
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `BLOCKER_USERNAME` | `""` | AdGuard Home or Technitium username. |
-| `BLOCKER_TOKEN` | `""` | Technitium API token, instead of a username and password. |
-| `BLOCKER_TYPE` | _(detected)_ | `pihole`, `adguard`, `technitium`, or `blocky`. Detected when left out. If set and the server is something else, that side doesn't start and the log says why. |
+| `BLOCKER_TOKEN` | `""` | Technitium API token, instead of a username and password. TelltaleDNS API token (required). |
+| `BLOCKER_TYPE` | _(detected)_ | `pihole`, `adguard`, `technitium`, `blocky`, or `telltale`. Detected when left out. If set and the server is something else, that side doesn't start and the log says why. |
 | `BLOCKER_VERIFY_SSL` | `true` | `false` for an ad-blocker on HTTPS with a self-signed certificate. |
 | `BLOCKER_DASHBOARD` | _(derived)_ | Where the settings-menu link goes. Defaults to the ad-blocker's own web interface. |
 | `RETURN_URL` | `""` | Where ESC goes, like your dashboard: `http(s)://`, `//`, a relative path, or an app scheme. Blank turns ESC off. |
@@ -265,14 +268,15 @@ Each one stands for the `BLOCKER_*` setting with the same ending (`TECHNITIUM_US
 | AdGuard Home | Its web address, e.g. `http://192.168.1.2:3000` | `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` | Its query log turned on (it is by default) |
 | Technitium DNS 13+ | Its web console, e.g. `http://192.168.1.2:5380` | `BLOCKER_TOKEN`, or `BLOCKER_USERNAME` and `BLOCKER_PASSWORD` | The **Query Logs (Sqlite)** app from Technitium's App Store |
 | Blocky | Its HTTP port, e.g. `http://192.168.1.2:4000` | None | Its CSV query log, shared read-only, so the same machine |
+| TelltaleDNS 0.10+ | Its web address, e.g. `http://192.168.1.2:8053` | `BLOCKER_TOKEN`: an API token with the write scope | Nothing |
 
-<a id="blocky-setup"></a>More on each: [AdGuard Home](adguard/README.md) · [Technitium DNS](technitium/README.md) · [Blocky](docs/setup/blocky.md).
+<a id="blocky-setup"></a>More on each: [AdGuard Home](adguard/README.md) · [Technitium DNS](technitium/README.md) · [Blocky](docs/setup/blocky.md) · [TelltaleDNS](docs/setup/telltale.md).
 
 ---
 
 ## Requirements
 
-- One of: Pi-hole v6 (v5 is not compatible), AdGuard Home 0.107.52 or newer (1.0 included), Technitium DNS 13 or newer, or Blocky 0.28 or newer
+- One of: Pi-hole v6 (v5 is not compatible), AdGuard Home 0.107.52 or newer (1.0 included), Technitium DNS 13 or newer, Blocky 0.28 or newer, or TelltaleDNS 0.10 or newer
 - A container runtime: Docker with Compose, Podman, or any other OCI runtime
 - Network route from the container to your ad-blocker
 - **Architecture:** `linux/amd64` · `linux/arm64` · `linux/arm/v7` · `linux/arm/v6` · `linux/386` · `linux/riscv64` · `linux/ppc64le`
@@ -296,7 +300,7 @@ On Podman, `podman logs ph-intercept`.
 **How the log works.** It opens with a banner and one line per ad-blocker. A healthy start looks like this:
 
 ```text
-  version  1.7.2   log level  info
+  version  1.8.0   log level  info
   P1  Pi-hole       http://192.168.1.2/api   ● detected
       BLOCKER_* settings, password set
   P2  not configured
@@ -306,12 +310,14 @@ On Podman, `podman logs ph-intercept`.
 
 | What you see | What to do |
 |--------------|------------|
-| The page at `http://your-host:4653` won't open | Use the IP of the machine running ph-intercept, and the port your compose publishes (4653, or 4663, 4673, or 4683 with the AdGuard Home, Technitium, or Blocky compose). Check the container is running (`docker ps`) and nothing else uses that port (change the left side of `ports:`). |
+| The page at `http://your-host:4653` won't open | Use the IP of the machine running ph-intercept, and the port your compose publishes (4653, or 4663, 4673, 4683, or 4693 with the AdGuard Home, Technitium, Blocky, or TelltaleDNS compose). Check the container is running (`docker ps`) and nothing else uses that port (change the left side of `ports:`). |
 | `still no answer from ... after 1 min`, or `could not reach ...` | ph-intercept can't reach `BLOCKER_URL`. If it says `localhost` or `127.0.0.1`: inside the container that's ph-intercept itself, so use your ad-blocker's IP, even on the same machine. |
 | `Pi-hole: login rejected (password incorrect)` | Use an app password, not your web login: **Settings → Web interface / API → Configure app password**. Make a fresh one and paste it as is. |
 | `AdGuard Home: login rejected (HTTP 401)` or `(HTTP 403)` | Check `BLOCKER_USERNAME` and `BLOCKER_PASSWORD`. After 5 wrong tries AdGuard Home locks the login for 15 minutes, so once fixed, wait that out or restart AdGuard Home. |
 | `not started: Technitium needs BLOCKER_TOKEN ...` | Set an API token, or a username and password. |
 | `not started: Technitium: set BLOCKER_TOKEN, or ... not both` | With a token, remove `BLOCKER_PASSWORD` from the compose and `.env`. |
+| `not started: TelltaleDNS needs BLOCKER_TOKEN ...`, or `TelltaleDNS: token rejected` | Make an API token in TelltaleDNS (**Settings → API tokens**) and paste it as is. |
+| `TelltaleDNS: the token can only read` | Stats and ships work. For the blocking and list buttons, make a token with the write scope. |
 | Stats work, but no ships fly | AdGuard Home: turn its query log on. Technitium: install the **Query Logs (Sqlite)** app from its App Store. Blocky: share its log folder, writable by Blocky ([Blocky setup](docs/setup/blocky.md)). Either way the log names the problem. Otherwise, check your devices really use this ad-blocker for DNS. |
 | `not started: ... has an HTTPS certificate this container doesn't trust`, or `the HTTPS certificate at ... isn't trusted` | For a self-signed certificate, set `BLOCKER_VERIFY_SSL: "false"`. |
 | `not started: could not tell which ad-blocker is at ...`, or `points at port 53` | Use the address you open to manage your ad-blocker, with its web port (not DNS port 53). |

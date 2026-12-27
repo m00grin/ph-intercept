@@ -25,13 +25,14 @@ The main README and compose cover every ad-blocker, and AdGuard Home and Technit
 - [adguard/README.md](../adguard/README.md) and [adguard/compose.yaml](../adguard/compose.yaml)
 - [technitium/README.md](../technitium/README.md) and [technitium/compose.yaml](../technitium/compose.yaml)
 - [docs/setup/blocky.md](../docs/setup/blocky.md) and [docs/setup/blocky-compose.yaml](../docs/setup/blocky-compose.yaml)
+- [docs/setup/telltale.md](../docs/setup/telltale.md) and [docs/setup/telltale-compose.yaml](../docs/setup/telltale-compose.yaml)
 - The platform guides in [docs/install](../docs/install/podman.md), the [Kubernetes manifest](../kubernetes/ph-intercept.yaml), and the [CasaOS app](../casaos/docker-compose.yml), if they set it
 
 Don't edit [CHANGELOG.md](../CHANGELOG.md). I write it when cutting a release, and contributors are credited there. Just describe the user-facing change in the PR description.
 
 ## Running it locally
 
-You need Python 3 (the Docker image uses 3.15) and a Pi-hole, AdGuard Home, Technitium, or Blocky server to point it at.
+You need Python 3 (the Docker image uses 3.15) and a Pi-hole, AdGuard Home, Technitium, Blocky, or TelltaleDNS server to point it at.
 
 ```bash
 pip install -r requirements.txt
