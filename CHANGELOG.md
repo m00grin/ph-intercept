@@ -11,6 +11,10 @@ All notable changes to ph-intercept are documented here.
 - **TelltaleDNS** -- a fifth ad-blocker, with live queries, stats, timed pause, list updates, ship scans, and 2-player. Needs TelltaleDNS 0.10 or newer and an API token. See [TelltaleDNS setup](docs/setup/telltale.md). ([#70](https://github.com/m00grin/ph-intercept/issues/70))
 - **Read time** -- a new setting in the settings menu for more time to read. Higher levels keep ships and their labels on screen longer and rest your ship lower. The first level is how it's always been. ([#64](https://github.com/m00grin/ph-intercept/issues/64))
 
+### Changed
+
+- **Settings button** -- easier to click or tap, with a little more room around it.
+
 ### Fixed
 
 - **Auto-hide with the mouse outside the window** -- the HUD stayed up if the cursor left the window from the HUD. ([#77](https://github.com/m00grin/ph-intercept/issues/77))
