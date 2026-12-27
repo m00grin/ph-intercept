@@ -21,6 +21,8 @@ pct start 120
 
 It gets its own IP from DHCP, on port 4653. This keeps the compose file's limits, drops every capability, saves 2-player state in a folder on the host, and reads the password from a file, so it stays out of the container's config. Its root can't be read-only, because Proxmox writes the network settings into it on every start, and Proxmox's config refuses `lxc.no_new_privs`; the image has no setuid programs, so with no capabilities there is nothing for it to gain. Proxmox calls these containers a tech preview; Docker or Podman in a VM or LXC works too.
 
+**TelltaleDNS** uses an API token with the write scope instead of a password (see [TelltaleDNS setup](../setup/telltale.md)). Store the token where these steps store the password, and rename `BLOCKER_PASSWORD_FILE` to `BLOCKER_TOKEN_FILE`, keeping the same path.
+
 **Blocky** has no login, and needs its query log instead (see [Blocky setup](../setup/blocky.md)). In the block above, leave out the password lines (the second `install` line, for `/srv/ph-intercept`, and the `read`) and the `BLOCKER_PASSWORD_FILE` line, and change `--mp1` to the folder Blocky writes its CSV query log to, read-only at `/blocky-logs`:
 
 ```text

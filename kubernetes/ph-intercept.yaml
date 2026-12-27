@@ -59,16 +59,17 @@ spec:
           type: RuntimeDefault
       containers:
         - name: ph-intercept
-          image: ghcr.io/m00grin/ph-intercept:1.7.3
+          image: ghcr.io/m00grin/ph-intercept:1.8.0
           ports:
             - name: http
               containerPort: 4653
           env:
             # REQUIRED: the address you open in a browser to manage your ad-blocker.
-            # Pi-hole v6, AdGuard Home, Technitium DNS, or Blocky. Example: "http://192.168.1.2"
+            # Pi-hole v6, AdGuard Home, Technitium DNS, Blocky, or TelltaleDNS. Example: "http://192.168.1.2"
             - name: BLOCKER_URL
               value: "http://CHANGE.ME"
             # Read from the ph-intercept Secret. Blocky has no login: skip the Secret.
+            # TelltaleDNS: put its API token in the Secret and name this BLOCKER_TOKEN_FILE.
             - name: BLOCKER_PASSWORD_FILE
               value: /run/secrets/ph-intercept/BLOCKER_PASSWORD
             # Any other setting from the README goes here the same way, for example:

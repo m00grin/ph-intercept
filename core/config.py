@@ -22,7 +22,7 @@ elif SIDE1.style == "legacy":
     PROVIDER = _env.get("PROVIDER", "pihole").strip().lower() or "pihole"
     if PROVIDER not in PROVIDERS:
         logging.getLogger("ph-intercept").warning(
-            "PROVIDER=%r is not recognised (expected pihole, adguard, technitium, or blocky); running as pihole",
+            "PROVIDER=%r is not recognised (expected pihole, adguard, technitium, blocky, or telltale); running as pihole",
             PROVIDER[:40],
         )
         PROVIDER = "pihole"
@@ -128,16 +128,34 @@ _blocky2_ssl_raw = _env.get("BLOCKY2_VERIFY_SSL", "true").strip().lower()
 BLOCKY2_VERIFY_SSL = _blocky2_ssl_raw not in ("false", "0", "no")
 BLOCKY2_DASHBOARD = _env.get("BLOCKY2_DASHBOARD", "").strip() or (display_url(BLOCKY2_BASE + "/") if BLOCKY2_BASE else "")
 
+# TelltaleDNS. TELLTALE_URL is the web console root (port 8053); the API lives under
+# {root}/api/v1 and the dashboard is the root itself. Auth is an API token.
+TELLTALE_URL = _env.get("TELLTALE_URL", "http://telltale:8053").strip()
+TELLTALE_BASE = TELLTALE_URL.rstrip('/')
+TELLTALE_DASHBOARD = display_url(TELLTALE_BASE + '/')
+_telltale_ssl_raw = _env.get("TELLTALE_VERIFY_SSL", "true").strip().lower()
+TELLTALE_VERIFY_SSL = _telltale_ssl_raw not in ("false", "0", "no")
+TELLTALE_TOKEN = _env.get("TELLTALE_TOKEN", "").strip()
+
+# TelltaleDNS second instance (2-player local mode)
+TELLTALE2_URL = _env.get("TELLTALE2_URL", "").strip()
+TELLTALE2_BASE = TELLTALE2_URL.rstrip('/')
+TELLTALE2_DASHBOARD = display_url(TELLTALE2_BASE + '/') if TELLTALE2_BASE else ""
+_telltale2_ssl_raw = _env.get("TELLTALE2_VERIFY_SSL", "true").strip().lower()
+TELLTALE2_VERIFY_SSL = _telltale2_ssl_raw not in ("false", "0", "no")
+TELLTALE2_TOKEN = _env.get("TELLTALE2_TOKEN", "").strip()
+
 # Second instance, per provider: (configured, dashboard, verify_ssl).
 _P2_BY_PROVIDER = {
     "pihole": (_p2_url_valid(PIHOLE2_URL), PIHOLE2_DASHBOARD, PIHOLE2_VERIFY_SSL),
     "adguard": (_p2_url_valid(ADGUARD2_BASE), ADGUARD2_DASHBOARD, ADGUARD2_VERIFY_SSL),
     "technitium": (_p2_url_valid(TECHNITIUM2_BASE), TECHNITIUM2_DASHBOARD, TECHNITIUM2_VERIFY_SSL),
     "blocky": (_p2_url_valid(BLOCKY2_BASE), BLOCKY2_DASHBOARD, BLOCKY2_VERIFY_SSL),
+    "telltale": (_p2_url_valid(TELLTALE2_BASE), TELLTALE2_DASHBOARD, TELLTALE2_VERIFY_SSL),
 }
 
 
-_LEGACY2_URLS = ("PIHOLE2_URL", "ADGUARD2_URL", "TECHNITIUM2_URL", "BLOCKY2_URL")
+_LEGACY2_URLS = ("PIHOLE2_URL", "ADGUARD2_URL", "TECHNITIUM2_URL", "BLOCKY2_URL", "TELLTALE2_URL")
 
 
 def env_prefix(legacy: str, slot: int) -> str:
@@ -216,7 +234,8 @@ def p2_name_cap(provider: str, short: str) -> str:
     return name[0].upper() + name[1:]
 
 
-_NAMES_FULL = {"pihole": "Pi-hole", "adguard": "AdGuard Home", "technitium": "Technitium", "blocky": "Blocky"}
+_NAMES_FULL = {"pihole": "Pi-hole", "adguard": "AdGuard Home", "technitium": "Technitium", "blocky": "Blocky",
+               "telltale": "TelltaleDNS"}
 
 
 def neutral_verify(slot: int) -> bool:
@@ -365,6 +384,12 @@ BLOCKY_IGNORE_DOMAIN_PATTERNS: list[re.Pattern] = _compile_ignore_patterns(
 BLOCKY_IGNORE_CLIENT_PATTERNS: list[re.Pattern] = _compile_ignore_patterns(
     _env.get("BLOCKY_IGNORE_CLIENTS", ""), "BLOCKY_IGNORE_CLIENTS"
 )
+TELLTALE_IGNORE_DOMAIN_PATTERNS: list[re.Pattern] = _compile_ignore_patterns(
+    _env.get("TELLTALE_IGNORE_DOMAINS", ""), "TELLTALE_IGNORE_DOMAINS"
+)
+TELLTALE_IGNORE_CLIENT_PATTERNS: list[re.Pattern] = _compile_ignore_patterns(
+    _env.get("TELLTALE_IGNORE_CLIENTS", ""), "TELLTALE_IGNORE_CLIENTS"
+)
 
 # Ignore lists. IGNORE_* apply to both sides, BLOCKER_IGNORE_* to side 1 and
 # BLOCKER2_IGNORE_* to side 2, on top of each provider's own legacy list. Ignoring
@@ -388,6 +413,7 @@ _IGNORE_LEGACY = {
     "adguard": (ADGUARD_IGNORE_DOMAIN_PATTERNS, ADGUARD_IGNORE_CLIENT_PATTERNS),
     "technitium": (TECHNITIUM_IGNORE_DOMAIN_PATTERNS, TECHNITIUM_IGNORE_CLIENT_PATTERNS),
     "blocky": (BLOCKY_IGNORE_DOMAIN_PATTERNS, BLOCKY_IGNORE_CLIENT_PATTERNS),
+    "telltale": (TELLTALE_IGNORE_DOMAIN_PATTERNS, TELLTALE_IGNORE_CLIENT_PATTERNS),
 }
 
 

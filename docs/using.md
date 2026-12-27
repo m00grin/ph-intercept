@@ -38,7 +38,7 @@ Click or tap any ship to scan it: a reticle locks on, and a panel shows what you
 - **Devices:** which devices asked.
 - **Blocked by / Allowed by:** matching lists and your own rules, including blocks through a CNAME.
 
-Technitium doesn't report which block list matched; Blocky reports its denylist group and searches the newest 4 MB of its log. In 2-player mode the panel names the ship's ad-blocker. Scans only read. Close one with the ×, Esc, or a click elsewhere.
+Technitium doesn't report which block list matched; Blocky reports its denylist group and searches the newest 4 MB of its log; TelltaleDNS names the list and the kind of rule, over the last 7 days. In 2-player mode the panel names the ship's ad-blocker. Scans only read. Close one with the ×, Esc, or a click elsewhere.
 
 ---
 
@@ -56,11 +56,11 @@ Eight ships are selectable from the HUD: **Protector** (NSEA Protector, default)
 
 A strip across the bottom, divided into four panels:
 
-**INTERCEPT:** blocking status and toggle. Click for timed disables (your ad-blocker's own choices) or a full disable. A timed disable shows a countdown that survives navigation and syncs if blocking changes elsewhere.
+**INTERCEPT:** blocking status and toggle. Click for timed disables (your ad-blocker's own choices) or a full disable. TelltaleDNS has no full disable: its longest pause is 1 day. A timed disable shows a countdown that survives navigation and syncs if blocking changes elsewhere.
 
 **STATS:** total queries, blocked, allowed, and block percentage. Technitium says **no error** for allowed.
 
-**Lists:** block list size, named the way your ad-blocker names it: GRAVITY (Pi-hole), BLOCKLIST (AdGuard Home), BLOCK LIST (Technitium), or DENYLIST (Blocky). A mixed pair reads LISTS. The arrow triggers a list update and confirms when done.
+**Lists:** block list size, named the way your ad-blocker names it: GRAVITY (Pi-hole), BLOCKLIST (AdGuard Home), BLOCK LIST (Technitium), DENYLIST (Blocky), or LISTS (TelltaleDNS). A mixed pair reads LISTS. The arrow triggers a list update and confirms when done.
 
 **SHIP:** active ship name. Click to open the ship selector.
 
@@ -72,6 +72,7 @@ A hamburger button at the left edge of the HUD opens the **Settings** panel, whi
 - **CRT filter**: a scanline overlay
 - **Auto-hide**: slides the HUD away until you hover it
 - **Background**: switch style and sky region live
+- **Read time**: three levels. Higher ones keep ships and their labels on screen longer and rest your ship lower, to make room. A busy network eases back toward the first level, so the screen doesn't fill up
 - **Pi-hole** (or your ad-blocker's name): opens its web interface, one per player
 
 Display settings are saved in your browser.

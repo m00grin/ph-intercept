@@ -16,6 +16,8 @@ body:
         - Pi-hole
         - AdGuard Home
         - Technitium
+        - Blocky
+        - TelltaleDNS
         - Other / not about one server
 
   - type: textarea
