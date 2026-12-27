@@ -6,15 +6,16 @@
   // Provider branding per side. Side 2 can run a different provider than side 1.
   // An empty provider means the server hasn't been identified yet: no icon, a generic name.
   // Icon aspect is each viewBox's width/height: Pi-hole 88.32x129.93, AdGuard 91.3x93.5,
-  // Technitium 16x16, Blocky 452x498. Technitium's logo is a 16x16 grid of square cells,
+  // Technitium 16x16, Blocky 452x498, TelltaleDNS 64x64. Technitium's logo is a 16x16 grid of square cells,
   // so it's drawn at a whole number of device pixels per cell to stay sharp. The toggle
   // label names each provider's lists: Pi-hole GRAVITY, AdGuard BLOCKLIST, Technitium
-  // BLOCK LIST, Blocky DENYLIST.
+  // BLOCK LIST, Blocky DENYLIST, TelltaleDNS LISTS.
   const _PROVIDER_META = {
     pihole:     { name: 'PI-HOLE',    icon: '/static/icons/pihole.svg',     aspect: 88.32 / 129.93, grid: 0,  toggle: 'GRAVITY' },
     adguard:    { name: 'ADGUARD',    icon: '/static/icons/adguard.svg',    aspect: 91.3 / 93.5,    grid: 0,  toggle: 'BLOCKLIST' },
     technitium: { name: 'TECHNITIUM', icon: '/static/icons/technitium.svg', aspect: 1.0,            grid: 16, toggle: 'BLOCK LIST' },
     blocky:     { name: 'BLOCKY',     icon: '/static/icons/blocky.svg',     aspect: 452 / 498,      grid: 0,  toggle: 'DENYLIST' },
+    telltale:   { name: 'TELLTALE',   icon: '/static/icons/telltale.svg',   aspect: 1.0,            grid: 0,  toggle: 'LISTS' },
   };
   const _PENDING_META = { name: 'AD-BLOCKER', icon: '', aspect: 1.0, grid: 0, toggle: 'LISTS' };
   const _meta = p => p === '' ? _PENDING_META : (_PROVIDER_META[p] || _PROVIDER_META.pihole);
@@ -128,6 +129,16 @@
   let showClient     = false;
   let hudAutoHide    = false;   // slide the HUD away when idle
   let crtEnabled     = false;   // retro CRT-filter overlay
+  // Read time: k stretches how long a blocked ship lasts before it's shot and how long a
+  // friendly's label stays; drop moves our ship's rest point toward the HUD (0 = the original
+  // spot, 1 = just above the HUD) so the ships have room to come down. Level 0 is exactly the
+  // original behavior.
+  const READ_LEVELS = [
+    { k: 1,   drop: 0 },
+    { k: 1.6, drop: 0.5 },
+    { k: 2.2, drop: 0.9 },
+  ];
+  let readLevel      = 0;
   (function _loadDisplaySettings() {
     try {
       const s = JSON.parse(localStorage.getItem('ph_display'));
@@ -137,6 +148,7 @@
         if (s.client     != null) showClient      = !!s.client;
         if (s.autohide   != null) hudAutoHide     = !!s.autohide;
         if (s.crt        != null) crtEnabled      = !!s.crt;
+        if (Number.isInteger(s.read)) readLevel   = Math.max(0, Math.min(READ_LEVELS.length - 1, s.read));
       }
     } catch {}
     if (crtEnabled && document.body) document.body.classList.add('crt-on');
@@ -146,8 +158,34 @@
   if (window.HIDE_DOMAIN) showDomain = false;
   function _saveDisplaySettings() {
     const domain = window.HIDE_DOMAIN ? _domainPref : showDomain;
-    try { localStorage.setItem('ph_display', JSON.stringify({ friendlies: showFriendlies, domain: domain, client: showClient, autohide: hudAutoHide, crt: crtEnabled })); } catch {}
+    try { localStorage.setItem('ph_display', JSON.stringify({ friendlies: showFriendlies, domain: domain, client: showClient, autohide: hudAutoHide, crt: crtEnabled, read: readLevel })); } catch {}
   }
+  function _shipRestY() {
+    const base = H * 0.65;
+    const drop = READ_LEVELS[readLevel].drop;
+    if (!drop) return base;
+    const floor = H - hudSH - safeBottom - 80;
+    return base + Math.max(0, floor - base) * drop;
+  }
+  // Where a ship is placed outright (page load, resize), rather than where it glides to.
+  const _shipSnapY = () => readLevel ? _shipRestY() : (H - safeBottom) * 0.65;
+  // A busy network eases the stretch back toward normal so the screen doesn't pile up.
+  function _readK(P) {
+    const k = READ_LEVELS[readLevel].k;
+    if (k === 1) return 1;
+    const ease = Math.max(0, Math.min(1, 1 - (P.entities.length - 18) / 18));
+    return 1 + (k - 1) * ease;
+  }
+  // The age a blocked ship is shot at; it's locked on LOCK_MS before. Fixed when the ship
+  // appears, and never so late that it would reach ours first.
+  const FIRE_AGE = 3400, LOCK_MS = 1200;
+  function _fireAge(k, y, vy, headStart) {
+    if (k === 1) return FIRE_AGE;
+    const reach = headStart + (_shipRestY() - 150 - y) / vy;
+    return Math.max(FIRE_AGE, Math.min(FIRE_AGE * k, reach));
+  }
+  // Drones pick their own targets, so with a longer read time they hold off until a ship is nearly due.
+  const _droneMayFire = (e, t) => e.fireAge === FIRE_AGE || t - e.spawnTime >= e.fireAge - LOCK_MS - 500;
   // ── Background settings (mode + sky preset) ───────────────────────
   // Persisted under ph_bg and applied live via window.applyBgMode / window.applySkyPreset
   // (see starfield-lite.js). Initial values come from window.BG_CONFIG, which index.html
@@ -318,6 +356,12 @@
     { label: '30 MIN',  timer: 1800, ms: 1800000 },
     { label: '1 HR',    timer: 3600, ms: 3600000 },
     { label: 'DISABLE', timer: null, ms: 0 },
+  ] : p === 'telltale' ? [     // TelltaleDNS pauses for 1 minute to 1 day, then turns blocking back on itself
+    { label: '1 MIN',  timer: 60,    ms: 60000 },
+    { label: '5 MIN',  timer: 300,   ms: 300000 },
+    { label: '30 MIN', timer: 1800,  ms: 1800000 },
+    { label: '1 HR',   timer: 3600,  ms: 3600000 },
+    { label: '1 DAY',  timer: 86400, ms: 86400000 },
   ] : [
     { label: '10 SEC', timer: 10,  ms: 10000 },
     { label: '30 SEC', timer: 30,  ms: 30000 },
@@ -493,6 +537,7 @@
       vx = (tx - x) / d * spd; vy = (ty - y) / d * spd;
     }
 
+    const readK = _readK(P);
     P.entities.push({
       type: ev.status,
       source: ev.source || 'upstream',
@@ -502,6 +547,8 @@
       domain: ev.domain,
       client: ev.client || '',
       spawnTime: now - headStart,
+      readK: readK,
+      fireAge: blocked ? _fireAge(readK, y, vy, headStart) : 0,
       appearAt: now,
       state: 'alive',  // alive | targeted | seeker-incoming | shot
       targetedAt: 0,
@@ -630,8 +677,8 @@
         if (e.type === 'blocked') {
           e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
           if (_p2ShipVisible && P1.warpState === 'none' && P2.blockingEnabled !== false) {
-            if (e.state === 'alive' && age > 2200 && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
-            if (e.state === 'targeted' && age > 3400 && t - e.appearAt > 600) fireAt(P2, e);
+            if (e.state === 'alive' && age > e.fireAge - LOCK_MS && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
+            if (e.state === 'targeted' && age > e.fireAge && t - e.appearAt > 600) fireAt(P2, e);
           } else if (e.state === 'targeted') {
             e.state = 'alive';
           }
@@ -648,7 +695,7 @@
           }
           if (e.y > H + 80) { P2.entities.splice(i, 1); continue; }
         } else {
-          e.labelAlpha = Math.max(0, 1 - (age - 2400) / 1000);
+          e.labelAlpha = Math.max(0, 1 - (age - 2400 * e.readK) / 1000);
           if (e.x < W / 2 - 50 || e.x > W + 130 || e.y > H + 80) {
             P2.entities.splice(i, 1);
           }
@@ -691,12 +738,12 @@
         _p2GoalY = _p2CarrierDockY;
         _p2GoalYLerp = _p2effCarrierState === 'present' ? 0.003 : 0.0015;
       } else if (_p2effCarrierState === 'leaving' && t - _p2effLaunchAt < LAUNCH_BOOST_DUR) {
-        _p2GoalY = H * 0.65 - 90; _p2GoalYLerp = 0.02;
+        _p2GoalY = _shipRestY() - 90; _p2GoalYLerp = 0.02;
       } else {
         _p2GoalY = _p2ShipVisible
-          ? H * 0.65 + (_p2ActiveEnemies > 0 ? -42 : 0)
-          : (_p2BottomEntry ? H + 100 : (_p2SnapReveal ? (H - safeBottom) * 0.65 : -300));
-        _p2GoalYLerp = (_p2GoalY > P2.shipY + 10 || P2.shipY > H * 0.8) ? 0.009 : (_p2FastDepart ? 0.007 : 0.0008);
+          ? _shipRestY() + (_p2ActiveEnemies > 0 ? -42 : 0)
+          : (_p2BottomEntry ? H + 100 : (_p2SnapReveal ? _shipSnapY() : -300));
+        _p2GoalYLerp = (_p2GoalY > P2.shipY + 10 || P2.shipY > Math.max(H * 0.8, _shipRestY() + 10)) ? 0.009 : (_p2FastDepart ? 0.007 : 0.0008);
       }
       P2.shipY += (_p2GoalY - P2.shipY) * Math.min(1, _p2GoalYLerp * dt);
       if (_p2FastDepart && P2.shipY <= -250) _p2FastDepart = false;
@@ -711,8 +758,8 @@
       if (e.type === 'blocked') {
         e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
         if (shipPowerState === 'up' && P1.warpState === 'none') {
-          if (e.state === 'alive' && age > 2200 && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
-          if (e.state === 'targeted' && age > 3400 && t - e.appearAt > 600) fireAt(P1, e);
+          if (e.state === 'alive' && age > e.fireAge - LOCK_MS && t - e.appearAt > 600) { e.state = 'targeted'; e.targetedAt = t; }
+          if (e.state === 'targeted' && age > e.fireAge && t - e.appearAt > 600) fireAt(P1, e);
         } else if (e.state === 'targeted') {
           e.state = 'alive'; // drop targeting lock when shields are down
         }
@@ -738,7 +785,7 @@
         }
         if (e.y > H + 80) { P1.entities.splice(i, 1); continue; }
       } else {
-        e.labelAlpha = Math.max(0, 1 - (age - 2400) / 1000);
+        e.labelAlpha = Math.max(0, 1 - (age - 2400 * e.readK) / 1000);
         if (e.x < -130 || e.x > W + 130 || e.y > H + 80) {
           P1.entities.splice(i, 1);
         }
@@ -813,11 +860,11 @@
       goalY = _carrierDockY;
       goalYLerp = P1.carrierState === 'present' ? 0.003 : 0.0015;
     } else if (P1.launchAt > 0 && t - P1.launchAt < LAUNCH_BOOST_DUR) {
-      goalY = H * 0.65 - 90;
+      goalY = _shipRestY() - 90;
       goalYLerp = 0.02;
     } else {
       const startupSurge = shipPowerState === 'startup' ? -22 * Math.min(1, (t - P1.startupAt) / STARTUP_DUR) : 0;
-      goalY = H * 0.65 + (shipPowerState === 'up' && activeEnemies > 0 ? -42 : 0) + startupSurge;
+      goalY = _shipRestY() + (shipPowerState === 'up' && activeEnemies > 0 ? -42 : 0) + startupSurge;
       goalYLerp = 0.0008;
     }
     P1.shipY += (goalY - P1.shipY) * Math.min(1, goalYLerp * dt);
@@ -860,7 +907,7 @@
       drone.x += (droneHoverX - drone.x) * Math.min(1, 0.003 * dt);
       drone.y += ((droneHoverY + droneBob) - drone.y) * Math.min(1, 0.003 * dt);
       if (shipPowerState === 'up' && t - drone.lastFire > DRONE_FIRE_INTERVAL) {
-        const droneTargets = P1.entities.filter(e => e.type === 'blocked' && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming' && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e) && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
+        const droneTargets = P1.entities.filter(e => e.type === 'blocked' && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming' && _droneMayFire(e, t) && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e) && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
         const shipHasTarget = P1.entities.some(e => e.state === 'targeted');
         if (droneTargets.length && (droneTargets.length > 1 || shipHasTarget)) {
           const tgt = droneTargets[Math.floor(Math.random() * droneTargets.length)];
@@ -926,7 +973,7 @@
       drone2.x += (drone2HoverX - drone2.x) * Math.min(1, 0.003 * dt);
       drone2.y += ((drone2HoverY + drone2Bob) - drone2.y) * Math.min(1, 0.003 * dt);
       if (shipPowerState === 'up' && t - drone2.lastFire > DRONE2_FIRE_INTERVAL) {
-        const drone2Targets = P1.entities.filter(e => e.type === 'blocked' && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming'
+        const drone2Targets = P1.entities.filter(e => e.type === 'blocked' && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming' && _droneMayFire(e, t)
           && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e)
           && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
         const ship2HasTarget = P1.entities.some(e => e.state === 'targeted');
@@ -2558,8 +2605,8 @@
       if ((P1.carrierState === 'arriving' || P1.carrierState === 'present') && shipPowerState === 'down') {
         const _shipBi = CARRIER_SHIP_ORDER.indexOf(P1.currentShip);
         const _dockY = P1.carrierRestY + (_shipBi >= 0 ? CARRIER_BAY_DY[_shipBi] : 0);
-        const _descTotal = _dockY - H * 0.65;
-        const _descProg = _descTotal > 0 ? Math.min(1, (P1.shipY - H * 0.65) / _descTotal) : 0;
+        const _restY = _shipRestY(), _descTotal = _dockY - _restY;
+        const _descProg = _descTotal > 0 ? Math.min(1, (P1.shipY - _restY) / _descTotal) : 0;
         // Fade out when within 30px of dock to kill the trail on arrival
         const _dockFade = Math.min(1, Math.abs(P1.shipY - _dockY) / 30);
         const _sa = Math.min(0.55, _descProg) * _dockFade;
@@ -3068,6 +3115,7 @@
       twoPlayerMode: twoPlayerMode, shipPowerState: shipPowerState,
       showDomain: showDomain, showClient: showClient, showFriendlies: showFriendlies,
       crtEnabled: crtEnabled, hudAutoHide: hudAutoHide,
+      readLevel: readLevel, readLevels: READ_LEVELS.length,
       bgMode: bgMode, bgPreset: bgPreset, bgMenuOpen: bgMenuOpen, bgSkyOpen: bgSkyOpen,
       settingsMenuOpen: settingsMenuOpen, _p2ShipVisible: _p2ShipVisible,
       missingnoGlitchAt: missingnoGlitchAt, _lastPtrType: _lastPtrType,
@@ -3141,7 +3189,7 @@
     _p2ShipVisible = true;
     if (_p2SnapReveal) {
       _p2SnapReveal = false;
-      P2.shipY = (H - safeBottom) * 0.65;
+      P2.shipY = _shipSnapY();
       _p2ShipRipInAt = 0;
     } else {
       _p2ShipRipInAt = _p2BottomEntry ? 0 : performance.now();
@@ -3211,7 +3259,7 @@
     _disconnectP2();
     P2.shipX = W * 3 / 4;
     if (snapReveal) {
-      P2.shipY = (H - safeBottom) * 0.65;
+      P2.shipY = _shipSnapY();
       _p2SnapReveal = true;
       _p2BottomEntry = false;
     } else {
@@ -3287,7 +3335,7 @@
       P1.shipY = _restY + (_bi >= 0 ? CARRIER_BAY_DY[_bi] : 0);
     } else {
       if (!skipShipSnap) P1.shipX = twoPlayerMode !== 'off' ? W / 4 : W / 2;
-      P1.shipY = (H - safeBottom) * 0.65;
+      P1.shipY = _shipSnapY();
     }
 
     // P2 shares the main carrier in 2P, has its own in 1P.
@@ -3303,7 +3351,7 @@
       P2.shipY = _restY + (_p2bi >= 0 ? CARRIER_BAY_DY[_p2bi] : 0);
     } else {
       P2.shipX = W * 3 / 4;
-      if (_p2ShipVisible && P2.carrierState === 'none') P2.shipY = (H - safeBottom) * 0.65;
+      if (_p2ShipVisible && P2.carrierState === 'none') P2.shipY = _shipSnapY();
     }
 
     // Crew coordinates are anchored to the old carrier position; drop them so they
@@ -3744,6 +3792,7 @@
           }
           else if (item.key === 'autohide')    { hudAutoHide     = !hudAutoHide; HUD.revealAt = performance.now(); _saveDisplaySettings(); }
           else if (item.key === 'bg-mode')     { bgMenuOpen = !bgMenuOpen; if (!bgMenuOpen) bgSkyOpen = false; }
+          else if (item.key === 'read-time')   { readLevel = item.level != null ? item.level : (readLevel + 1) % READ_LEVELS.length; _saveDisplaySettings(); }
           else if (item.key === '2p-mode') {
             settingsMenuOpen = false;
             _closeSettingsBtnAnimated();
@@ -3994,11 +4043,16 @@
   // timer. Pointer Events unify mouse/touch/pen, so touch taps summon the HUD too.
   function _onHudPointer(e) {
     _lastPtrType = e.pointerType || 'mouse';
+    HUD.ptrY = e.clientY;
     if (!hudAutoHide) return;
     if (e.clientY >= H - hudSH - safeBottom - 50) HUD.revealAt = performance.now();
   }
   window.addEventListener('pointermove', _onHudPointer, { passive: true });
   window.addEventListener('pointerdown', _onHudPointer, { passive: true });
+  // No move event fires once the cursor is outside the window, so forget where it was
+  // or the HUD would count it as still hovering. The whole page, not the canvas: the
+  // settings button sits on top of the canvas and must keep the HUD up.
+  document.documentElement.addEventListener('mouseleave', () => { HUD.ptrY = -1; });
 
   // The settings button sits above the canvas (z-index 16) and captures pointer events,
   // so canvas mousemove never fires while hovering it.
@@ -4099,10 +4153,13 @@
         p2ShieldMenu: P2.shieldMenuOpen ? P2.shieldMenuPopupBox : null,
         shieldItems: (P1.shieldMenuItems || []).map(i => i.hitbox),
         p2ShieldItems: (P2.shieldMenuItems || []).map(i => i.hitbox),
+        settingsMenu: settingsMenuOpen ? HUD.settingsMenuPopupBox : null,
+        settingsItems: settingsMenuOpen ? HUD.settingsMenuItems.map(i => ({ key: i.key, level: i.level, hitbox: i.hitbox })) : [],
+        shipY: P1.shipY, p2ShipY: P2.shipY,
       }),
       // Live ships on one side, for tests that click or tap them (ship scans).
       ships: side => (side === 2 ? P2 : P1).entities.filter(e => e.state !== 'shot')
-        .map(e => ({ x: e.x, y: e.y, domain: e.domain, type: e.type })),
+        .map(e => ({ x: e.x, y: e.y, domain: e.domain, type: e.type, age: performance.now() - e.spawnTime, fireAge: e.fireAge, label: e.labelAlpha })),
       setBlocking: (e, t = null) => setBlocking(e, t),
       openShieldMenu: (side = 1) => { (side === 2 ? P2 : P1).shieldMenuOpen = true; },
       setP2Blocking: (e, t = null) => setP2Blocking(e, t),

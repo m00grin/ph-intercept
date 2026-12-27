@@ -12,6 +12,7 @@ kubectl apply -f ph-intercept.yaml
 
 - **Reaching it:** `kubectl -n ph-intercept port-forward svc/ph-intercept 4653`, put an Ingress in front, or make the Service `type: LoadBalancer`. Both are tested on k3s, with its Traefik and its built-in load balancer; the live event stream tells proxies not to buffer it, so it works through Traefik as is.
 - **More settings:** add them to `env` the same way. Each secret is another key in the same Secret plus a `_FILE` entry, such as `BLOCKER2_PASSWORD_FILE` set to `/run/secrets/ph-intercept/BLOCKER2_PASSWORD`.
+- **TelltaleDNS:** it uses an API token with the write scope instead of a password (see [TelltaleDNS setup](../setup/telltale.md)). Paste the token at the `Password:` prompt, and rename the `BLOCKER_PASSWORD_FILE` entry to `BLOCKER_TOKEN_FILE`, keeping the same path.
 - **Blocky:** it has no login, so skip the Secret and delete the `BLOCKER_PASSWORD_FILE` entry. It reads the folder Blocky writes its CSV query log to, which sits on one node. A folder on the node in the pod itself (`hostPath`) would need the `privileged` Pod Security level, so hand it over as a volume instead, and the namespace stays `restricted`. Apply this with that node's name and the folder's path:
 
   ```yaml
@@ -50,7 +51,7 @@ kubectl apply -f ph-intercept.yaml
 
   ```yaml
   resources:
-    - https://github.com/m00grin/ph-intercept//kubernetes?ref=v1.7.3
+    - https://github.com/m00grin/ph-intercept//kubernetes?ref=v1.8.0
   patches:
     - target: {kind: Deployment, name: ph-intercept}
       patch: |

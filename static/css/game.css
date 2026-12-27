@@ -242,14 +242,13 @@ body.crt-cooling #bg-image { animation: crt-content-out 420ms ease-in forwards; 
 }
 #settings-btn:hover  { opacity: 0.88; }
 #settings-btn.menu-open { opacity: 0.95; }
-#settings-btn.menu-open::before {
+/* Click/tap area: a little bigger than the icon, wider while open to cover the floating bars */
+#settings-btn::before {
   content: '';
   position: absolute;
-  top: -30px;
-  left: -14px;
-  right: -26px;
-  bottom: -6px;
+  inset: -6px -2px;
 }
+#settings-btn.menu-open::before { inset: -30px -26px -6px -14px; }
 
 #settings-btn span {
   position: absolute;
