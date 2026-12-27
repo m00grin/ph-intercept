@@ -4,6 +4,37 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
+## [1.8.0] - 2026-12-26
+
+### Added
+
+- **TelltaleDNS** -- a fifth ad-blocker, with live queries, stats, timed pause, list updates, ship scans, and 2-player. Needs TelltaleDNS 0.10 or newer and an API token. See [TelltaleDNS setup](docs/setup/telltale.md). ([#70](https://github.com/m00grin/ph-intercept/issues/70))
+- **Read time** -- a new setting in the settings menu for more time to read. Higher levels keep ships and their labels on screen longer and rest your ship lower. The first level is how it's always been. ([#64](https://github.com/m00grin/ph-intercept/issues/64))
+
+### Changed
+
+- **Settings button** -- easier to click or tap, with a little more room around it.
+
+### Fixed
+
+- **Auto-hide with the mouse outside the window** -- the HUD stayed up if the cursor left the window from the HUD. ([#77](https://github.com/m00grin/ph-intercept/issues/77))
+- **Settings menu on short screens** -- its top rows were cut off, like on a phone held sideways. It now shrinks to fit.
+
+---
+
+## [1.7.3] - 2026-12-21
+
+### Security
+
+- **BusyBox and SQLite patched** -- the 1.7.2 image shipped with older copies of both, already fixed in Alpine. BusyBox goes to 1.37.0-r35 and `sqlite-libs` to 3.54.1-r1, closing the 6 CVEs scanners flagged.
+- **Fresh packages in every release** -- release builds now always download Alpine's latest packages instead of reusing an older build's.
+
+### Changed
+
+- **Dependency bumps** -- `starlette` 1.10.0 -> 1.11.2, `uvicorn` 0.56.0 -> 0.58.0, `idna` 3.21 -> 3.22.
+
+---
+
 ## [1.7.2] - 2026-12-17
 
 ### Security

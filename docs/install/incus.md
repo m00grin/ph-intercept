@@ -22,6 +22,8 @@ incus start ph-intercept
 
 It gets its own IP, on port 4653; to use the host's port instead, add `incus config device add ph-intercept web proxy listen=tcp:0.0.0.0:4653 connect=tcp:127.0.0.1:4653`.
 
+**TelltaleDNS** uses an API token with the write scope instead of a password (see [TelltaleDNS setup](../setup/telltale.md)). Store the token where these steps store the password, and rename `BLOCKER_PASSWORD_FILE` to `BLOCKER_TOKEN_FILE`, keeping the same path.
+
 **Blocky** has no login, and needs its query log instead (see [Blocky setup](../setup/blocky.md)). In the block above, leave out the `install` and `read` lines, `BLOCKER_PASSWORD_FILE`, and the `secrets` device, and add the folder Blocky writes its CSV query log to, read-only at `/blocky-logs`, before the first `incus start`:
 
 ```bash

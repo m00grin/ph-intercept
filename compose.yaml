@@ -11,13 +11,13 @@ services:
           cpus: "1"
           pids: 20
     environment:
-      # The address you open to manage your ad-blocker: Pi-hole v6, AdGuard Home, Technitium, or Blocky
+      # The address you open to manage your ad-blocker: Pi-hole v6, AdGuard Home, Technitium, Blocky, or TelltaleDNS
       BLOCKER_URL: "http://CHANGE.ME"
-      # Pi-hole: an app password. AdGuard Home or Technitium: your login password. Blocky: remove this line.
+      # Pi-hole: an app password. AdGuard Home or Technitium: your login password. Blocky or TelltaleDNS: remove this line.
       BLOCKER_PASSWORD: ${BLOCKER_PASSWORD}
       # AdGuard Home and Technitium: your login username
       # BLOCKER_USERNAME: "admin"
-      # Technitium: an API token instead of a username and password
+      # Technitium: an API token instead of a username and password. TelltaleDNS: an API token.
       # BLOCKER_TOKEN: ${BLOCKER_TOKEN}
       # Where ESC goes, like your dashboard. Blank turns ESC off.
       RETURN_URL: ""

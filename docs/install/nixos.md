@@ -4,7 +4,7 @@ Tested on NixOS 26.11, with the Podman backend (the default since NixOS 22.05; o
 
 ```nix
 virtualisation.oci-containers.containers.ph-intercept = {
-  image = "ghcr.io/m00grin/ph-intercept:1.7.2";
+  image = "ghcr.io/m00grin/ph-intercept:1.8.0";
   ports = [ "4653:4653" ];
   environment = {
     BLOCKER_URL = "http://CHANGE.ME";
@@ -30,6 +30,8 @@ virtualisation.oci-containers.containers.ph-intercept = {
   ];
 };
 ```
+
+**TelltaleDNS** uses an API token with the write scope instead of a password (see [TelltaleDNS setup](../setup/telltale.md)). Store the token where these steps store the password, and rename `BLOCKER_PASSWORD_FILE` to `BLOCKER_TOKEN_FILE`, keeping the same path.
 
 **Blocky** has no login, and needs its query log instead (see [Blocky setup](../setup/blocky.md)). Leave out the `BLOCKER_PASSWORD_FILE` line and the password volume, and add the folder Blocky writes its CSV query log to, to `volumes`:
 

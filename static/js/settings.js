@@ -236,7 +236,7 @@
       state.textContent = !st ? '' : busy ? '…' : on ? 'ON' : 'OFF';
       state.className = 'set-state' + (on && !busy ? ' on' : '');
       const p2 = window.P2_PROVIDER === undefined ? window.PROVIDER : window.P2_PROVIDER;
-      const name = { adguard: 'AdGuard Home', technitium: 'Technitium', blocky: 'Blocky', '': 'ad-blocker' }[p2] || 'Pi-hole';
+      const name = { adguard: 'AdGuard Home', technitium: 'Technitium', blocky: 'Blocky', telltale: 'TelltaleDNS', '': 'ad-blocker' }[p2] || 'Pi-hole';
       info.textContent = !st ? 'Checking…'
         : on ? (p2 === (window.PROVIDER || 'pihole') ? `A second ${name} is connected.` : `Player 2: ${name} is connected.`)
         : 'Watch a second ad-blocker side by side with the first.';

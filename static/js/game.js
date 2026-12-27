@@ -6,15 +6,16 @@
   // Provider branding per side. Side 2 can run a different provider than side 1.
   // An empty provider means the server hasn't been identified yet: no icon, a generic name.
   // Icon aspect is each viewBox's width/height: Pi-hole 88.32x129.93, AdGuard 91.3x93.5,
-  // Technitium 16x16, Blocky 452x498. Technitium's logo is a 16x16 grid of square cells,
+  // Technitium 16x16, Blocky 452x498, TelltaleDNS 64x64. Technitium's logo is a 16x16 grid of square cells,
   // so it's drawn at a whole number of device pixels per cell to stay sharp. The toggle
   // label names each provider's lists: Pi-hole GRAVITY, AdGuard BLOCKLIST, Technitium
-  // BLOCK LIST, Blocky DENYLIST.
+  // BLOCK LIST, Blocky DENYLIST, TelltaleDNS LISTS.
   const _PROVIDER_META = {
     pihole:     { name: 'PI-HOLE',    icon: '/static/icons/pihole.svg',     aspect: 88.32 / 129.93, grid: 0,  toggle: 'GRAVITY' },
     adguard:    { name: 'ADGUARD',    icon: '/static/icons/adguard.svg',    aspect: 91.3 / 93.5,    grid: 0,  toggle: 'BLOCKLIST' },
     technitium: { name: 'TECHNITIUM', icon: '/static/icons/technitium.svg', aspect: 1.0,            grid: 16, toggle: 'BLOCK LIST' },
     blocky:     { name: 'BLOCKY',     icon: '/static/icons/blocky.svg',     aspect: 452 / 498,      grid: 0,  toggle: 'DENYLIST' },
+    telltale:   { name: 'TELLTALE',   icon: '/static/icons/telltale.svg',   aspect: 1.0,            grid: 0,  toggle: 'LISTS' },
   };
   const _PENDING_META = { name: 'AD-BLOCKER', icon: '', aspect: 1.0, grid: 0, toggle: 'LISTS' };
   const _meta = p => p === '' ? _PENDING_META : (_PROVIDER_META[p] || _PROVIDER_META.pihole);
@@ -156,6 +157,8 @@
     const floor = H - hudSH - safeBottom - 80;
     return base + Math.max(0, floor - base) * drop;
   }
+  // Where a ship is placed outright (page load, resize), rather than where it glides to.
+  const _shipSnapY = () => readLevel ? _shipRestY() : (H - safeBottom) * 0.65;
   // A busy network eases the stretch back toward normal so the screen doesn't pile up.
   function _readK(P) {
     const k = READ_LEVELS[readLevel].k;
@@ -324,6 +327,12 @@
     { label: '30 MIN',  timer: 1800, ms: 1800000 },
     { label: '1 HR',    timer: 3600, ms: 3600000 },
     { label: 'DISABLE', timer: null, ms: 0 },
+  ] : p === 'telltale' ? [     // TelltaleDNS pauses for 1 minute to 1 day, then turns blocking back on itself
+    { label: '1 MIN',  timer: 60,    ms: 60000 },
+    { label: '5 MIN',  timer: 300,   ms: 300000 },
+    { label: '30 MIN', timer: 1800,  ms: 1800000 },
+    { label: '1 HR',   timer: 3600,  ms: 3600000 },
+    { label: '1 DAY',  timer: 86400, ms: 86400000 },
   ] : [
     { label: '10 SEC', timer: 10,  ms: 10000 },
     { label: '30 SEC', timer: 30,  ms: 30000 },
@@ -838,8 +847,8 @@
       } else {
         _p2GoalY = _p2ShipVisible
           ? _shipRestY() + (_p2ActiveEnemies > 0 ? -42 : 0)
-          : (_p2BottomEntry ? H + 100 : (_p2SnapReveal ? (readLevel ? _shipRestY() : (H - safeBottom) * 0.65) : -300));
-        _p2GoalYLerp = (_p2GoalY > P2.shipY + 10 || P2.shipY > H * 0.8) ? 0.009 : (_p2FastDepart ? 0.007 : 0.0008);
+          : (_p2BottomEntry ? H + 100 : (_p2SnapReveal ? _shipSnapY() : -300));
+        _p2GoalYLerp = (_p2GoalY > P2.shipY + 10 || P2.shipY > Math.max(H * 0.8, _shipRestY() + 10)) ? 0.009 : (_p2FastDepart ? 0.007 : 0.0008);
       }
       P2.shipY += (_p2GoalY - P2.shipY) * Math.min(1, _p2GoalYLerp * dt);
       if (_p2FastDepart && P2.shipY <= -250) _p2FastDepart = false;
@@ -3276,7 +3285,7 @@
     _p2ShipVisible = true;
     if (_p2SnapReveal) {
       _p2SnapReveal = false;
-      P2.shipY = (H - safeBottom) * 0.65;
+      P2.shipY = _shipSnapY();
       _p2ShipRipInAt = 0;
     } else {
       _p2ShipRipInAt = _p2BottomEntry ? 0 : performance.now();
@@ -3346,7 +3355,7 @@
     _disconnectP2();
     P2.shipX = W * 3 / 4;
     if (snapReveal) {
-      P2.shipY = (H - safeBottom) * 0.65;
+      P2.shipY = _shipSnapY();
       _p2SnapReveal = true;
       _p2BottomEntry = false;
     } else {
@@ -3427,7 +3436,7 @@
       P1.shipY = _restY + (_bi >= 0 ? CARRIER_BAY_DY[_bi] : 0);
     } else {
       if (!skipShipSnap) P1.shipX = twoPlayerMode !== 'off' ? W / 4 : W / 2;
-      P1.shipY = (H - safeBottom) * 0.65;
+      P1.shipY = _shipSnapY();
     }
 
     // P2 shares the main carrier in 2P, has its own in 1P.
@@ -3443,7 +3452,7 @@
       P2.shipY = _restY + (_p2bi >= 0 ? CARRIER_BAY_DY[_p2bi] : 0);
     } else {
       P2.shipX = W * 3 / 4;
-      if (_p2ShipVisible && P2.carrierState === 'none') P2.shipY = (H - safeBottom) * 0.65;
+      if (_p2ShipVisible && P2.carrierState === 'none') P2.shipY = _shipSnapY();
     }
 
     // Crew coordinates are anchored to the old carrier position; drop them so they
@@ -4137,11 +4146,16 @@
   // timer. Pointer Events unify mouse/touch/pen, so touch taps summon the HUD too.
   function _onHudPointer(e) {
     _lastPtrType = e.pointerType || 'mouse';
+    HUD.ptrY = e.clientY;
     if (!hudAutoHide) return;
     if (e.clientY >= H - hudSH - safeBottom - 50) HUD.revealAt = performance.now();
   }
   window.addEventListener('pointermove', _onHudPointer, { passive: true });
   window.addEventListener('pointerdown', _onHudPointer, { passive: true });
+  // No move event fires once the cursor is outside the window, so forget where it was
+  // or the HUD would count it as still hovering. The whole page, not the canvas: the
+  // settings button sits on top of the canvas and must keep the HUD up.
+  document.documentElement.addEventListener('mouseleave', () => { HUD.ptrY = -1; });
 
   // The settings button sits above the canvas (z-index 16) and captures pointer events,
   // so canvas mousemove never fires while hovering it.
@@ -4262,10 +4276,13 @@
         p2ShieldMenu: P2.shieldMenuOpen ? P2.shieldMenuPopupBox : null,
         shieldItems: (P1.shieldMenuItems || []).map(i => i.hitbox),
         p2ShieldItems: (P2.shieldMenuItems || []).map(i => i.hitbox),
+        settingsMenu: settingsMenuOpen ? HUD.settingsMenuPopupBox : null,
+        settingsItems: settingsMenuOpen ? HUD.settingsMenuItems.map(i => ({ key: i.key, level: i.level, hitbox: i.hitbox })) : [],
+        shipY: P1.shipY, p2ShipY: P2.shipY,
       }),
       // Live ships on one side, for tests that click or tap them (ship scans).
       ships: side => (side === 2 ? P2 : P1).entities.filter(e => e.state !== 'shot')
-        .map(e => ({ x: e.x, y: e.y, domain: e.domain, type: e.type })),
+        .map(e => ({ x: e.x, y: e.y, domain: e.domain, type: e.type, age: performance.now() - e.spawnTime, reply: reply(e), heard: e.voiced ? performance.now() - e.voicedAt : null, label: e.labelAlpha })),
       setBlocking: (e, t = null) => setBlocking(e, t),
       openShieldMenu: (side = 1) => { (side === 2 ? P2 : P1).shieldMenuOpen = true; },
       setP2Blocking: (e, t = null) => setP2Blocking(e, t),

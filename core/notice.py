@@ -13,8 +13,9 @@ from . import banner
 logger = logging.getLogger("ph-intercept")
 
 _active: dict[str, str] = {}
-_LABEL = re.compile(r"^(Pi-hole|AdGuard|Technitium|Blocky)( 2)?( query log)?: ")
-_NAMES = {"Pi-hole": "Pi-hole", "AdGuard": "AdGuard Home", "Technitium": "Technitium", "Blocky": "Blocky"}
+_LABEL = re.compile(r"^(Pi-hole|AdGuard|Technitium|Blocky|TelltaleDNS)( 2)?( query log)?: ")
+_NAMES = {"Pi-hole": "Pi-hole", "AdGuard": "AdGuard Home", "Technitium": "Technitium", "Blocky": "Blocky",
+          "TelltaleDNS": "TelltaleDNS"}
 
 
 def shape(message: str, style: str = "problem") -> str:
