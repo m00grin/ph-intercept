@@ -245,13 +245,12 @@ All configuration is via environment variables in `compose.yaml`.
 
 ### Older settings
 
-The names from before 1.6 (each ad-blocker's own) still work, exactly as before. Blocky, new in 1.6, and TelltaleDNS, new in 1.8, have their own names too. Use whichever you like; if both are set, the ad-blocker's own name wins.
+The names from before 1.6 (each ad-blocker's own) still work, exactly as before. Blocky, new in 1.6, has its own names too. Use whichever you like; if both are set, the ad-blocker's own name wins.
 
 - **Pi-hole:** `PIHOLE_URL` (ends in `/api`), `PIHOLE_PASSWORD`, `PIHOLE_VERIFY_SSL`
 - **AdGuard Home:** `ADGUARD_URL` (ends in `/control`), `ADGUARD_USERNAME`, `ADGUARD_PASSWORD`, `ADGUARD_VERIFY_SSL`
 - **Technitium:** `TECHNITIUM_URL`, `TECHNITIUM_USER`, `TECHNITIUM_PASSWORD`, `TECHNITIUM_TOKEN`, `TECHNITIUM_VERIFY_SSL`
 - **Blocky:** `BLOCKY_URL`, `BLOCKY_VERIFY_SSL`, `BLOCKY_DASHBOARD`
-- **TelltaleDNS:** `TELLTALE_URL`, `TELLTALE_TOKEN`, `TELLTALE_VERIFY_SSL`, `TELLTALE_DASHBOARD`
 - **Any of them:** `PROVIDER`, the older name for `BLOCKER_TYPE`
 
 Each one stands for the `BLOCKER_*` setting with the same ending (`TECHNITIUM_USER` is `BLOCKER_USERNAME`).
