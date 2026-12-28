@@ -72,7 +72,8 @@ def summarize(raw: dict) -> dict:
     # type is dropped here, once for all of them, so the panel and JSON never see it.
     recs = raw.get("records") or []
     times = [r["t"] for r in recs if _number(r.get("t")) and r["t"]]
-    ms = [r["ms"] for r in recs if _number(r.get("ms")) and r["ms"] >= 0]
+    # The upstream's speed: answers from the cache take microseconds and would hide it.
+    ms = [r["ms"] for r in recs if r.get("kind") == "upstream" and _number(r.get("ms")) and r["ms"] >= 0]
     kinds = [r.get("kind") for r in recs]
     clients = [_text(r.get("client")) for r in recs]
     total = raw.get("total")
