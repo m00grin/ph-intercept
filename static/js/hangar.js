@@ -13,18 +13,18 @@
   const MARK = { laser: '240,180,76', beam: '255,221,68', seeker: '255,120,200', flare: '110,180,255' };
   const FINE = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const TOOLS = [
-    ['pen', 'PEN', 'P', 'Tap or drag to paint. Paint over the same color to rub it out.' + (FINE ? ' Alt-click picks up a color.' : '')],
+    ['pen', 'PEN', 'P', 'Tap or drag to paint. The same color again rubs it out.' + (FINE ? ' Alt-click picks a color.' : '')],
     ['fill', 'FILL', 'F', 'Tap to fill an area.' + (FINE ? ' Right-click empties it.' : '')],
-    ['gun', 'GUN', 'G', 'Tap to add a gun. Tap it again to change what it fires.'],
-    ['engine', 'ENGINE', 'E', 'Tap to add an engine. Tap it again to change its size.'],
+    ['gun', 'GUN', 'G', 'Tap the ship to add this gun. Drag a gun to move it.'],
+    ['engine', 'ENGINE', 'E', 'Tap the ship to add this engine. Drag an engine to move it.'],
   ];
-  const GUN_CYCLE = ['laser', 'beam', 'seeker'];
-  const GUN_NOTES = {
-    laser: 'LASER: fires at every threat.',
-    beam: 'BEAM: saves itself for big threats.',
-    seeker: 'SEEKER: homing shots at big threats.',
-  };
-  const ENGINE_SIZES = [[1.5, 'MEDIUM'], [2.2, 'BIG'], [1, 'SMALL']];
+  const ERASE_HINT = 'Tap or drag to erase.', ERASE_FILL_HINT = 'Tap to empty an area.';
+  const GUN_KINDS = [
+    ['laser', 'LASER', 'Fires at every threat.'],
+    ['beam', 'BEAM', 'Saves itself for big threats.'],
+    ['seeker', 'SEEKER', 'Homing shots at big threats.'],
+  ];
+  const ENGINE_KINDS = [[1, 'SMALL'], [1.5, 'MEDIUM'], [2.2, 'BIG']];
 
   const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const btn = (label, cls, onClick, title) => {
@@ -98,12 +98,13 @@
   let S = null, dirty = false, undoStack = [], redoStack = [];
   let saved = [], drafts = [], mode = 'server', readOnly = !!window.READ_ONLY;
   let tool = 'pen', mirror = true, selGun = -1, selFlare = -1;
-  let paint = 1, gunColor = null, engineColor = null;    // engineColor: null blue, 'fire', or a palette index
+  let paint = 1, gunColor = null, engineColor = null;    // paint: 0 erases; gunColor: null by threat; engineColor: null blue, 'fire', or a palette index
+  let gunKind = 'laser', engineSize = 1.5;         // what the next tap adds; picking up a placed one sets these to match it
   let opener = {};
   let switching = false;                           // a ship is opening: input waits, so it can't land on the old one
 
   // ── Elements ───────────────────────────────────────────────────────
-  let overlay, win, listEl, newBtn, toolBtns = {}, swatchEl, hintEl, mirrorBtn, undoBtn, stage, grid, g,
+  let overlay, win, listEl, newBtn, toolBtns = {}, optsEl, swatchEl, hintEl, mirrorBtn, undoBtn, stage, grid, g,
       preview, pv, nameIn, linesIn, statusEl, saveBtn, flyBtn, copyBtn, trashBtn, exportBtn, importBtn, fileIn;
 
   function build() {
@@ -130,6 +131,7 @@
     mirrorBtn = btn('MIRROR', 'hg-mirror', toggleMirror, 'Draw both sides at once (M)');
     undoBtn = btn('UNDO', null, undo, 'Undo (Ctrl+Z)');
     tools.append(h('span', 'hg-gap'), mirrorBtn, undoBtn);
+    optsEl = h('div', 'hg-opts');
     swatchEl = h('div', 'hg-swatches'); swatchEl.setAttribute('role', 'radiogroup'); swatchEl.setAttribute('aria-label', 'Color');
     // Arrow keys move through the colors and pick as they go, like any radio group.
     swatchEl.addEventListener('keydown', e => {
@@ -142,11 +144,11 @@
     stage = h('div', 'hg-stage');
     grid = h('canvas', 'hg-grid'); grid.tabIndex = 0;
     grid.setAttribute('role', 'application');
-    grid.setAttribute('aria-label', 'Drawing. Arrow keys move the cursor, Space uses the tool, Shift+Space takes away.');
+    grid.setAttribute('aria-label', 'Drawing. Arrow keys move the cursor, Space uses the tool, Shift+Space takes away, Delete removes the picked gun or engine.');
     g = grid.getContext('2d');
     stage.append(grid);
     hintEl = h('div', 'hg-hint hg-note');
-    main.append(tools, swatchEl, stage, hintEl);
+    main.append(tools, optsEl, swatchEl, stage, hintEl);
 
     // Right: how it flies, its name, and saving. MORE holds what most people never need.
     const panel = h('div', 'hg-panel');
@@ -163,7 +165,7 @@
     linesIn.setAttribute('aria-label', 'What the ship says when clicked, one line each');
     linesIn.addEventListener('input', () => { S.quotes = linesIn.value.split('\n'); touch(false); });
     copyBtn = btn('COPY', null, copyShip, 'Start a new ship from this one');
-    trashBtn = btn('TRASH', 'danger', () => twoTap(trashBtn, 'SURE?', trash));
+    trashBtn = btn('TRASH', 'danger', () => { const by = flownBy(S.id); if (by) setStatus(WHY_KEPT[by], 'warn'); else twoTap(trashBtn, 'SURE?', trash); });
     const moreBtns = h('div', 'hg-actions'); moreBtns.append(copyBtn, trashBtn);
     exportBtn = btn('EXPORT', null, exportShip, 'Save this ship as a file to share');
     importBtn = btn('IMPORT', null, () => fileIn.click(), 'Open a ship file someone shared');
@@ -201,50 +203,88 @@
     paintTools(); drawGrid();
   }
   function toggleMirror() { mirror = !mirror; paintTools(); drawGrid(); }
-  // One row of colors for every tool: the paint, a gun's shots (AUTO: by threat size), or an engine.
+  // Two rows under the tools. First, what a tap adds: the kind of gun or the size of engine, which also
+  // change the picked one. Then its color: the paint, a gun's shots, or an engine's flame.
   function paintTools() {
     mirrorBtn.classList.toggle('on', mirror); mirrorBtn.setAttribute('aria-pressed', String(mirror));
     undoBtn.disabled = !undoStack.length;
     const gun = selGun >= 0 ? S.guns[selGun] : null, eng = selFlare >= 0 ? S.flares[selFlare] : null;
+    const at = document.activeElement, optFocus = optsEl.contains(at) ? at.textContent : null, hadFocus = swatchEl.contains(at);
+    paintOptions(gun, eng);
+    if (optFocus) ([...optsEl.querySelectorAll('button')].find(b => b.textContent === optFocus && !b.disabled) || grid).focus();
     let cur, words = [], set;
-    if (tool === 'gun') { cur = gun ? gun.color : gunColor; words = [[null, 'AUTO']]; set = setGunColor; }
-    else if (tool === 'engine') { cur = eng ? (eng.fire ? 'fire' : eng.color) : engineColor; words = [[null, 'BLUE'], ['fire', 'FIRE']]; set = setEngineColor; }
-    else { cur = paint; set = i => { paint = i; paintTools(); }; }
-    const hadFocus = swatchEl.contains(document.activeElement);
+    if (tool === 'gun') { cur = gunColor; words = [[null, 'BY THREAT']]; set = setGunColor; }
+    else if (tool === 'engine') { cur = engineColor; words = [[null, 'BLUE'], ['fire', 'FIRE']]; set = setEngineColor; }
+    else { cur = paint; set = i => { paint = i; paintTools(); drawGrid(); }; }
+    swatchEl.setAttribute('aria-label', tool === 'gun' ? 'Shot color' : tool === 'engine' ? 'Flame color' : 'Color');
     swatchEl.replaceChildren();
     const radio = (b, on, v) => {
       b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
       b.addEventListener('click', () => set(v)); swatchEl.append(b);
     };
-    for (const [v, text] of words) radio(btn(text, 'hg-word' + (v === cur ? ' on' : '')), v === cur, v);
+    for (const [v, text] of words) {
+      const b = btn(text, 'hg-word' + (v === cur ? ' on' : ''));
+      if (tool === 'gun') {
+        b.title = 'Shots match the threat: green for small, blue for medium, yellow for big';
+        for (const rgb of TIER_INK.slice(1)) { const d = h('i', 'hg-dot'); d.style.background = `rgb(${rgb})`; b.append(d); }
+      }
+      radio(b, v === cur, v);
+    }
+    if (tool === 'pen' || tool === 'fill') {
+      const b = h('button', 'hg-swatch hg-eraser' + (cur === 0 ? ' on' : '')); b.type = 'button';
+      b.title = 'Eraser (X)'; b.setAttribute('aria-label', 'Eraser');
+      radio(b, cur === 0, 0);
+    }
     for (let i = 1; i < PALETTE.length; i++) {
       const b = h('button', 'hg-swatch' + (i === cur ? ' on' : '')); b.type = 'button';
       b.style.background = `rgb(${PALETTE[i]})`; b.setAttribute('aria-label', colorName(PALETTE[i]) + ', color ' + i);
       radio(b, i === cur, i);
     }
-    // One tab stop for the row: the checked color, or the first when none is (a gun on AUTO).
+    // One tab stop for the row: the checked color.
     const radios = [...swatchEl.children];
     if (!radios.some(b => b.tabIndex === 0)) radios[0].tabIndex = 0;
     if (hadFocus) radios.find(b => b.tabIndex === 0).focus();
     let hint = TOOLS.find(x => x[0] === tool)[3];
-    if (gun) hint = GUN_NOTES[gun.type] + ' Tap again to change it.';
-    if (eng) hint = (ENGINE_SIZES.find(s => s[0] === eng.size) || [0, 'CUSTOM'])[1] + ' engine. Tap again to change its size.';
-    hintEl.textContent = hint + (FINE && (gun || eng) ? ' Right-click takes it off.' : '');
+    if (paint === 0 && tool === 'pen') hint = ERASE_HINT;
+    if (paint === 0 && tool === 'fill') hint = ERASE_FILL_HINT;
+    if (tool === 'gun') hint = GUN_KINDS.find(k => k[0] === gunKind)[2] + ' ' + hint;
+    hintEl.textContent = hint;
+  }
+  function paintOptions(gun, eng) {
+    const kinds = tool === 'gun' ? GUN_KINDS.map(([v, text, what]) => [text, v === gunKind, () => setGunKind(v), what])
+                : tool === 'engine' ? ENGINE_KINDS.map(([v, text]) => [text, v === engineSize, () => setEngineSize(v), '']) : [];
+    optsEl.replaceChildren(h('span', 'hg-k', { gun: 'GUN TYPE', engine: 'ENGINE SIZE' }[tool] || (paint === 0 ? 'ERASER' : 'COLOR')));
+    for (const [text, on, pickIt, what] of kinds) {
+      const b = btn(text, 'hg-word' + (on ? ' on' : ''), pickIt); b.setAttribute('aria-pressed', String(on));
+      if (what) b.title = what;
+      optsEl.append(b);
+    }
+    if (kinds.length) {
+      const off = btn('REMOVE', 'hg-word danger', removePicked, 'Take the picked ' + tool + ' off (Delete)');
+      off.disabled = !gun && !eng; optsEl.append(h('span', 'hg-gap'), off);
+    }
   }
   const mirrorC = c => S.cols - 1 - c;
   // The mirrored partner of a gun or engine: same row, opposite column, same kind.
   const twinOf = (list, o) => (mirror && mirrorC(o.c) !== o.c ? list.find(x => x !== o && x.r === o.r && x.c === mirrorC(o.c) && (x.type === undefined || x.type === o.type)) : null);
   function change(list, o, patch) {
+    if (Object.keys(patch).every(k => (o[k] ?? null) === patch[k])) return;
     pushUndo();
     const twin = twinOf(list, o);
     Object.assign(o, patch); if (twin) Object.assign(twin, patch);
     touch();
   }
-  function setGunColor(v) { gunColor = v; if (selGun >= 0) change(S.guns, S.guns[selGun], { color: v }); paintTools(); }
-  function setEngineColor(v) {
-    engineColor = v;
-    if (selFlare >= 0) change(S.flares, S.flares[selFlare], v === 'fire' ? { fire: true, color: null } : { fire: false, color: v });
-    paintTools();
+  function setGunKind(v) { gunKind = v; if (selGun >= 0) change(S.guns, S.guns[selGun], { type: v }); paintTools(); drawGrid(); }
+  function setGunColor(v) { gunColor = v; if (selGun >= 0) change(S.guns, S.guns[selGun], { color: v }); paintTools(); drawGrid(); }
+  const flameOf = v => (v === 'fire' ? { fire: true, color: null } : { fire: false, color: v });
+  function setEngineSize(v) { engineSize = v; if (selFlare >= 0) change(S.flares, S.flares[selFlare], { size: v, len: v }); paintTools(); drawGrid(); }
+  function setEngineColor(v) { engineColor = v; if (selFlare >= 0) change(S.flares, S.flares[selFlare], flameOf(v)); paintTools(); drawGrid(); }
+  function removePicked() {
+    const list = tool === 'gun' ? S.guns : S.flares, o = tool === 'gun' ? S.guns[selGun] : S.flares[selFlare];
+    if (!o) return;
+    pushUndo();
+    if (tool === 'gun') S.guns = removeFrom(list, o); else S.flares = removeFrom(list, o);
+    selGun = selFlare = -1; touch(); paintTools();
   }
   function removeFrom(list, o) { const t = twinOf(list, o); return list.filter(x => x !== o && x !== t); }
 
@@ -264,39 +304,43 @@
       stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
     }
   }
-  // Guns: a tap adds one (and its mirror twin); tapping it again goes laser, beam, seeker, then off.
-  function tapGun(p, take) {
-    const i = S.guns.findIndex(x => x.c === p.c && x.r === p.r);
-    if (i >= 0) {
-      const gun = S.guns[i], next = GUN_CYCLE[GUN_CYCLE.indexOf(gun.type) + 1];
-      if (take || !next) { S.guns = removeFrom(S.guns, gun); selGun = -1; return; }
-      const twin = twinOf(S.guns, gun);
-      gun.type = next; if (twin) twin.type = next;
-      selGun = S.guns.indexOf(gun); return;
-    }
-    if (take || S.guns.length >= LIMITS.guns) return;
-    const gun = { c: p.c, r: p.r, type: 'laser', color: gunColor };
-    S.guns.push(gun);
-    const m = mirrorC(p.c);
-    if (mirror && m !== p.c && S.guns.length < LIMITS.guns && !S.guns.some(o => o.c === m && o.r === p.r)) S.guns.push({ ...gun, c: m });
-    selGun = S.guns.indexOf(gun);
+  // Guns and engines work the same way: a tap on a free cell adds one (and its mirror twin), a tap on a
+  // placed one picks it up so the rows above change it, and dragging moves it. `take` removes it.
+  const partList = () => (tool === 'gun' ? S.guns : S.flares);
+  const selected = () => partList()[tool === 'gun' ? selGun : selFlare] || null;
+  function select(o) {
+    const i = o ? partList().indexOf(o) : -1;
+    if (tool === 'gun') { selGun = i; if (o) { gunKind = o.type; gunColor = o.color ?? null; } }
+    else { selFlare = i; if (o) { engineSize = o.size; engineColor = o.fire ? 'fire' : o.color ?? null; } }
   }
-  // Engines: a tap adds one; tapping it again goes medium, big, small, then off.
-  function tapEngine(p, take) {
-    const i = S.flares.findIndex(f => f.c === p.c && f.r === p.r);
-    if (i >= 0) {
-      const f = S.flares[i], k = ENGINE_SIZES.findIndex(s => s[0] === f.size), next = ENGINE_SIZES[k + 1];
-      if (take || (k >= 0 && !next)) { S.flares = removeFrom(S.flares, f); selFlare = -1; return; }
-      const size = (next || ENGINE_SIZES[0])[0], twin = twinOf(S.flares, f);
-      Object.assign(f, { size, len: size }); if (twin) Object.assign(twin, { size, len: size });
-      selFlare = S.flares.indexOf(f); return;
+  function tapPart(p, take) {
+    const list = partList(), here = list.filter(o => o.c === p.c && o.r === p.r);
+    if (here.length) {
+      // Older ships can have two guns in one cell: each tap picks the next.
+      const o = here[(here.indexOf(selected()) + 1) % here.length];
+      if (take) { const left = removeFrom(list, o); if (tool === 'gun') S.guns = left; else S.flares = left; select(null); } else select(o);
+      return;
     }
-    if (take || S.flares.length >= LIMITS.flares) return;
-    const f = { c: p.c, r: p.r, size: 1.5, len: 1.5, shape: 'arch', fire: engineColor === 'fire', color: engineColor === 'fire' ? null : engineColor };
-    S.flares.push(f);
+    if (take) return;
+    const max = tool === 'gun' ? LIMITS.guns : LIMITS.flares;
+    if (list.length >= max) { setStatus(`${max} ${tool}s is the most a ship can have.`, 'bad'); return; }
+    const o = tool === 'gun' ? { c: p.c, r: p.r, type: gunKind, color: gunColor }
+                             : { c: p.c, r: p.r, size: engineSize, len: engineSize, shape: 'arch', ...flameOf(engineColor) };
+    list.push(o);
     const m = mirrorC(p.c);
-    if (mirror && m !== p.c && S.flares.length < LIMITS.flares && !S.flares.some(o => o.c === m && o.r === p.r)) S.flares.push({ ...f, c: m });
-    selFlare = S.flares.indexOf(f);
+    if (mirror && m !== p.c && list.length < max && !list.some(x => x.c === m && x.r === p.r)) list.push({ ...o, c: m });
+    select(o);
+  }
+  // A drag carries the picked one along, its twin opposite. Taken cells are passed over.
+  function movePart(p, st) {
+    const list = partList(), o = selected();
+    if (!o) return;
+    if (st.twin === undefined) st.twin = twinOf(list, o) || null;
+    const m = mirrorC(p.c);
+    if (st.twin && m === p.c) return;
+    if (list.some(x => x !== o && x !== st.twin && x.r === p.r && (x.c === p.c || (st.twin && x.c === m)))) return;
+    o.c = p.c; o.r = p.r;
+    if (st.twin) { st.twin.c = m; st.twin.r = p.r; }
   }
 
   // One step of a tool at a cell. `first` is the tap itself; drags only paint, with the ink the
@@ -310,13 +354,12 @@
       if (st.ink != null) put(p.c, p.r, st.ink);
       return;
     }
-    if (!first) return;
+    if (!first) { if (tool !== 'fill' && !st.take) movePart(p, st); return; }
     if (tool === 'fill') {
       const ink = st.take ? '0' : inkChar(paint);
       flood(p.c, p.r, ink);
       if (mirror && mirrorC(p.c) !== p.c) flood(mirrorC(p.c), p.r, ink);
-    } else if (tool === 'gun') { tapGun(p, st.take); paintTools(); }
-    else if (tool === 'engine') { tapEngine(p, st.take); paintTools(); }
+    } else { tapPart(p, st.take); paintTools(); }
   }
 
   // ── History ────────────────────────────────────────────────────────
@@ -325,7 +368,7 @@
   function redo() { if (!redoStack.length) return; undoStack.push(clone(S)); S = redoStack.pop(); selFlare = selGun = -1; syncFields(); touch(); paintTools(); fitGrid(); }
 
   // ── The drawing ────────────────────────────────────────────────────
-  let cell = 16, kc = null, hover = null;
+  let cell = 16, kc = null, hover = null;          // hover: the mouse's cell; kc: the keyboard's
   function fitGrid() {
     if (!S) return;
     const w = stage.clientWidth, hgt = stage.clientHeight;
@@ -350,34 +393,61 @@
     for (let r = 0; r <= S.rows; r++) { g.moveTo(0, r * cell + .5); g.lineTo(W, r * cell + .5); }
     g.stroke();
     if (mirror) {
-      g.strokeStyle = 'rgba(50,215,120,0.3)'; g.setLineDash([3, 3]); g.beginPath();
-      g.moveTo(W / 2 + .5, 0); g.lineTo(W / 2 + .5, H); g.stroke(); g.setLineDash([]);
-    }
-    const lw = Math.max(2, Math.round(cell / 7));
-    // Guns: lasers a box, beams a diamond, seekers a triangle; their own color if they have one.
-    S.guns.forEach((gun, i) => {
-      const rgb = gun.color ? PALETTE[gun.color] : MARK[gun.type], on = i === selGun;
-      const x = gun.c * cell + 1, y = gun.r * cell + 1, s = cell - 1, m = s / 2;
-      if (gun.type === 'laser') {
-        g.strokeStyle = `rgba(${rgb},${on ? 1 : 0.9})`; g.lineWidth = on ? lw + 1 : lw;
-        g.strokeRect(x + lw / 2, y + lw / 2, s - lw, s - lw); return;
+      // Dark, then green over it: it shows on an empty canvas and on a pale hull.
+      const mid = Math.floor(W / 2) + .5;
+      for (const [ink, w, dash] of [['rgba(0,0,0,0.55)', 3, []], ['rgba(50,215,120,0.55)', 1, [3, 3]]]) {
+        g.strokeStyle = ink; g.lineWidth = w; g.setLineDash(dash); g.beginPath(); g.moveTo(mid, 0); g.lineTo(mid, H); g.stroke();
       }
-      g.fillStyle = `rgba(${rgb},${on ? 1 : 0.85})`; g.strokeStyle = on ? 'rgba(255,255,255,0.95)' : 'rgba(0,0,0,0.5)'; g.lineWidth = 1;
-      g.beginPath();
-      if (gun.type === 'beam') { g.moveTo(x + m, y + s * 0.18); g.lineTo(x + s * 0.82, y + m); g.lineTo(x + m, y + s * 0.82); g.lineTo(x + s * 0.18, y + m); }
-      else { g.moveTo(x + m, y + s * 0.15); g.lineTo(x + s * 0.85, y + s * 0.8); g.lineTo(x + s * 0.15, y + s * 0.8); }
-      g.closePath(); g.fill(); g.stroke();
-    });
-    // Engines: a little flame pointing down from the cell, as big as the engine.
-    S.flares.forEach((f, i) => {
-      const rgb = f.fire ? '255,140,50' : f.color ? PALETTE[f.color] : MARK.flare, on = i === selFlare;
-      const x = f.c * cell + 1, y = f.r * cell + 1, s = cell - 1, w = s * Math.min(1, 0.3 + f.size * 0.3), len = s * (0.5 + f.len * 0.3);
-      g.fillStyle = `rgba(${rgb},${on ? 0.95 : 0.75})`; g.beginPath();
-      g.moveTo(x + (s - w) / 2, y + s * 0.35); g.lineTo(x + (s + w) / 2, y + s * 0.35); g.lineTo(x + s / 2, y + s * 0.35 + len); g.closePath(); g.fill();
-      if (on) { g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 1; g.stroke(); }
-    });
-    const cur = document.activeElement === grid && kc ? kc : hover;
-    if (cur) { g.strokeStyle = 'rgba(50,215,120,0.85)'; g.lineWidth = 1; g.strokeRect(cur.c * cell + 1.5, cur.r * cell + 1.5, cell - 2, cell - 2); }
+      g.setLineDash([]);
+    }
+    for (const f of S.flares) drawEngine(f);
+    for (const gun of S.guns) drawGun(gun);
+    const sel = tool === 'gun' || tool === 'engine' ? selected() : null;
+    if (sel) for (const o of [sel, twinOf(partList(), sel)]) if (o) ring(o.c, o.r, '89,255,170', 2);
+    drawCursor();
+  }
+  // Guns: lasers a box, beams a diamond, seekers a triangle; their own color if they have one. Each sits on
+  // a dark backing, so it shows on any hull color.
+  function drawGun(gun) {
+    const rgb = gun.color ? PALETTE[gun.color] : MARK[gun.type], x = gun.c * cell + 1, y = gun.r * cell + 1, s = cell - 1, m = s / 2;
+    g.fillStyle = 'rgba(5,8,14,0.8)'; g.fillRect(x, y, s, s);
+    g.fillStyle = g.strokeStyle = `rgb(${rgb})`;
+    if (gun.type === 'laser') { const lw = Math.max(2, Math.round(cell / 7)); g.lineWidth = lw; g.strokeRect(x + 1 + lw / 2, y + 1 + lw / 2, s - 2 - lw, s - 2 - lw); return; }
+    g.beginPath();
+    if (gun.type === 'beam') { g.moveTo(x + m, y + s * 0.12); g.lineTo(x + s * 0.88, y + m); g.lineTo(x + m, y + s * 0.88); g.lineTo(x + s * 0.12, y + m); }
+    else { g.moveTo(x + m, y + s * 0.12); g.lineTo(x + s * 0.88, y + s * 0.85); g.lineTo(x + s * 0.12, y + s * 0.85); }
+    g.closePath(); g.fill();
+  }
+  // Engines: a little flame pointing down from the cell, as big as the engine.
+  function drawEngine(f) {
+    const rgb = f.fire ? '255,140,50' : f.color ? PALETTE[f.color] : MARK.flare;
+    const x = f.c * cell + 1, y = f.r * cell + 1, s = cell - 1, w = s * Math.min(1, 0.3 + f.size * 0.3), len = s * (0.5 + f.len * 0.3);
+    g.beginPath(); g.moveTo(x + (s - w) / 2, y + s * 0.35); g.lineTo(x + (s + w) / 2, y + s * 0.35); g.lineTo(x + s / 2, y + s * 0.35 + len); g.closePath();
+    g.lineJoin = 'round'; g.strokeStyle = 'rgba(5,8,14,0.85)'; g.lineWidth = 3; g.stroke();
+    g.fillStyle = `rgb(${rgb})`; g.fill();
+  }
+  // A cell outline in black and a bright color together, so one of the two always shows.
+  function ring(c, r, rgb, w) {
+    const x = c * cell + .5, y = r * cell + .5;
+    g.lineJoin = 'miter';
+    g.strokeStyle = 'rgba(0,0,0,0.95)'; g.lineWidth = w + 3; g.strokeRect(x, y, cell, cell);
+    g.strokeStyle = `rgb(${rgb})`; g.lineWidth = w; g.strokeRect(x, y, cell, cell);
+  }
+  // Where the next tap lands, on both sides when mirroring, with a see-through look at what it adds.
+  function drawCursor() {
+    const cur = hover || (document.activeElement === grid ? kc : null);
+    if (!cur) return;
+    const spots = [cur];
+    if (mirror && mirrorC(cur.c) !== cur.c) spots.push({ c: mirrorC(cur.c), r: cur.r });
+    const adds = (tool === 'gun' || tool === 'engine') && !partList().some(o => o.c === cur.c && o.r === cur.r);
+    if (adds) {
+      g.save(); g.globalAlpha = 0.6;
+      for (const q of spots) if (tool === 'gun') drawGun({ ...q, type: gunKind, color: gunColor });
+                             else drawEngine({ ...q, size: engineSize, len: engineSize, ...flameOf(engineColor) });
+      g.restore();
+    }
+    for (const q of spots) ring(q.c, q.r, '255,255,255', q === cur ? 2 : 1);
+    grid.style.cursor = tool !== 'pen' && tool !== 'fill' && !adds ? 'grab' : '';
   }
   function cellAt(e) {
     const b = grid.getBoundingClientRect();
@@ -404,7 +474,8 @@
     });
     grid.addEventListener('pointermove', e => {
       const p = cellAt(e);
-      if (!stroke) { if (e.pointerType === 'mouse' && (hover?.c !== p?.c || hover?.r !== p?.r)) { hover = p; drawGrid(); } return; }
+      if (e.pointerType !== 'touch' && (hover?.c !== p?.c || hover?.r !== p?.r)) { hover = p; if (!stroke) drawGrid(); }
+      if (!stroke) return;
       if (!p || (p.c === stroke.last.c && p.r === stroke.last.r)) return;
       for (const q of line(stroke.last, p).slice(1)) apply(q, stroke, false);
       stroke.last = p; kc = p; afterStroke(false);
@@ -420,13 +491,14 @@
     grid.addEventListener('keydown', e => {
       const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
       if (d) {
-        e.preventDefault();
+        e.preventDefault(); hover = null;
         kc = { c: Math.max(0, Math.min(S.cols - 1, kc.c + d[0])), r: Math.max(0, Math.min(S.rows - 1, kc.r + d[1])) };
         if (held) { apply(kc, held, false); afterStroke(false); } else drawGrid();
         return;
       }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && (tool === 'gun' || tool === 'engine')) { e.preventDefault(); removePicked(); return; }
       if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && !switching) {
-        e.preventDefault();
+        e.preventDefault(); hover = null;
         held = { snap: clone(S), take: e.shiftKey };
         apply(kc, held, true); afterStroke(false);
       }
@@ -521,8 +593,10 @@
       }
       pv.font = '7px "Press Start 2P", monospace'; pv.fillStyle = 'rgba(175,200,238,0.4)';
       pv.fillText(label, 8, H - 8);
-    } else {
-      pv.font = '12px "IBM Plex Mono", monospace'; pv.fillStyle = 'rgba(240,180,76,0.6)'; pv.fillText('No guns yet.', 8, H - 8);
+    }
+    const missing = [guns.length ? '' : 'a gun', flying.flares.length ? '' : 'an engine'].filter(Boolean).join(' and ');
+    if (missing) {
+      pv.font = '12px "IBM Plex Mono", monospace'; pv.fillStyle = 'rgba(240,180,76,0.85)'; pv.fillText('Needs ' + missing + '.', 8, H - (guns.length ? 22 : 8));
     }
     const split = flying.split ?? flying.bmp.length, base = cy + flying.bmp.length * PX / 2 - 5, ft = t * 0.008;
     drawBmp(pv, flying.bmp, cx, cy, flying.look.color, flying.look.glow, PX, false, 0, split);
@@ -536,7 +610,10 @@
   function blockers() {
     const b = [];
     if (!S.bmp.some(r => r.some(filled))) b.push('Draw the ship first.');
-    else if (!S.guns.length) b.push('It needs a gun: pick GUN and tap the ship.');
+    else {
+      if (!S.guns.length) b.push('It needs a gun: pick GUN and tap the ship.');
+      if (!S.flares.length) b.push('It needs an engine: pick ENGINE and tap the ship.');
+    }
     if (!S.name.trim()) b.push('Give it a name.');
     else if (!/^[A-Z0-9 .\-!'?]+$/.test(S.name.trim())) b.push("Names can use letters, numbers, spaces, and . - ! ' ?");
     const q = S.quotes.map(x => x.trim()).filter(Boolean);
@@ -558,6 +635,8 @@
     } });
     return c;
   }
+  // Who is flying a ship right now: 'you', 'other', or null.
+  const flownBy = id => (opener.flying && opener.flying('custom:' + id) ? 'you' : opener.taken && opener.taken('custom:' + id) ? 'other' : null);
   function paintList() {
     const items = [...saved.map(o => ({ o, tag: o.error ? 'NOT SAVED' : o.local ? 'BROWSER' : '' })),
                    ...drafts.filter(o => o.id !== S.id).map(o => ({ o, tag: 'DRAFT' }))];
@@ -567,25 +646,30 @@
       const b = h('button', 'hg-ship' + (me ? ' on' : '')); b.type = 'button';
       if (me) b.setAttribute('aria-current', 'true');
       const name = (me ? S.name : o.name) || 'NEW';
-      b.title = name + (tag ? ' (' + tag.toLowerCase() + ')' : '') + (o.error ? ': ' + o.error : '');
+      const by = flownBy(o.id);
+      b.title = name + (by ? by === 'you' ? ' (flying now)' : ' (the other player is flying it)' : '') + (tag ? ' (' + tag.toLowerCase() + ')' : '') + (o.error ? ': ' + o.error : '');
       b.append(thumb(me ? toServer(S).rows : o.rows), h('span', 'hg-ship-name' + (o.error ? ' bad' : ''), name));
+      if (by) { b.classList.add('flying'); b.setAttribute('aria-label', b.title); }
       b.addEventListener('click', () => { if (!me) openShip(o.id); });
       return b;
     }));
     newBtn.disabled = saved.length >= LIMITS.ships;
     newBtn.title = newBtn.disabled ? `The hangar holds ${LIMITS.ships} ships` : 'Start a new ship';
   }
+  const WHY_KEPT = { you: 'You\'re flying this one. Pick another ship first.', other: 'The other player is flying this one.' };
   function paintActions() {
     const cur = saved.find(o => o.id === S.id), shared = cur && !cur.local;
     saveBtn.textContent = readOnly && shared ? 'SAVE COPY' : 'SAVE';
     saveBtn.classList.toggle('go', dirty || !cur);
-    const taken = opener.taken && opener.taken('custom:' + S.id);
-    flyBtn.disabled = !opener.fly || !!taken;
-    flyBtn.title = taken ? 'The other player is flying it' : dirty || !cur ? 'Saves it, then flies it' : '';
+    const by = flownBy(S.id), here = by === 'you' && !dirty;
+    flyBtn.textContent = here ? 'FLYING' : 'FLY IT'; flyBtn.classList.toggle('hg-flying', here);
+    flyBtn.disabled = !opener.fly || by === 'other' || here;
+    flyBtn.title = by === 'other' ? 'The other player is flying it' : here ? 'You\'re flying this one' : dirty || !cur ? 'Saves it, then flies it' : '';
     copyBtn.disabled = importBtn.disabled = saved.length >= LIMITS.ships;
     importBtn.title = importBtn.disabled ? `The hangar holds ${LIMITS.ships} ships` : 'Open a ship file someone shared';
     trashBtn.disabled = readOnly && shared;
-    trashBtn.title = trashBtn.disabled ? 'READ_ONLY: ships everyone shares stay put' : '';
+    trashBtn.setAttribute('aria-disabled', String(!!by || trashBtn.disabled));
+    trashBtn.title = by ? WHY_KEPT[by] : trashBtn.disabled ? 'READ_ONLY: ships everyone shares stay put' : '';
   }
   function syncFields() { nameIn.value = S.name; linesIn.value = S.quotes.join('\n'); }
   // A status line, with an optional button after it: [label, onClick].
@@ -610,7 +694,7 @@
   function touch(redrawGrid = true) {
     dirty = !sameAsSaved();
     if (redrawGrid) { drawGrid(); rebuildPreview(); }
-    if (statusEl.classList.contains('bad')) setStatus('');
+    if (statusEl.classList.contains('bad') || Object.values(WHY_KEPT).includes(statusEl.textContent) || (statusEl.classList.contains('ok') && !statusEl.querySelector('button'))) setStatus('');
     paintList(); paintActions();
     clearTimeout(draftTimer);
     if (dirty) draftTimer = setTimeout(writeDraft, 400); else HangarStore.dropDraft(S.id).catch(() => {});
@@ -732,7 +816,7 @@
   // ── Window ─────────────────────────────────────────────────────────
   const isOpen = () => !!overlay && overlay.classList.contains('open');
   let lastFocus = null;
-  // opts: { current: 'custom:<id>' or a stock key, fly(key), taken(key) }
+  // opts: { current: 'custom:<id>' or a stock key, fly(key), taken(key): the other player has it, flying(key): this one does }
   async function open(opts) {
     if (!overlay) build();
     opener = opts || {};
@@ -781,6 +865,7 @@
     if (mod || e.altKey) return;
     const t = TOOLS.find(x => x[2].toLowerCase() === k);
     if (t) { setTool(t[0]); return; }
+    if (k === 'x') { if (tool !== 'fill') setTool('pen'); paint = 0; paintTools(); drawGrid(); return; }
     if (k === 'm') toggleMirror();
   }, true);
   window.addEventListener('pagehide', writeDraft);

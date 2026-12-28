@@ -682,6 +682,7 @@
     Ships.openEditor({
       current: P.currentShip,
       taken: key => twoPlayerMode !== 'off' && other.currentShip === key,
+      flying: key => (P.warpState === 'out' ? P.warpNextShip : P.currentShip) === key,
       fly: key => { if (_SHIP_CONFIGS[key] && key !== P.currentShip) initWarpOut(P, key); },
     });
   }
@@ -1426,7 +1427,25 @@
 
   const _SHIP_CONFIGS = Ships.configs();
   // Ships saved in the hangar fly without a reload.
-  Ships.onChange(() => { Object.assign(_SHIP_CONFIGS, Ships.configs()); Object.assign(SHIP_QUOTES, Ships.quotes()); });
+  Ships.onChange(() => {
+    Object.assign(_SHIP_CONFIGS, Ships.configs()); Object.assign(SHIP_QUOTES, Ships.quotes());
+    P1.shipQuoteDeck = []; P2.shipQuoteDeck = [];
+    _leaveRemovedShip(P1, P2, 'ph_ship', 'protector', 'falcon');
+    _leaveRemovedShip(P2, P1, 'ph_p2_ship', 'falcon', 'protector');
+  });
+  // Nobody keeps flying a ship that's gone from the hangar: they warp to a stock one, or just switch
+  // when a warp can't play (docked, powered down, or no second player on screen).
+  function _leaveRemovedShip(P, other, key, first, second) {
+    const leaving = P.warpState === 'out';
+    if (Ships.get(leaving ? P.warpNextShip : P.currentShip)) return;
+    const stored = _storeGet('localStorage', key);
+    if (!leaving && stored !== P.currentShip && Ships.get(stored)) { P.currentShip = stored; return; }   // same ship, new id
+    const next = twoPlayerMode !== 'off' && (other.currentShip === first || other.warpNextShip === first) ? second : first;
+    if (leaving) { P.warpNextShip = next; return; }
+    const onScreen = P === P1 ? shipPowerState === 'up' : twoPlayerMode !== 'off' && _p2ShipVisible;
+    if (onScreen && P.blockingEnabled === true && P.warpState === 'none') { initWarpOut(P, next); return; }
+    P.currentShip = next; _storeSet('localStorage', key, next);
+  }
 
   // ── Render ────────────────────────────────────────────────────────
   // Hand the strip its immutables once; the rest arrives per frame in draw().
@@ -4001,7 +4020,7 @@
           shipEggBigUntil = _now + SHIP_EGG_HOLD;
         }
       }
-      if (!P1.shipQuote && performance.now() >= P1.shipQuoteCooldown) {
+      if (SHIP_QUOTES[P1.currentShip].length && !P1.shipQuote && performance.now() >= P1.shipQuoteCooldown) {
         if (P1.shipQuoteDeck.length === 0 || P1.shipQuoteDeckFor !== P1.currentShip) {
           const _src = [...SHIP_QUOTES[P1.currentShip]];
           for (let _i = _src.length - 1; _i > 0; _i--) {
@@ -4026,8 +4045,8 @@
     // P2 ship body easter egg
     if (_p2ShipVisible && _inBox(mx, my, P2.shipBodyHitbox) && P2.warpState === 'none' && P2.blockingEnabled !== false) {
       e.stopPropagation();
-      if (!P2.shipQuote && performance.now() >= P2.shipQuoteCooldown) {
-        const _p2q = P2.currentShip || 'protector';
+      const _p2q = P2.currentShip || 'protector';
+      if ((SHIP_QUOTES[_p2q] || SHIP_QUOTES.protector).length && !P2.shipQuote && performance.now() >= P2.shipQuoteCooldown) {
         if (P2.shipQuoteDeck.length === 0 || P2.shipQuoteDeckFor !== _p2q) {
           const _src = [...(SHIP_QUOTES[_p2q] || SHIP_QUOTES.protector)];
           for (let _i = _src.length - 1; _i > 0; _i--) {

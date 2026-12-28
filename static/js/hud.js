@@ -184,6 +184,12 @@
       const _ySub2   = _p2RowSY + Math.round(_rowH * 0.745);
       // In 2P mode, column sublabels (total/blocked/etc.) slide to sit on the row centerline
       const _ySubLabel = _isP2 ? SY + _rowH + Math.round(_fLabel * 0.45) : _ySub;
+      // The ship name's click area: 12 px each side and 10 px above and below the letters. With one player it
+      // runs down over SELECT, so the two are one button; with two, SELECT sits between both names.
+      const _shipHit = (nameW, y) => {
+        const w = Math.min(OPT_W, Math.max(nameW, _isP2 ? 0 : _fLabel * 6) + 24), top = y - Math.round(_fShip * 0.875) - 10;
+        return { x: OPT_X + (OPT_W - w) / 2, y: top, w, h: (_isP2 ? y + 10 : _ySub + 5) - top };
+      };
       // Extra clip height to let centerline labels render in 2P mode
       const _lbExtra = _isP2 ? Math.round(_fLabel * 1.1) : 0;
 
@@ -705,12 +711,7 @@
         ctx.font = `${_fLabel}px "Press Start 2P", monospace`;
         ctx.fillStyle = _canSelectShip ? 'rgba(175,200,238,0.32)' : 'rgba(80,80,80,0.28)';
         ctx.fillText(_canSelectShip ? 'SELECT' : '—', OPT_X + OPT_W / 2, _ySubLabel);
-        {
-          const _hbPad = 12;
-          const _hbTop = _yVal - Math.round(_fShip * 1.05);
-          const _hbH = Math.round(_fShip * 1.55);
-          C.P1.shipMenuHitbox = { x: OPT_X + OPT_W / 2 - _shipTW / 2 - _hbPad, y: _hbTop, w: _shipTW + _hbPad * 2, h: _hbH };
-        }
+        C.P1.shipMenuHitbox = _shipHit(_shipTW, _yVal);
         ctx.restore();
       } else {
         C.P1.shipMenuHitbox = { x: 0, y: 0, w: 0, h: 0 };
@@ -968,12 +969,7 @@
           ctx.fillStyle = C.P2.shipMenuHovered && _canSelectP2Ship ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
           ctx.fillText(_shipLabels[C.P2.currentShip], OPT_X + OPT_W / 2, _yVal2);
           const _p2ShipTW = ctx.measureText(_shipLabels[C.P2.currentShip]).width;
-          {
-            const _hbPad = 8;
-            const _hbTop = _yVal2 - Math.round(_fShip * 0.95);
-            const _hbH = Math.round(_fShip * 1.35);
-            C.P2.shipMenuHitbox = { x: OPT_X + OPT_W / 2 - _p2ShipTW / 2 - _hbPad, y: _hbTop, w: _p2ShipTW + _hbPad * 2, h: _hbH };
-          }
+          C.P2.shipMenuHitbox = _shipHit(_p2ShipTW, _yVal2);
           ctx.restore();
         } else {
           C.P2.shipMenuHitbox = { x: 0, y: 0, w: 0, h: 0 };

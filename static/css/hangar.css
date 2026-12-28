@@ -55,20 +55,20 @@
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  width: 64px;
+  min-width: 56px;
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
   font: inherit;
-  font-size: 6px;
+  font-size: 8px;
   color: rgba(175, 200, 238, 0.55);
-  padding: 4px 2px 5px;
+  padding: 4px 6px 5px;
   cursor: pointer;
 }
 .hg-ship canvas { width: 32px; height: 32px; }
 .hg-ship:hover { color: rgba(215, 225, 248, 0.95); }
 .hg-ship.on { color: rgba(50, 215, 120, 0.95); border-bottom-color: rgba(50, 215, 120, 0.8); }
-.hg-ship-name { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hg-ship-name { line-height: 12px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hg-ship-name.bad { color: rgba(255, 110, 90, 0.9); }
 .hg-btn.hg-new { flex: none; }
 .hg-top .hg-close { margin-left: auto; }
@@ -110,7 +110,8 @@
   padding: 9px 8px;
   border-radius: 0;
 }
-.hg-input { font: 10px "Press Start 2P", monospace; text-transform: uppercase; }
+.hg-input { height: 40px; padding: 0 8px; font: 16px/38px "Press Start 2P", monospace; text-transform: uppercase; }
+.hg-input::placeholder { color: rgba(175, 200, 238, 0.35); }
 .hg-lines { font: 12px/1.45 'IBM Plex Mono', ui-monospace, monospace; resize: vertical; min-height: 64px; margin: 6px 0 8px; }
 .hg-input:focus, .hg-lines:focus { outline: none; border-color: rgba(50, 215, 120, 0.6); }
 .hg-status { min-height: 1.5em; }
@@ -179,6 +180,24 @@
 .hg-swatch:hover { outline: 1px solid rgba(215, 225, 248, 0.6); outline-offset: 1px; }
 .hg-swatch.on { outline: 2px solid rgba(50, 215, 120, 0.95); outline-offset: 1px; }
 .hg-swatch:focus-visible { outline: 2px solid rgba(50, 215, 120, 0.8); outline-offset: 2px; }
-.hg-btn.hg-word { min-height: 20px; padding: 4px 7px; font-size: 7px; }
+.hg-btn.hg-word { min-height: 20px; padding: 4px 6px; font-size: 7px; }
 @media (hover: none) { .hg-swatch { width: 26px; height: 26px; } .hg-btn.hg-word { min-height: 26px; } }
 .hg-more .hg-actions + .hg-actions { margin-top: 6px; }
+
+/* What a tap adds (gun type, engine size). Always there, so the drawing never moves between tools. */
+.hg-opts { display: flex; align-items: center; gap: 4px; height: 22px; }
+.hg-opts .hg-k { margin-right: 4px; white-space: nowrap; }
+.hg-dot { display: inline-block; width: 5px; height: 6px; margin-left: 2px; }
+.hg-dot:first-of-type { margin-left: 5px; }
+/* Eraser: the usual checkerboard for "nothing here", struck through. */
+.hg-eraser {
+  background:
+    linear-gradient(to top right, transparent 44%, rgb(230, 50, 50) 44%, rgb(230, 50, 50) 56%, transparent 56%),
+    repeating-conic-gradient(rgb(176, 184, 198) 0 25%, rgb(245, 247, 252) 0 50%) 0 0 / 8px 8px;
+}
+@media (hover: none) { .hg-opts { height: 28px; } }
+
+/* The ship in the air: a blue light by its name, and FLYING where FLY IT was. */
+.hg-ship.flying .hg-ship-name::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 5px 1px 0; background: rgb(110, 180, 255); box-shadow: 0 0 6px rgba(110, 180, 255, 0.9); }
+.hg-btn.hg-flying, .hg-btn.hg-flying:disabled:hover { opacity: 1; color: rgb(110, 180, 255); border-color: rgba(110, 180, 255, 0.45); }
+.hg-btn[aria-disabled="true"] { opacity: 0.35; }

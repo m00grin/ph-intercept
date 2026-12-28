@@ -5,7 +5,6 @@
   // The look a hangar ship gets until the hangar palette lands.
   const CUSTOM_LOOK = { color: 'rgba(195,208,240,0.95)', glow: 'rgba(170,190,235,0.55)', dim: 'rgba(195,208,240,0.55)',
                         pick: 'rgba(195,208,240,0.85)', pickGlow: 'rgba(170,190,235,0.32)' };
-  const DEFAULT_QUOTES = ['Custom ship, standing by.'];
   const EDITOR_KEY = '__ship_editor__';
   const HALF = (PX - 1) / 2;
 
@@ -108,7 +107,7 @@
       key, id: s.id, name: s.name, bmp, flares, stock, guns, fire: firePlan(guns),
       split: s.split == null ? null : s.split, blast: s.blast || null,
       look, bayDy: s.bayDy || 0, locked: !!s.locked,
-      quotes: s.quotes && s.quotes.length ? s.quotes.slice() : DEFAULT_QUOTES.slice(),
+      quotes: (s.quotes || []).slice(),
     };
   }
 
@@ -128,8 +127,9 @@
   const byKey = {};
   for (const s of stock) byKey[s.key] = s;
   const custom = [];
+  const gone = {};                                 // names of ships removed since the page loaded: one can still be warping out
   function setCustom(list) {
-    for (const s of custom) delete byKey[s.key];
+    for (const s of custom) { gone[s.key] = s.name; delete byKey[s.key]; }
     custom.length = 0;
     for (const s of list) {
       try { const ship = toShip(s, 'custom:' + s.id, false); custom.push(ship); byKey[ship.key] = ship; }
@@ -188,7 +188,7 @@
     bmps()   { return memo('bmps',   () => ({ ...map(all(), s => s.bmp),           [EDITOR_KEY]: EDITOR_BMP })); },
     colors() { return memo('colors', () => ({ ...map(all(), s => s.look.pick),     [EDITOR_KEY]: CUSTOM_LOOK.pick })); },
     glows()  { return memo('glows',  () => ({ ...map(all(), s => s.look.pickGlow), [EDITOR_KEY]: CUSTOM_LOOK.pickGlow })); },
-    labels() { return memo('labels', () => ({ ...map(all(), s => s.name),          [EDITOR_KEY]: 'HANGAR' })); },
+    labels() { return memo('labels', () => ({ ...gone, ...map(all(), s => s.name), [EDITOR_KEY]: 'HANGAR' })); },
     configs() {
       return map(all(), s => ({ bmp: s.bmp, color: s.look.color, glow: s.look.glow, dimColor: s.look.dim, flares: s.flares,
                                 flareSplitRow: s.split, launchBlastYOff: s.blast ? s.blast.dy : undefined,
@@ -214,7 +214,7 @@
       loadHangar().then(w => w.open(opts)).catch(err => console.warn('ph-intercept: the hangar could not load', err));
     },
     // The hangar saved or removed ships: the picker and the game take them at once, no reload.
-    // A ship that's flying keeps its last shape if it was removed, until the player picks another.
+    // A player flying a removed ship is moved to a stock one (game.js).
     apply(list) {
       setCustom(list); memos = {};
       for (const fn of listeners) fn();
