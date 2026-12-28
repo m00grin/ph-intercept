@@ -4,7 +4,7 @@
 // It also owns sound's on/off. The sound engine (sound.js and the chip files it loads) is only
 // downloaded once someone turns sound on; until then window.PhSound is the no-op stub below.
 (function () {
-  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, ahead() { return 0; } };
+  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, fx() {}, ui() {}, setMenuSounds() {}, ahead() { return 0; } };
 
   const SOUND_SRC = '/static/js/sound/sound.js?v=' + encodeURIComponent((document.currentScript && document.currentScript.dataset.soundV) || '1');
   const SCAPES = [
@@ -14,9 +14,9 @@
   ];
   const VOL_MIN = -40;
   // What a voice is playing (the engine's voice roles) and its light color: the bed's chord and bass,
-  // friendlies, baddies, and shots and hits.
-  const ROLE_RGB = { 1: '80,220,150', 2: '150,120,255', 3: '110,180,255', 5: '255,110,80', 6: '255,205,90' };
-  const ROLE_KEYS = [[1, 'CHORD'], [2, 'BASS'], [3, 'FRIENDLIES'], [5, 'BADDIES'], [6, 'SHOTS']];
+  // friendlies, baddies, shots and hits, and the ship's and menus' effects.
+  const ROLE_RGB = { 1: '80,220,150', 2: '150,120,255', 3: '110,180,255', 5: '255,110,80', 6: '255,205,90', 7: '200,205,220' };
+  const ROLE_KEYS = [[1, 'CHORD'], [2, 'BASS'], [3, 'FRIENDLIES'], [5, 'BADDIES'], [6, 'SHOTS'], [7, 'FX']];
 
   const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch { return d; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
@@ -24,7 +24,7 @@
   // choices (scape, what plays); written here too while the engine isn't loaded.
   const pref = Object.assign({ on: false, db: 0 }, read('ph_sound', {}));
   pref.db = Math.max(VOL_MIN, Math.min(0, Math.round(+pref.db || 0)));
-  const mixPref = () => Object.assign({ scape: 'nebula', enemies: true, friendlies: true }, read('ph_sound_mix', {}));
+  const mixPref = () => Object.assign({ scape: 'nebula', enemies: true, friendlies: true, ui: true }, read('ph_sound_mix', {}));
   const setMixPref = patch => write('ph_sound_mix', Object.assign(read('ph_sound_mix', {}), patch));
 
   let engine = null;
@@ -62,7 +62,7 @@
   // ── The window ─────────────────────────────────────────────────────
   const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   let overlay = null, win = null, body = null, tabBtns = {}, tab = 'sound', live = null;
-  const tabs = () => [['sound', 'SOUND'], ...(window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY ? [['players', 'PLAYERS']] : []),
+  const tabs = () => [['sound', 'AUDIO'], ...(window.TWO_PLAYER_ENABLED !== false && !window.READ_ONLY ? [['players', 'PLAYERS']] : []),
                       ...(window.ADMIN_ENABLED ? [['admin', 'ADMIN']] : [])];
 
   function build() {
@@ -73,7 +73,7 @@
     // ADMIN sits at the foot of the list, above the version; every other tab stacks from the top.
     for (const [key, label] of tabs()) {
       const b = h('button', 'set-tab' + (key === 'admin' ? ' foot' : ''), label); b.type = 'button'; b.setAttribute('role', 'tab');
-      b.addEventListener('click', () => show(key));
+      b.addEventListener('click', () => { if (key !== tab) window.PhSound.ui('tap'); show(key); });
       tabBtns[key] = b; nav.append(b);
     }
     // The app's version, quietly at the foot of the tabs.
@@ -101,7 +101,7 @@
   const pill = (checked, label, onChange) => {
     const b = h('button', 'set-pill'); b.type = 'button'; b.setAttribute('role', 'switch'); b.setAttribute('aria-label', label);
     b.setAttribute('aria-checked', String(checked));
-    b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); onChange(v); });
+    b.addEventListener('click', () => { const v = b.getAttribute('aria-checked') !== 'true'; b.setAttribute('aria-checked', String(v)); window.PhSound.ui(v ? 'on' : 'off'); onChange(v); });
     return b;
   };
 
@@ -110,7 +110,7 @@
     const state = h('span', 'set-state');
     // The chip view dims with the sound, on the audio's own fade times (sound.js FADE_ON_S / FADE_OFF_S).
     let lightsUntil = 0;
-    top.append(h('span', 'set-strong', 'SOUND'), state, pill(pref.on, 'Sound', v => {
+    top.append(h('span', 'set-strong', 'AUDIO'), state, pill(pref.on, 'Audio', v => {
       soundOn(v); paintState();
       chip.classList.toggle('off', !v);
       if (!v) lightsUntil = performance.now() + 650;
@@ -146,9 +146,16 @@
     const saved = mixPref();
     let enemies = saved.enemies !== false, friendlies = saved.friendlies !== false;
     const plays = () => { if (window.PhSound.loaded) window.PhSound.setPlays(enemies, friendlies); else setMixPref({ enemies, friendlies }); };
-    const r1 = h('div', 'set-row'); r1.append(h('span', null, 'BADDIES'), pill(enemies, 'Baddies', v => { enemies = v; plays(); }));
-    const r2 = h('div', 'set-row'); r2.append(h('span', null, 'FRIENDLIES'), pill(friendlies, 'Friendlies', v => { friendlies = v; plays(); }));
-    body.append(r1, r2, h('div', 'set-hr'));
+    // What plays, on one row: baddies, friendlies, and the menus (clicks, windows, list updates; the ship's own sounds stay).
+    const sw = (label, aria, checked, fn) => { const g = h('span', 'set-play'); g.append(h('span', null, label), pill(checked, aria, fn)); return g; };
+    const r1 = h('div', 'set-row set-plays');
+    r1.append(sw('BADDIES', 'Baddies', enemies, v => { enemies = v; plays(); }),
+              sw('FRIENDLIES', 'Friendlies', friendlies, v => { friendlies = v; plays(); }),
+              sw('MENU', 'Menu sounds', saved.ui !== false, v => {
+                if (window.PhSound.loaded) window.PhSound.setMenuSounds(v); else setMixPref({ ui: v });
+                if (v) window.PhSound.ui('on'); // the switch's own sound was held while menu sounds were off
+              }));
+    body.append(r1, h('div', 'set-hr'));
 
     // Hardware: one light per hardware voice, lit by its real envelope level and colored by
     // what it's playing right now.
@@ -161,7 +168,7 @@
     });
     const legend = h('div', 'set-legend');
     for (const [k, label] of ROLE_KEYS) { const it = h('span', null, label); it.prepend(h('i', 'set-led')); it.firstChild.style.background = `rgb(${ROLE_RGB[k]})`; legend.append(it); }
-    // The spec sheet (chord, chip, reverb, clock, sample memory, output), or 'Sound is off.' once it has faded.
+    // The spec sheet (chord, chip, reverb, clock, sample memory, output), or 'Audio is off.' once it has faded.
     const facts = h('div', 'set-spec');
     const chip = h('div', 'set-chip-live' + (pref.on ? '' : ' off'));
     chip.append(head, ...rows.map(r => r.row), legend, facts);
@@ -184,7 +191,7 @@
       // Lights follow the real chip while it plays, including its fade-out after sound is switched off.
       const S = window.PhSound, running = S.loaded && (pref.on ? S.state() === 'on' : performance.now() < lightsUntil);
       const view = running ? S.chipView() : null;
-      // Off and faded: back to a clean 'Sound is off.' (not the last mood's details, dimmed).
+      // Off and faded: back to a clean 'Audio is off.' (not the last mood's details, dimmed).
       const info = view || (pref.on && S.loaded && S.chipView().spec.length ? S.chipView() : null);
       let n = 0;
       rows.forEach((r, c) => {
@@ -201,7 +208,7 @@
       if (facts.dataset.key !== key) {
         facts.dataset.key = key;
         facts.replaceChildren(...(info ? spec.flatMap(([k, v]) => [h('span', 'set-spec-k', k), h('span', 'set-spec-v', v)])
-                                       : pref.on ? [] : [h('span', 'set-spec-off', 'Sound is off.')]));
+                                       : pref.on ? [] : [h('span', 'set-spec-off', 'Audio is off.')]));
       }
     }
     paint();
@@ -323,6 +330,7 @@
     if (!overlay) build();
     lastFocus = document.activeElement;
     overlay.classList.add('open');
+    window.PhSound.ui('open');
     // Always opens on SOUND unless a caller asks for a tab (the old 2-player entry asks for PLAYERS).
     show(which && tabBtns[which] ? which : 'sound');
     (tabBtns[tab] || win).focus();
@@ -330,6 +338,7 @@
   function close() {
     if (!overlay || !overlay.classList.contains('open')) return;
     overlay.classList.remove('open');
+    window.PhSound.ui('close');
     stopLive();
     if (p2Changed && window._game2PReconnect) window._game2PReconnect();
     p2Changed = false;
@@ -338,6 +347,14 @@
   const isOpen = () => !!overlay && overlay.classList.contains('open');
   // Escape closes the window first (before the page's own Escape, which can leave for RETURN_URL).
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && isOpen()) { e.stopPropagation(); e.preventDefault(); close(); } }, true);
+
+  // A tiny tick for any other click on a control in the SETTINGS or HANGAR windows or a ship scan, a moment later so a control's own
+  // sound (a switch, a tab, opening, closing, saving) plays instead.
+  document.addEventListener('click', e => {
+    const el = e.target.closest && e.target.closest('button, summary, [role="radio"], [role="switch"], input, select, label');
+    // Not the mood cards: switching mood is heard as its own crossfade.
+    if (el && !el.closest('.set-scape') && el.closest('#settings-win, #hangar-win, .scan-panel')) setTimeout(() => window.PhSound.ui('tick'), 40);
+  }, true); // capture: the scan panel stops its clicks from bubbling
 
   window.PhSettings = { open, close, isOpen };
   window.open2PModal = () => open('players');

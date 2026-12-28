@@ -755,6 +755,7 @@
       if (r.error) setStatus('Saved in this browser only. The server said: ' + r.error, 'bad');
       else if (r.where === 'browser') setStatus('Saved in this browser only.', 'warn');
       else setStatus(readOnly ? 'Saved as a new copy.' : 'Saved.', 'ok');
+      if (ok) window.PhSound.ui('save');
     } catch (err) { setStatus('Not saved: ' + err.message, 'bad'); }
     saveBtn.disabled = false;
     paintList(); paintActions();
@@ -810,6 +811,7 @@
       await refresh();
       load(blank(), false);
       setStatus('In the trash. It can come back for 30 days.', 'ok');
+      window.PhSound.ui('off');
     } catch (err) { setStatus('Not moved: ' + err.message, 'bad'); }
   }
 
@@ -822,6 +824,7 @@
     opener = opts || {};
     lastFocus = document.activeElement;
     overlay.classList.add('open');
+    window.PhSound.ui('open');
     fitPreview();
     if (!S) load(blank(), false);
     setTool(tool);
@@ -840,6 +843,7 @@
     if (!isOpen()) return;
     writeDraft();
     overlay.classList.remove('open');
+    window.PhSound.ui('close');
     cancelAnimationFrame(raf); raf = 0;
     if (lastFocus && lastFocus.focus) lastFocus.focus();
   }

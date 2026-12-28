@@ -261,6 +261,117 @@
     return normalize(endFade(out, 0.3), 26000);
   }
 
+  // System sounds (warps, power, the carrier, start-up): sci-fi machinery. Their movement is in filters, gates, and
+  // grain clouds baked into each sample, never in pitch. On PS1 and PS2 they're made at half the chip's rate and play
+  // at half speed (half the sample RAM; nothing in them needs the top octave); on the N64 at its own rate.
+  const fxRate = () => (RATE > 30000 ? 2 : 1);
+  const FXLEN = { jetup: 0.7, jetdown: 0.85, charge: 0.9, shimmer: 0.7, hiss: 0.5, clunk: 0.4, powerdn: 0.9 };
+  const FXNAT = { jetup: 440, jetdown: 440, charge: 110, shimmer: 440, hiss: 440, clunk: 220, powerdn: 110 };
+  function fxBuf(name) { const d = fxRate(), sr = RATE / d; return { d, sr, T: FXLEN[name], n: Math.round(sr * FXLEN[name]), out: new Float64Array(Math.round(sr * FXLEN[name])) }; }
+  const fxDone = (b, peak, hp) => normalize(endFade(b.out, 0.08 / b.d), peak, (hp || 25) * b.d);
+  const smooth = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
+  // Each chip builds its own: Nebula's PS1 warm and round, its jets in the middle of the band with a 4-bit edge;
+  // Deep space's PS2 dark and huge, the band low and resonant (a vwoom more than a hiss), slow flanging, sparse
+  // low glints; Crystal's N64 bright and glassy, the band high, ring-modulated sparkle, dense high glints.
+  const FXCHIP = {
+    ps1: { lo: 500, hi: 4800, q: 0.6, fl: 0.85, dly: 4, grit: 0.12, ring: 0, glint: [1800, 6400], grains: 150, glen: [0.006, 0.02], hissHz: 2500 },
+    ps2: { lo: 220, hi: 2600, q: 0.32, fl: 0.92, dly: 7, grit: 0, ring: 0, glint: [700, 3000], grains: 90, glen: [0.014, 0.04], hissHz: 1500 },
+    n64: { lo: 1000, hi: 7500, q: 0.5, fl: 0.8, dly: 2.5, grit: 0, ring: 0.35, glint: [2600, 9000], grains: 210, glen: [0.004, 0.012], hissHz: 3800 },
+  };
+  const fxc = () => FXCHIP[engineNow] || FXCHIP.ps1;
+  // A jet: noise plus itself delayed (a flanger) whose delay sweeps, so the comb's teeth run through the rush, under
+  // a resonant band opening (up: building to a peak, then cut) or closing (down: a roar going past and away).
+  function jet(up) {
+    const b = fxBuf(up ? 'jetup' : 'jetdown'), { sr, n, T, out } = b, r = rng(up ? 81 : 83), line = new Float64Array(1024), C = fxc();
+    let low = 0, band = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, u = t / T, e = smooth(u), x = r();
+      const dly = (up ? C.dly - (C.dly - 0.4) * e : 0.4 + (C.dly - 0.4) * e) * sr / 1000, pos = k - dly, i0 = Math.floor(pos), fr = pos - i0;
+      line[k & 1023] = x;
+      const comb = x + C.fl * (i0 < 0 ? 0 : line[i0 & 1023] * (1 - fr) + line[(i0 + 1) & 1023] * fr);
+      const f = 2 * Math.sin(Math.PI * Math.min(up ? C.lo + (C.hi - C.lo) * e : C.hi - (C.hi - C.lo) * 0.9 * e, sr * 0.16) / sr);
+      low += f * band; band += f * (comb - low - C.q * band);
+      const env = up ? Math.pow(Math.sin(Math.PI / 2 * Math.min(1, u / 0.85)), 2) * (u > 0.85 ? Math.exp(-(t - 0.85 * T) * 28) : 1)
+                     : Math.min(1, t / 0.02) * Math.exp(-t * 3.4);
+      const v = (band + 0.35 * low) * env;
+      // Nebula's edge: a touch of the signal folded through a coarse step, the PS1's 4-bit grain made audible.
+      out[k] = C.grit ? v + C.grit * Math.round(v * 3) / 3 : C.ring ? v * (1 - C.ring + C.ring * Math.sin(TAU * 2900 * t)) : v;
+    }
+    return fxDone(b, 24000, 40);
+  }
+  // Twelve harmonics of 110 Hz: the machinery's buzz.
+  const buzz = (ph, hs = 12) => { let v = 0; for (let h = 1; h <= hs; h++) v += Math.sin(TAU * h * ph) / h; return v; };
+  // Charging: the buzz ring-modulated by a slow sine so it growls, through a resonant low-pass opening, with sparks
+  // crackling thicker as it fills. Ends at full charge.
+  function charge() {
+    const b = fxBuf('charge'), { sr, n, T, out } = b, r = rng(89);
+    let low = 0, band = 0, spark = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, e = smooth(t / T);
+      if (r() > 0.998 - 0.03 * e) spark = 0.6 + 0.4 * r();
+      const sp = spark * r(); spark *= 0.9;
+      const x = buzz(110 * t) * (0.55 + 0.45 * Math.sin(TAU * 31 * t)) + 1.4 * sp;
+      const f = 2 * Math.sin(Math.PI * Math.min(200 + 3800 * Math.pow(e, 1.5), sr * 0.16) / sr);
+      low += f * band; band += f * (x - low - 0.22 * band);
+      out[k] = low * (0.12 + 0.88 * e) * Math.min(1, t / 0.01);
+    }
+    return fxDone(b, 22000, 40);
+  }
+  // Powering down: the buzz through a low-pass closing, gated faster to slower (40 to 5 times a second) like a
+  // failing supply, ending on a relay's click. The gate slows; the pitch never moves.
+  function powerdn() {
+    const b = fxBuf('powerdn'), { sr, n, T, out } = b, r = rng(91);
+    let low = 0, band = 0, gph = 0, g = 1;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, e = smooth(t / (T * 0.85));
+      gph += (40 - 35 * e) / sr; g += ((gph % 1 < 0.55 ? 1 : 0.06) - g) * (1 - Math.exp(-1 / (sr * 0.002)));
+      const f = 2 * Math.sin(Math.PI * Math.min(3000 - 2850 * e, sr * 0.16) / sr);
+      low += f * band; band += f * (buzz(110 * t) - low - 0.3 * band);
+      const tc = t - 0.8, click = tc > 0 ? r() * Math.exp(-tc * 600) * 1.2 : 0;
+      out[k] = low * g * (1 - 0.75 * e) * Math.min(1, t / 0.004) + click;
+    }
+    return fxDone(b, 22000, 40);
+  }
+  // A teleport's shimmer: a cloud of tiny metallic glints (6-20 ms grains, each two sines multiplied, at scattered
+  // high frequencies) over a faint high wash, thickening then thinning. Grains, not notes.
+  function shimmer() {
+    const b = fxBuf('shimmer'), { sr, n, T, out } = b, r = rng(97), C = fxc();
+    for (let gi = 0; gi < C.grains; gi++) {
+      const s0 = T * 0.85 * ((r() + 1) / 2 + (r() + 1) / 2) / 2, f = Math.min(C.glint[0] + (C.glint[1] - C.glint[0]) * (r() + 1) / 2, sr * 0.38);
+      const len = C.glen[0] + (C.glen[1] - C.glen[0]) * (r() + 1) / 2, amp = 0.3 + 0.35 * (r() + 1), k0 = Math.round(s0 * sr), m = Math.round(len * sr);
+      for (let j = 0; j < m && k0 + j < n; j++) { const tt = j / sr; out[k0 + j] += amp * Math.sin(TAU * f * tt) * Math.sin(TAU * f * 1.414 * tt) * (0.5 - 0.5 * Math.cos(TAU * j / m)); }
+    }
+    let low = 0, band = 0;
+    const f = 2 * Math.sin(Math.PI * Math.min(C.glint[1] * 0.9, sr * 0.16) / sr);
+    for (let k = 0; k < n; k++) { const u = k / n; low += f * band; band += f * (r() - low - 0.5 * band); out[k] += 0.25 * band * Math.sin(Math.PI * Math.min(1, u / 0.9)); }
+    return fxDone(b, 22000, 300);
+  }
+  // A hydraulic pssh: high noise, hard onset, fluttering as the pressure drops, falling away over half a second.
+  function hiss() {
+    const b = fxBuf('hiss'), { sr, n, out } = b, r = rng(101);
+    let low = 0, band = 0;
+    const f = 2 * Math.sin(Math.PI * Math.min(fxc().hissHz, sr * 0.16) / sr);
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, x = r();
+      low += f * band; const high = x - low - 0.9 * band; band += f * high;
+      out[k] = high * Math.min(1, t / 0.005) * Math.exp(-t * 7) * (1 - 0.35 * (0.5 + 0.5 * Math.sin(TAU * 23 * t)));
+    }
+    return fxDone(b, 22000, 200);
+  }
+  // A clamp closing: a short metallic ring (inharmonic, like struck steel) over a felt thud, 4 ms onset. The thud's
+  // drop from 110 to 70 Hz is over in 25 ms, an attack transient like the explosion's, not a glide.
+  function clunk() {
+    const b = fxBuf('clunk'), { sr, n, out } = b, parts = [[1, 1, 9], [2.76, 0.35, 22], [5.4, 0.18, 34], [8.9, 0.08, 48]];
+    let sph = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr; let v = 0;
+      for (const [q, a, dd] of parts) v += a * Math.sin(TAU * 220 * q * t) * Math.exp(-t * dd);
+      sph += (70 + 40 * Math.exp(-t * 40)) / sr;
+      out[k] = (v * 0.55 + 0.9 * Math.sin(TAU * sph) * Math.exp(-t * 18)) * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.004)));
+    }
+    return fxDone(b, 26000, 36);
+  }
+
   // Grit: a short grain of band-passed noise (about 1.1 kHz, fairly narrow) with a soft rise and fall, a
   // texture, not a click.
   function grain() {
@@ -333,7 +444,14 @@
     const octaveUps = () => Object.fromEntries(Object.entries(SOFT_RECIPES).flatMap(([name, h]) => [[2, '_hi'], [4, '_hi2']].map(([m, suf]) => [name + suf, () => (
       n64 ? { data: enc(additive(CYCLE, h.map(([k, g]) => [k * m, g])), { loop: true }), hz: RATE * m / CYCLE }
           : { data: enc(additive(CYCLE / m, h), { loop: true }), hz: RATE / (CYCLE / m) })])));
+    // The computer's bleeps sit high, past 4x the plain timbres' own pitch: the square and the bell two octaves up.
+    const bleep = h => () => (n64 ? { data: enc(additive(CYCLE, h.map(([k, g]) => [k * 4, g])), { loop: true }), hz: RATE * 4 / CYCLE }
+                                  : { data: enc(additive(CYCLE / 4, h), { loop: true }), hz: RATE / (CYCLE / 4) });
     return {
+      bleep_sq: bleep(harm(7, h => h % 2 ? Math.pow(h, -1.9) : 0)),
+      bleep_bell: bleep([[1, 1], [3, 0.2], [5, 0.06]]),
+      bleep_tri: bleep(harm(9, h => h % 2 ? ((h - 1) / 2 % 2 ? -1 : 1) / (h * h) : 0)),
+      bleep_sine: bleep([[1, 1]]),
       sine: () => ({ data: enc(additive(CYCLE, [[1, 1]]), { loop: true }), hz: RATE / CYCLE }),
       // A sine with a faint body (2nd and 3rd harmonics), so long soft tails don't sound like test tones.
       warm: () => ({ data: enc(additive(CYCLE, [[1, 1], [2, 0.1], [3, 0.035]]), { loop: true }), hz: RATE / CYCLE }),
@@ -364,6 +482,13 @@
       dart: () => ({ data: enc(dart()), hz: 440 }),
       deploy: () => ({ data: enc(servo(true)), hz: 440 }),
       dock: () => ({ data: enc(servo(false)), hz: 440 }),
+      jetup: () => ({ data: enc(jet(true)), hz: FXNAT.jetup * fxRate() }),
+      jetdown: () => ({ data: enc(jet(false)), hz: FXNAT.jetdown * fxRate() }),
+      charge: () => ({ data: enc(charge()), hz: FXNAT.charge * fxRate() }),
+      powerdn: () => ({ data: enc(powerdn()), hz: FXNAT.powerdn * fxRate() }),
+      shimmer: () => ({ data: enc(shimmer()), hz: FXNAT.shimmer * fxRate() }),
+      hiss: () => ({ data: enc(hiss()), hz: FXNAT.hiss * fxRate() }),
+      clunk: () => ({ data: enc(clunk()), hz: FXNAT.clunk * fxRate() }),
       boom0: () => ({ data: enc(thump(11)), hz: 220 }),
       boom1: () => ({ data: enc(thump(23)), hz: 220 }),
       boom2: () => ({ data: enc(thump(37)), hz: 220 }),
@@ -391,7 +516,8 @@
   }
   try { localStorage.removeItem('ph_sound_lab'); } catch {} // the A/B lab's saved settings, no longer used
   // Voice roles, for the Sound lab's voice map (what each of a core's 24 voices is doing).
-  const voiceRole = new Uint8Array(48); // 0 idle, 1 chord, 2 bass, 3 note, 5 enemy, 6 shot or effect (4 was a stereo-pair partner)
+  const voiceRole = new Uint8Array(48); // 0 idle, 1 chord, 2 bass, 3 note, 5 enemy, 6 shot, 7 ship or menu effect (4 was a stereo-pair partner)
+  let fxRole = 0;
 
 
   const ramUsed = [0, 0]; // sample RAM in use per chip (live info) // notes asked to go past the pitch register's ceiling (would play flat); checked to be 0
@@ -462,7 +588,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 20000 }, bed: { hold: [12000, 8000], rest: [12000, 8000], restTau: 5000, back: 0.02 }, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 17, subLevel: 0.8, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 40000 }, bed: { hold: [8000, 5000], rest: [8000, 5000], restTau: 5000, back: 0.02 }, bedCeil: 300, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 15, softGap: 4000, subLevel: 0.8, fatigue: [30000, 20000], bedVib: 3, homeThird: true, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -474,13 +600,13 @@
     // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
     // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
     // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
-    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [20000, 10000], rest: [12000, 8000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.6, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 20, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7,
+    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], bedCeil: 300, noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 15, softGap: 6000, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
             arp: 1, noteEvery: 1, blockedShift: -12, fallback: 'E',
             mix: { ambienceRoom: 'space_echo', ambienceWash: 0.58, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 12000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 13, subLevel: 0.8,
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 24000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, bedCeil: 300, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 12, subLevel: 0.8, fatigue: [30000, 20000],
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
@@ -488,7 +614,9 @@
                // Light: a lighter bed and ring-out than the PlayStation moods (Michael, 2026-12-03: Crystal's drone
                // too dark and droney). The felt sub at this share, the away bass and colour voices in glass instead of
                // pad, and friendlies never more than an octave down.
-               light: { sub: 0.5, low: 'glass', minReg: -12 },
+               // The away bass in warm, not glass: glass's 5th partial put a held tone at 437 Hz over F2 (the last of
+               // Crystal's drone, 2026-12-18); warm has none.
+               light: { sub: 0.5, low: 'glass', bass: 'warm', minReg: -12 },
                mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.12, tilt: -0.5 } },
   };
   const MIX_BASE = { master: 1, ambience: 1, blocked: 1, shots: 1, explosions: 1, grit: 1, width: 1, rate: 'auto', v: 2,
@@ -500,7 +628,7 @@
   try { saved = JSON.parse(localStorage.getItem('ph_sound_mix') || '{}') || {}; } catch {}
   DEFAULTS = defaultsFor(saved.scape);
   // Only the choices persist (scape, what plays); levels and rooms come from the scape.
-  let mix = { ...DEFAULTS, scape: DEFAULTS.scape, enemies: saved.enemies !== false, friendlies: saved.friendlies !== false };
+  let mix = { ...DEFAULTS, scape: DEFAULTS.scape, enemies: saved.enemies !== false, friendlies: saved.friendlies !== false, ui: saved.ui !== false };
   const scape = () => SCAPES[mix.scape] || SCAPES.nebula;
   // A scape on the N64 runs through a game's sound driver: VADPCM instruments, the RSP resampler and
   // envelope mixer, and the game's own reverb at its own output rate (n64-core.js, decompiled source).
@@ -535,9 +663,11 @@
   // (Michael, 2026-12-01): every one has the same loudness above 150 Hz (BS.1770 after a 4th-order Butterworth
   // high-pass at 150 Hz, what ears at normal levels, earbuds, and small speakers mostly hear) as Nebula with both
   // sides on, which stays at -24 LUFS full range. Plain LUFS counts bass almost fully, so Deep space, with 39% of its
-  // energy below 120 Hz, sounded quieter at the same LUFS. Measured on the 3 min recorded traffic played the way the
-  // game paces it (one ship every 130 ms, shot and exploding 3.4 s after it appears); true peaks -3 dBTP or lower.
-  const MODE_TRIM_DB = { nebula: { both: 0.33, enemies: 0.62, friendlies: 2.19 }, deep: { both: 3.89, enemies: 6.02, friendlies: 4.61 }, crystal: { both: 1.22, enemies: -0.15, friendlies: 4.31 } };
+  // energy below 120 Hz, sounded quieter at the same LUFS. The standard since 2026-12-14 (Michael: "keep traffic match"):
+  // each mood and mode, averaged over light, typical, and busy traffic (20, 86, and 270 allowed a minute, 5 min each,
+  // paced like the game: one ship every 130 ms, shot and exploding 3.4 s after it appears), matches Nebula's by-ear
+  // level in the same mode as dialed at sound v150. Deep space enemies-only sits 0.6 dB under it, trimmed for peaks.
+  const MODE_TRIM_DB = { nebula: { both: 1.33, enemies: 0.82, friendlies: 3.65 }, deep: { both: 4.62, enemies: 5.52, friendlies: 6.41 }, crystal: { both: 1.89, enemies: 0.18, friendlies: 5.38 } };
   const playMode = () => mix.enemies && mix.friendlies ? 'both' : mix.enemies ? 'enemies' : mix.friendlies ? 'friendlies' : 'both';
   const modeTrimDb = () => (MODE_TRIM_DB[mix.scape] || {})[playMode()] || 0;
   const masterTarget = () => mix.master * Math.pow(10, (((scape().hw === 'ps2' && engineNow !== 'n64') ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb() + volDb) / 20);
@@ -661,6 +791,16 @@
 
   // Loudness correction per timbre, measured as perceived (K-weighted) loudness on the same notes.
   // The pluck's excitation is smoothed, so it no longer needs a cap.
+  // Per-mood timbre trims for peaks: on the N64, speccustom (a blocked-ship timbre with a high peak for its
+  // loudness) set Crystal's and Deep space's loudest moments, over the -3 dBTP standard on busy traffic (2026-12-13).
+  // Deep space's explosions (mostly sub thump, so barely part of the by-ear level) come down 1.5 dB for the same reason.
+  const BOOM_TRIM = { deep: 0.84 };
+  const PEAK_TRIM = { nebula: { speccustom: 0.6 }, crystal: { speccustom: 0.6 }, deep: { speccustom: 0.6 } };
+  // Friendlies layer (chord bed, friendly notes) per mood, matched by ear across light, typical, and busy traffic
+  // (2026-12-13): Deep space's sat 4.7 dB and Crystal's 0.8 dB under Nebula's while their enemies matched, so the
+  // layer comes up rather than the whole mix (whose peaks are the enemy arrivals).
+  const AMB_TRIM_DB = { deep: 4.5, crystal: 0.8 };
+  const ambTrim = () => Math.pow(10, (AMB_TRIM_DB[mix.scape] || 0) / 20);
   const TIMBRE_GAIN = { sine: 1, tri: 1.2, square: 0.89, saw: 0.956, pluck: 1.24, bell: 0.76, specsq: 0.75, speccustom: 1.19, pad: 1.04, glass: 0.86, warm: 0.97,
     // ship pings, matched by perceived loudness (each ship's overtone recipe differs)
     ping_protector: 1.074, ping_falcon: 0.967, ping_swordfish: 0.951, ping_enterprise: 0.971, ping_serenity: 1.029, ping_normandy: 0.954, ping_pes: 0.966, ping_inbound: 1.100 };
@@ -721,7 +861,7 @@
     for (const up of ['_hi', '_hi2']) if (o.hz / inst.hz * 0x1000 > 0x3FFF && bank[core][o.inst + up]) inst = bank[core][o.inst + up];
     if (o.hz / inst.hz * 0x1000 > 0x3FFF) clamped++;
     const [l, r] = pan(o.x);
-    const vol = Math.min(0x3FFF, STAGE * o.vol * (TIMBRE_GAIN[o.inst] || 1) * (o.tilt ? tiltGain(o.hz) : 1) * (core === AMB && o.tilt ? topGain(o.hz) : 1) * (o.steady ? 1 : density())
+    const vol = Math.min(0x3FFF, STAGE * o.vol * (TIMBRE_GAIN[o.inst] || 1) * (PEAK_TRIM[mix.scape]?.[String(o.inst).replace(/_hi2?$/, '')] ?? 1) * (o.tilt ? tiltGain(o.hz) : 1) * (core === AMB && o.tilt ? topGain(o.hz) : 1) * (o.steady ? 1 : density())
                                 * (core === ACT && !o.noBurst ? burstGain() : 1));
     const pitch = Math.max(1, Math.min(0x3FFF, Math.round(o.hz / inst.hz * 0x1000)));
     non[core] = o.noise ? non[core] | (1 << n) : non[core] & ~(1 << n);
@@ -738,7 +878,7 @@
     // is hidden), and skipped if this voice has been started again by then.
     regs(core, [n < 16 ? [A.KOF0, 1 << n] : [A.KOF1, 1 << (n - 16)]], { delay: d + o.lenMs, guard: { n, g: gen[core][n] } });
     env[i] = 0x7FFF; // counts as sounding until the next status update
-    voiceRole[i] = o.role || (core === AMB ? 3 : p === 1 ? 5 : 6);
+    voiceRole[i] = o.role || (fxRole || (core === AMB ? 3 : p === 1 ? 5 : 6));
     tapEv({ kind: 'play', core, inst: o.inst, hz: Math.round(o.hz), vol: Math.round(vol), x: +(o.x ?? 0.5).toFixed(2), prio: p });
     if (o.follow) followers.push({ core, n, i, vol, stamp: offAt[i], until: now + o.lenMs + 4000, getX: o.follow, x: o.x });
     return n;
@@ -753,11 +893,13 @@
     // capped and plays flat (Michael heard flat baddies popping in; 8 capped notes in 3 min of real traffic).
     const b = bank[o.core], hz = o.hz * 2;
     if (![o.inst, o.inst + '_hi', o.inst + '_hi2'].some(k => b[k] && hz / b[k].hz * 0x1000 <= 0x3FFF)) return;
-    play({ ...o, hz, vol: o.vol * sp.gain, lenMs: Math.min(o.lenMs, sp.lenMs), prio: 0, follow: undefined });
+    // 30 ms after the note: the same glassy edge, but its attack no longer lands on the note's (the two attacks
+    // together pushed Crystal's peaks past -3 dBTP on busy traffic).
+    play({ ...o, hz, vol: o.vol * sp.gain, lenMs: Math.min(o.lenMs, sp.lenMs), prio: 0, follow: undefined, delayMs: (o.delayMs || 0) + 30 });
   }
 
   // Per-kind rate limits, so heavy traffic stays musical.
-  const recent = { ship: [], shot: [], boom: [], spark: [] };
+  const recent = { ship: [], shot: [], boom: [], spark: [], fx: [], ui: [] };
   function allow(kind, perSecond) {
     const now = performance.now(), q = recent[kind];
     while (q.length && now - q[0] > 1000) q.shift();
@@ -790,7 +932,7 @@
     if (!on || !domain || !allow('ship', 12)) return;
     shipTimes.push(performance.now());
     const quietFor = performance.now() - lastAllowedAt; // how long since the last allowed query
-    lastQueryAt = performance.now(); if (!blocked) lastAllowedAt = lastQueryAt;
+    lastQueryAt = performance.now(); if (!blocked) { lastAllowedAt = lastQueryAt; allowedRate += 1; }
     tapEv({ kind: blocked ? 'blocked' : 'allowed', domain, client });
     feedDevice(client, parseDomain(domain).owner || 'ip');
     const v = familyVoice(domain, blocked, side);
@@ -829,10 +971,24 @@
       for (let k = 0; k < arp; k++) {
         const step = k0 + k, semi = base + 12 * Math.floor(step / 5) + PENTA[step % 5];
         const note = { core: AMB, inst: timbre, hz: 220 * Math.pow(2, semi / 12) * v.tune, x: xFrac, lenMs: arp > 1 ? 500 : (sc.holdMs || 900),
-               vol: 670 * mix.ambience * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
+               vol: 670 * mix.ambience * ambTrim() * lg * (sc.noteGain || 1) * Math.pow(0.8, k) * Math.pow(10, (Math.random() - 0.5) * 0.8 / 20), delayMs: k * 60 + Math.random() * 6,
                reverb: true, tilt: true, steady: true, follow,
                adsr1: ((sc.attack + v.fl.attack) << 10) | ((sc.attackStep || 0) << 8) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | ((sc.sustainStep ?? 2) << 6) | (1 << 5) | rel };
-        play(note);
+        // Soft-note fatigue (busy owners re-sound the same notes every few seconds, and their tails overlapped into a
+        // held mid-high tone: Michael, 2026-12-18). Each repeat of a pitch within 6 s plays 3 dB softer (down to 9 dB);
+        // a pitch heard without a break (gaps under its tail) for 12 s rests for 15 s. The query still feeds the chord.
+        const nowF = performance.now(), m = Math.round(12 * Math.log2(note.hz / 440)), F = SOFT_FATIGUE;
+        if ((softRest.get(m) || 0) > nowF) continue;
+        let run = softRuns.get(m);
+        if (run && nowF - run.last > (sc.softGap || F.gap)) run = null;
+        if (!run) { run = { start: nowF, last: nowF }; softRuns.set(m, run); }
+        // How busy the pitch is counts across gaps too: many owners share a note (on most networks A), so it could
+        // sound most of the time without any one run lasting (Crystal's A4, 2026-12-18).
+        const hits = (softHits.get(m) || []).filter(at => nowF - at < F.window); hits.push(nowF); softHits.set(m, hits);
+        note.vol *= Math.pow(F.step, Math.min(4, hits.length - 1));
+        run.last = nowF;
+        if (nowF - run.start > F.run) { softRest.set(m, nowF + F.rest); softRuns.delete(m); }
+        play(note); makeRoom(note.hz, note.delayMs + note.lenMs);
       }
       return;
     }
@@ -852,6 +1008,13 @@
   // Voices 0-7 hold owners, companions, and the home sub; 8-13 are the away chord's foundation, room
   // for one chord fading out while the next fades in, so a chord change is always heard at once.
   const BED_VOICES = 14, BED_VOL = 600, OWNER_SLOTS = 8;
+  // Bed level per mood (dB): with the companion fix, Nebula's friendlies read 0.85 dB under their calibrated
+  // level on two different traffic samples; Deep space and Crystal moved inconsistently (within 0.1 dB on one), so no trim.
+  const BED_TRIM_DB = { nebula: 0.85 };
+  // Measured at normal traffic, so it applies there only: it glides out (5 s) in a quiet stretch and stays
+  // out for the first minute after sound starts (the bed is thinner in both, so it was never quieter there).
+  let bedTrimDb = 0;
+  const bedTrim = () => Math.pow(10, bedTrimDb / 20);
   const PANS = [-0.45, 0.45, -0.25, 0.25, -0.6, 0.6, -0.1, 0.1, 0, 0, 0, 0, 0, 0];
   const slots = PANS.map(pan => ({ key: null, level: 0, target: 0, inst: 'pad', hz: 220, pan, written: -1 }));
   const energy = new Map();
@@ -899,8 +1062,8 @@
   }
   // Home is the center: an away chord holds 4-7 minutes and then always comes home; home holds 5-8
   // minutes, then goes to the chord of the busiest device that has one (the next busiest if the
-  // busiest maps to home). If every active device maps home, after 12 minutes (Nebula 10, Crystal 8) it goes to Fmaj13
-  // anyway, so it never sits on one chord forever. Changes wait for a lull.
+  // busiest maps to home). If every active device maps home, after 12 minutes (Nebula 10, Crystal 8) it goes to its
+  // mood's fallback anyway (Fmaj13; Deep space Em7b6(11)), so it never sits on one chord forever. Changes wait for a lull.
   const deviceChord = d => DEVICE_CHORDS[fnv1a(d + '#chord') % DEVICE_CHORDS.length];
   // Where the chord goes next, and which device pulls it there (shared with the Sound lab readout).
   // The scape tints the away chords a little (Deep space darker, Crystal brighter): one swap each.
@@ -923,8 +1086,8 @@
     tapEv({ kind: 'chord', chord, lead });
   }
   // Each owner remembers which of its notes it has been playing (decaying counts), so when
-  // its voice returns it can come back on a different note. A voice holds for 12 to 20 s
-  // (by name), then steps aside (a 4 s fade) and rests 12 to 20 s, so constantly busy owners take turns instead of
+  // its voice returns it can come back on a different note. A voice holds for its mood's bed.hold (Nebula 8 to 13 s,
+  // Deep space 10 to 16, Crystal 7 to 11, by name), then steps aside and rests (bed.rest), so constantly busy owners take turns instead of
   // droning one note.
   const softFor = owner => { const S = scape().soft; return S[fnv1a(owner) % S.length]; };
   // How each mood's chord moves: how long an owner's voice holds before resting, how long it rests, how
@@ -933,6 +1096,63 @@
   // Nebula moves a little and stays soft, Deep space is the slowest, Crystal moves the most (Michael, 2026-12-03).
   // (Nebula keeps the 12-20 s hold: 10-16 s pushed its busy-traffic loudest 3 s up 2.8 dB.)
   const BED_DEFAULT = { hold: [12000, 8000], rest: [12000, 8000], restTau: 6000, back: 0.015 };
+  // Note fatigue: owners share the pentatonic notes, so as one voice rests another owner (or a companion) on the
+  // same note took over and the tone itself never stopped (sparse traffic: some note sounding 30 s+ for 48 to 87%
+  // of the time, mid notes for up to 2.5 min). Each note's continuous run across all chord voices is tracked; past
+  // the mood's fatigue[0] no new voice starts on it, past 1.5x the voices holding it rest one at a time, and once
+  // it stops it sits out fatigue[1]. No owner's note changes: an owner on a tired note just waits its turn.
+  // In a quiet stretch, where the bed is exposed, a voice below E4 doesn't start a whole step from one sounding.
+  const FATIGUE_DEFAULT = [45000, 30000];
+  const fatigueOf = () => scape().fatigue || FATIGUE_DEFAULT;
+  const midiOf = hz => Math.round(69 + 12 * Math.log2(hz / 440));
+  const noteRuns = new Map(), noteTired = new Map();
+  // Quiet: fewer than about 12 allowed queries a minute (a 60 s running count), or none for 20 s.
+  let quietBed = false, sinceFatigue = 0, allowedRate = 0;
+  const isFoundation = k => /^chord#|#(sub|sub2|bass)(@|$)/.test(k || '');
+  function noteTiredNow(m, nowMs) {
+    const r = noteRuns.get(m);
+    return (r && nowMs - r.start > fatigueOf()[0]) || (noteTired.get(m) || 0) > nowMs;
+  }
+  function trackNotes(nowMs) {
+    const here = new Set();
+    for (const sl of slots) if (sl.key && sl.level > 0.02 && !isFoundation(sl.key)) here.add(midiOf(pitchOf(sl)));
+    for (const m of here) { const r = noteRuns.get(m); if (r && nowMs - r.last <= 1500) r.last = nowMs; else noteRuns.set(m, { start: nowMs, last: nowMs }); }
+    for (const [m, r] of noteRuns) if (nowMs - r.last > 1500) {
+      if (r.last - r.start > fatigueOf()[0]) noteTired.set(m, r.last + fatigueOf()[1]);
+      noteRuns.delete(m);
+    }
+    for (const [m, u] of noteTired) if (u <= nowMs) noteTired.delete(m);
+    // Past 1.5x fatigue, the longest-sounding voice on that note steps aside (one every 4 s).
+    // At fatigue[0], every voice on that note steps aside together over 2.5 s (checked every 2 s): resting them one
+    // at a time from 1.5x, each over its slow rest fade, let a note handed from owner to owner run 80 s (2026-12-14).
+    if ((sinceFatigue += 1) < 2) return; // called once a second
+    sinceFatigue = 0;
+    let worst = null, age = fatigueOf()[0];
+    for (const [m, r] of noteRuns) if (nowMs - r.start > age) { age = nowMs - r.start; worst = m; }
+    if (worst === null) return;
+    for (const sl of slots.filter(o => o.key && o.target > 0 && !isFoundation(o.key) && midiOf(pitchOf(o)) === worst)) {
+      const x = energy.get(sl.key.split('#')[0]);
+      if (x) x.restUntil = nowMs + restOf(x);
+      for (const o of slots) if (o === sl || (o.key || '').startsWith(sl.key.split('#')[0] + '#')) { if (!isFoundation(o.key)) { o.target = 0; o.resting = true; o.tiredOut = true; } }
+    }
+    noteTired.set(worst, nowMs + fatigueOf()[1]); noteRuns.delete(worst);
+  }
+  // The friendlies are the music: a chord voice never lands a whole step (or less) from another chord voice
+  // under RUB_TOP, in every mood, at every traffic level (Michael, 2026-12-14: "the hanging dissonance is the worst
+  // part about the sound right now"). Voices placed in the same pass count, not only ones already sounding.
+  const RUB_TOP = 523;
+  const rubs = (a, b) => Math.min(a, b) < RUB_TOP && (c => c > 0.5 && c < 2.5)(Math.abs(12 * Math.log2(a / b)));
+  // A friendly note is its owner's own pitch and never moves, so when it lands a whole step (or less) from a chord
+  // voice, that chord voice makes room: it dips 12 dB for the note's length plus a second, then comes back.
+  const SOFT_FATIGUE = { window: 10000, step: 0.75, gap: 5000, run: 12000, rest: 15000 };
+  const softRuns = new Map(), softRest = new Map(), softHits = new Map();
+  function makeRoom(hz, ms) {
+    const until = performance.now() + ms + 1000;
+    for (const sl of slots) if (sl.key && sl.level > 0.02 && rubs(hz, pitchOf(sl))) sl.duckUntil = Math.max(sl.duckUntil || 0, until);
+  }
+  function exposedRub(hz, n) {
+    return slots.some((o, j) => j !== n && o.key && (o.level > 0.02 || o.target > 0) && rubs(hz, pitchOf(o)));
+  }
   const bedOf = () => scape().bed || BED_DEFAULT;
   const holdOf = x => bedOf().hold[0] + x.hf * bedOf().hold[1];
   const restOf = x => bedOf().rest[0] + x.rf * bedOf().rest[1];
@@ -972,7 +1192,7 @@
     // for over 3 minutes because a rest never got low before its owner came back). The voice only has to reach its
     // mood's floor (bed.back), not silence, so a rest dips low without the chord going quiet.
     const fading = new Set(); for (const sl of slots) if (sl.key && sl.resting && !sl.key.includes('#') && sl.level >= bedOf().back) fading.add(sl.key);
-    const ranked = !mix.friendlies ? [] : [...energy].filter(([k, x]) => x.e > 0.15 && now >= x.restUntil && !fading.has(k)).sort((a, b) => b[1].e - a[1].e).slice(0, chord === 'home' ? 5 : 4);
+    const ranked = !mix.friendlies ? [] : [...energy].filter(([k, x]) => x.e > 0.15 && now >= x.restUntil && !fading.has(k) && (!noteTiredNow(midiOf(noteHz(x, 0)), now) || slots.some(sl => sl.key === k && sl.level > 0.02 && !sl.resting))).sort((a, b) => b[1].e - a[1].e).slice(0, quietBed ? 3 : chord === 'home' ? 5 : 4);
     const want = new Map();
     // An owner's chord voice takes the current scape's timbre for that owner (as its notes do), not the one it was
     // first heard with: after a scape switch the old scape's timbre may not exist on the new chip.
@@ -982,8 +1202,10 @@
     for (const sl of slots) {
       if (!sl.key || !sl.resting || !want.has(sl.key)) continue;
       if (sl.level < 0.003) { sl.key = null; continue; }
+      // Its note gone tired while it rested: it stays out until the note has had its rest.
+      if (!isFoundation(sl.key) && noteTiredNow(midiOf(pitchOf(sl)), now)) { want.delete(sl.key); continue; }
       const x = want.get(sl.key).x;
-      x.since = now; x.turn = (x.turn || 0) + 1; sl.resting = false;
+      x.since = now; x.turn = (x.turn || 0) + 1; sl.resting = false; sl.tiredOut = false;
       if (sl.home && !sl.bend) { sl.bend = { from: sl.hz, to: sl.home, t0: performance.now(), ms: 1500 }; sl.home = null; }
     }
     // Quiet moments: with fewer than three voices, the busiest owners add two companions above
@@ -994,10 +1216,14 @@
     const SHAPES = [[1, 3], [2, 4], [3, 5], [2, 5]];
     const lt = { sub: 1, low: 'pad', ...scape().light };
     fill: for (const [k, x] of ranked) {
-      const shape = SHAPES[(x.turn || 0) % SHAPES.length];
+      // An owner placed this pass moves to its next turn as it's placed: name its companions for that turn now.
+      // (Named for the old turn, they were renamed on the next pass and the first set was left fading: two owners
+      // at startup filled all eight owner voices with near-silent companions, so one owner sat alone at full level.)
+      const turn = (x.turn || 0) + (slots.some(sl => sl.key === k) ? 0 : 1);
+      const shape = SHAPES[turn % SHAPES.length];
       for (let c = 0; c < 2; c++) {
-        if (want.size >= 3) break fill;
-        want.set(`${k}#${x.turn || 0}.${c}`, { x, inst: SOFT_ALL[(SOFT_ALL.indexOf(softFor(k)) + 1 + c) % SOFT_ALL.length], steps: shape[c], gain: 0.5 });
+        if (want.size >= (quietBed ? 2 : 3)) break fill; // quiet: a thinner bed
+        want.set(`${k}#${turn}.${c}`, { x, inst: SOFT_ALL[(SOFT_ALL.indexOf(softFor(k)) + 1 + c) % SOFT_ALL.length], steps: shape[c], gain: 0.5 });
       }
     }
     // A felt foundation for good headphones and speakers: a soft sine an octave or two below the
@@ -1009,9 +1235,12 @@
       const [k, x] = ranked[0];
       let hz = noteHz(x, 0);
       while (hz > 100) hz /= 2;
-      if (chord === 'home') {
+      // The home sub breathes too (40 s on in 60, every mood): a pure sine passed from owner to owner held 86 s.
+      if (chord === 'home' && (now - bedStartedAt) % 60000 < 40000) {
         want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35 * lt.sub * subLv, hz, sub: true });
         if (scape().subOctave && hz / 2 >= 27) want.set(`${k}#sub2`, { x, inst: 'sine', steps: 0, gain: 0.35 * scape().subOctave * subLv, hz: hz / 2, sub: true });
+        const third = scape().homeThird && homeThird(ranked, now);
+        if (third) want.set(`chord#third@${third.pc}`, { x: { e: x.e }, inst: 'pad', steps: 0, gain: 0.35, hz: third.hz });
       }
     }
     if (chord !== 'home' && mix.friendlies) {
@@ -1021,23 +1250,33 @@
       let e = 0; for (const o of energy.values()) e = Math.max(e, o.e);
       if (e > 0.15) {
         const x = { e }, root = chordSub(chord);
-        want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * lt.sub * subLv, hz: root, sub: true });
-        if (scape().subOctave && root / 2 >= 27) want.set(`chord#sub2@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * scape().subOctave * subLv, hz: root / 2, sub: true });
+        // The foundation breathes in every mood at every traffic level (about 50 s on, 25 s out), so the away
+        // chord's root isn't one tone held for minutes.
+        const breathOut = (now - chordSince) % 75000 >= 50000;
+        if (!breathOut) want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * lt.sub * subLv, hz: root, sub: true });
+        if (!breathOut && scape().subOctave && root / 2 >= 27) want.set(`chord#sub2@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * scape().subOctave * subLv, hz: root / 2, sub: true });
         // The bass pad breathes: on for about 60 s, out for about 30 (the sub holds the root meanwhile),
         // so a long away stretch moves instead of droning on one held tone.
         const bassKey = `chord#bass@${chord}`, others = slots.filter(sl => sl.key && sl.key !== bassKey && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
-        if (!scape().bassBreath || (now - chordSince) % 90000 < 60000 || others < 2) want.set(`chord#bass@${chord}`, { x, inst: lt.low, steps: 0, gain: 0.75, hz: root * 2, sub: true });
+        // bassBreath: true is about 60 s on in 90; a mood can set its own [on, cycle] (Deep space breathes sooner:
+        // its low E sat under the whole first minute, Michael: "what it sits on so often is just.. not cool").
+        const bb = scape().bassBreath, [bOn, bCyc] = Array.isArray(bb) ? bb : [60000, 90000];
+        // (A mood with its own [on, cycle] breathes even over a thin chord: Deep space's bass held on through it.)
+        if (!breathOut && (!bb || (now - chordSince) % bCyc < bOn || (others < 2 && !Array.isArray(bb)))) want.set(`chord#bass@${chord}`, { x, inst: lt.bass || lt.low, steps: 0, gain: 0.75, hz: root * 2, sub: true });
       }
-      // Above the foundation, the busiest owner's own note, voiced into the chord (160-330 Hz). It rests
+      // Above the foundation, the busiest owner's own note, voiced into the chord (150-300 Hz, under the bed's ceiling). It rests
       // and rotates with that owner, so the away chord's colour moves with live traffic like home does.
       if (ranked.length) {
         const [k, ox] = ranked[0];
-        let hz = noteHz(ox, 0); while (hz > 330) hz /= 2; while (hz < 160) hz *= 2;
+        let hz = noteHz(ox, 0); while (hz > 300) hz /= 2; while (hz < 150) hz *= 2;
         want.set(`${k}#color@${chord}`, { x: ox, inst: lt.low, steps: 0, gain: 0.5, hz, sub: true });
       }
     }
     const level = w => Math.min(1, Math.sqrt(w.x.e / 4)) * w.gain;
-    for (const sl of slots) { const w = sl.key && want.get(sl.key); sl.target = w ? level(w) : 0; }
+    for (const sl of slots) { const w = sl.key && want.get(sl.key); sl.target = w ? level(w) : 0; if (w) sl.tiredOut = false; }
+    // A foundation voice breathing out (the sub and bass of this chord, or the home sub) fades over about 4 s: on the
+    // 10 s chord-change fade it never got quiet before breathing back in (bass held 60 s+, 2026-12-14).
+    for (const sl of slots) if (sl.key && sl.target === 0 && (sl.key.endsWith(`@${chord}`) || (chord === 'home' && /#sub2?$/.test(sl.key)))) sl.breathOut = true; else if (sl.target > 0) sl.breathOut = false;
     const list = [], gens = [];
     // The chord's foundation (sub and bass) claims a free voice first, so a chord change is heard at once.
     for (const [k, w] of [...want].sort((p, q) => (q[1].sub ? 1 : 0) - (p[1].sub ? 1 : 0))) {
@@ -1050,6 +1289,11 @@
       // scape's timbre may not be loaded yet: this voice waits for the next pass.
       if (!inst) continue;
       let hz = w.hz || noteHz(w.x, w.steps);
+      // Register ceiling (bedCeil): Nebula's and Deep space's held chord voices (owners at up to G4, companions stacked
+      // up to G5, the home third at C5) sat in the mid register for 30-75 s, and their pads' overtones were the
+      // mid-high drone (Michael, 2026-12-18: "need to be fucking fixed"). Above the ceiling a voice folds down an
+      // octave; the soft notes on top still carry the high register, briefly.
+      if (scape().bedCeil && !w.sub) while (hz > scape().bedCeil) hz /= 2;
       // Unison lock: a voice landing on a note another chord voice is already holding (within half a
       // semitone, the owners' few cents of tuning apart) takes that voice's exact pitch and drift, so the
       // pair reinforces instead of beating. Notes, octaves, and voices are otherwise exactly as before.
@@ -1078,8 +1322,10 @@
           }
         }
       }
+      // The felt sub and the bass sit below every owner note; the colour voice (160-330 Hz) is checked like the rest.
+      if ((!w.sub || k.includes('#color@')) && (noteTiredNow(midiOf(hz), now) || exposedRub(hz, n))) continue;
       if (!w.steps && !w.sub) { w.x.since = now; w.x.turn = (w.x.turn || 0) + 1; }
-      Object.assign(sl, { key: k, inst: w.inst, hz, home: null, bend: null, bent: false, level: 0, target: level(w), written: 0, resting: false, quick: false, pitchReg: -1, keyed: true, driftOf: lockTo >= 0 ? (slots[lockTo].driftOf ?? lockTo) : n, pan: w.sub ? 0 : PANS[n] });
+      Object.assign(sl, { key: k, inst: w.inst, hz, home: null, bend: null, bent: false, duck: 1, duckUntil: 0, level: 0, target: level(w), written: 0, resting: false, quick: false, tiredOut: false, breathOut: false, pitchReg: -1, keyed: true, driftOf: lockTo >= 0 ? (slots[lockTo].driftOf ?? lockTo) : n, pan: w.sub ? 0 : PANS[n] });
       voiceRole[n] = /#(sub|bass)/.test(k) ? 2 : 1;
       // Silent retune: volume is already zero, then the voice restarts on the new note and timbre.
       list.push([V(n, 0), 0], [V(n, 2), 0], [V(n, 4), Math.round(hz / inst.hz * 0x1000)], ...SSA(n, inst.addr),
@@ -1096,11 +1342,43 @@
   // (smootherstep), so the passing pitches go by fast. A bent voice glides home when it returns from a rest.
   let lastBendAt = -1e9;
   const pitchOf = o => o.bend ? o.bend.to : o.hz;
+  // A mood with homeThird fills in a bare home chord. The busiest owners on most networks (Apple, Google, Akamai)
+  // land on G and D, so the home chord was often only fifths, hollow and droning (Michael, 2026-12-13). When the
+  // owners' notes hold no third between them, a soft chord voice adds the scale note that makes one, at least a
+  // minor third from every owner note so it never rubs. Owner notes never change. It breathes (14 s on in 40; with its fade, about 25 s heard), so it
+  // never becomes the held tone itself.
+  function homeThird(ranked, nowMs) {
+    if (!mix.friendlies || (nowMs - bedStartedAt) % 40000 >= 14000) return null;
+    const hzs = ranked.map(([, x]) => noteHz(x, 0));
+    for (const sl of slots) if (sl.key && !sl.key.includes('#') && sl.level > 0.05) hzs.push(pitchOf(sl));
+    if (hzs.length < 2) return null;
+    const pcs = [...new Set(hzs.map(h => ((midiOf(h) % 12) + 12) % 12))];
+    const isThird = d => [3, 4, 8, 9].includes(((d % 12) + 12) % 12);
+    if (pcs.some((a, i) => pcs.some((b, j) => j > i && isThird(a - b)))) return null;
+    const scalePcs = PENTA.map(p => (((midiOf(220) + p + scape().bedShift) % 12) + 12) % 12);
+    let best = null;
+    for (const pc of scalePcs) {
+      if (pcs.includes(pc)) continue;
+      const thirds = pcs.filter(q => isThird(pc - q)).length;
+      if (!thirds) continue;
+      // The note's octave in 150 to 700 Hz that sits furthest from every owner note (none closer than 2.5 semitones;
+      // over G and D in two octaves, only the E above them is clear of both D's).
+      for (let m = midiOf(150); m <= midiOf(700); m++) {
+        if (((m % 12) + 12) % 12 !== pc) continue;
+        const hz = 440 * Math.pow(2, (m - 69) / 12), gap = Math.min(...hzs.map(h => Math.abs(12 * Math.log2(hz / h))));
+        if (gap < 2.5 || noteTiredNow(m, nowMs)) continue;
+        const score = thirds * 10 + Math.min(gap, 7);
+        if (!best || score > best.score) best = { pc, hz, score };
+      }
+    }
+    return best;
+  }
   function clashes(sl, to) {
     for (const o of slots) {
       if (o === sl || !o.key || o.level <= 0.02) continue;
       const st = 12 * Math.log2(to / pitchOf(o)), pc = ((st % 12) + 12) % 12;
       if (Math.abs(st) < 0.5) return true; // doubles a held note
+      if (rubs(to, pitchOf(o))) return true; // a whole step or less from a held note
       if ([1, 6, 11].some(b => Math.abs(pc - b) < 0.5)) return true;
     }
     return false;
@@ -1141,7 +1419,11 @@
       for (const [pc, n] of x.notes) { const m = n * noteDecay; if (m < 0.02) x.notes.delete(pc); else x.notes.set(pc, m); }
       if (x.e < 0.01 && performance.now() >= x.restUntil) energy.delete(k);
     }
-    if ((sinceChord += dt) >= 1000) { sinceChord = 0; nextChord(performance.now()); chooseChord(); }
+    allowedRate *= Math.exp(-dt / 60000);
+    quietBed = slow || (allowedRate < 12 && performance.now() - bedStartedAt > 60000); // the count needs a minute to fill
+    const trimTo = quietBed || performance.now() - bedStartedAt < 60000 ? 0 : (BED_TRIM_DB[mix.scape] || 0);
+    bedTrimDb += (trimTo - bedTrimDb) * (1 - Math.exp(-dt / 5000));
+    if ((sinceChord += dt) >= 1000) { sinceChord = 0; trackNotes(performance.now()); nextChord(performance.now()); chooseChord(); }
     if (scape().bedArp) bedArpTick(dt);
     moveFollowers();
     // A lone chord voice with nothing else sounding (no other chord voice, no soft note) fades out
@@ -1181,7 +1463,7 @@
     for (const sl of slots) {
       const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
       // Friendlies switched off: a quick fade (0.9 dB steps, about 1.2 s to silence, still no ticks).
-      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : bedOf().rise ?? 2500) : sl.quick ? 1000 : moodVoice ? 7000 : sl.resting ? bedOf().restTau : bedOf().fall ?? 10000;
+      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : bedOf().rise ?? 2500) : sl.quick ? 1000 : sl.tiredOut ? 2500 : sl.breathOut ? 4000 : moodVoice ? 7000 : sl.resting ? bedOf().restTau : bedOf().fall ?? 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
       else next = Math.max(sl.level / maxStep, Math.min(sl.level * maxStep, next));
@@ -1195,7 +1477,8 @@
     const list = [], t = performance.now() / 1000;
     const gk = 1 - Math.exp(-dt / 300);
     bedGlide.tilt = bedGlide.tilt === null ? mix.tilt : bedGlide.tilt + (mix.tilt - bedGlide.tilt) * gk;
-    bedGlide.amb = bedGlide.amb === null ? mix.ambience : bedGlide.amb + (mix.ambience - bedGlide.amb) * gk;
+    const ambTo = mix.ambience * ambTrim();
+    bedGlide.amb = bedGlide.amb === null ? ambTo : bedGlide.amb + (ambTo - bedGlide.amb) * gk;
     // The scape's chord width and drift glide too (snapped on a switch, they jumped every voice's pan: a click).
     bedGlide.w = bedGlide.w == null ? (scape().bedWidth || 1) : bedGlide.w + ((scape().bedWidth || 1) - bedGlide.w) * gk;
     bedGlide.d = bedGlide.d == null ? (scape().bedDrift || 0) : bedGlide.d + ((scape().bedDrift || 0) - bedGlide.d) * gk;
@@ -1204,13 +1487,19 @@
       const [gl, gr] = panPos(Math.max(-1, Math.min(1, (sl.pan + sd * Math.sin(2 * Math.PI * t / (40 + ((n * 7.3) % 40)) + n * 1.7)) * sw)));
       // Slow breathing, about +-1.5 dB over 9 to 14 s, different for each voice.
       const breathe = 1 + 0.18 * Math.sin(2 * Math.PI * t / (9 + n * 0.7) + n * 1.3);
-      const v = Math.min(0x3FFF, STAGE * BED_VOL * sl.level * breathe * norm * bedGlide.amb * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz, bedGlide.tilt) * topGain(sl.hz));
+      // Making room for a friendly note: down in about 150 ms, back over about 1.2 s.
+      const duckTo = nowMs < (sl.duckUntil || 0) ? 0.25 : 1;
+      sl.duck = (sl.duck ?? 1) + (duckTo - (sl.duck ?? 1)) * (1 - Math.exp(-dt / (duckTo < (sl.duck ?? 1) ? 150 : 1200)));
+      const v = Math.min(0x3FFF, STAGE * BED_VOL * bedTrim() * startSwell(nowMs) * sl.level * sl.duck * breathe * norm * bedGlide.amb * (TIMBRE_GAIN[sl.inst] || 1) * tiltGain(sl.hz, bedGlide.tilt) * topGain(sl.hz));
       // Living tone: each voice drifts up to 2 cents at its own slow pace (25 to 70 s a cycle), so
       // the voices shimmer against each other like real instruments in a room, always back in tune.
       const inst = sl.key && sl.level > 0.002 && bank[AMB][sl.inst];
       if (inst) {
         const dn = sl.driftOf ?? n; // a locked unison drifts with its twin
-        const cents = 2 * Math.sin(2 * Math.PI * t / (25 + dn * 3.4) + dn * 2.1);
+        // A mood with bedVib moves more: up to that many cents over 12 to 30 s, so a held note never sits as one
+        // steady test tone (Michael, 2026-12-13: Nebula's "single-tone with no vibrato drone"; 2026-12-14, halved
+        // and slowed from 6 cents over 6 to 13 s: "a little too womp wompy").
+        const vib = scape().bedVib, cents = vib ? vib * Math.sin(2 * Math.PI * t / (12 + dn * 1.3) + dn * 2.1) : 2 * Math.sin(2 * Math.PI * t / (25 + dn * 3.4) + dn * 2.1);
         if (!low) bendCheck(sl, inst, nowMs);
         let hzNow = sl.hz;
         if (sl.bend) {
@@ -1273,22 +1562,31 @@
   const arp = { wait: 3000, i: 0, dir: 1 };
   function bedArpTick(dt) {
     if ((arp.wait -= dt) > 0) return;
-    arp.wait = 2500 + Math.random() * 2500;
+    // Rarer, lower, quieter, and never one of its last two notes again: its notes in 300-900 Hz every 2.5-5 s were
+    // half of Crystal's remaining mid-high drone (2026-12-18).
+    arp.wait = 4500 + Math.random() * 4000;
     if (!mix.friendlies) return;
     const notes = slots.filter(sl => sl.key && sl.level > 0.05 && sl.hz >= 100).sort((a, b) => a.hz - b.hz);
     if (notes.length < 2) return;
     if (arp.i >= notes.length) arp.i = notes.length - 1;
     const sl = notes[arp.i];
     arp.i += arp.dir; if (arp.i >= notes.length - 1 || arp.i <= 0) arp.dir = -arp.dir; arp.i = Math.max(0, Math.min(notes.length - 1, arp.i));
-    let hz = sl.hz; while (hz < 300) hz *= 2; while (hz > 900) hz /= 2;
+    let hz = sl.hz; while (hz < 300) hz *= 2; while (hz > 600) hz /= 2;
+    if ((arp.last || []).some(h => Math.abs(h / hz - 1) < 0.02)) return;
+    arp.last = [...(arp.last || []).slice(-1), hz];
     const sc = scape();
-    play({ core: AMB, inst: 'glass', hz, x: 0.5 + sl.pan / 2, lenMs: 400, vol: 670 * mix.ambience * 0.32, reverb: true, tilt: true, steady: true,
+    play({ core: AMB, inst: 'glass', hz, x: 0.5 + sl.pan / 2, lenMs: 400, vol: 670 * mix.ambience * ambTrim() * 0.22, reverb: true, tilt: true, steady: true,
            adsr1: (sc.attack << 10) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | (2 << 6) | (1 << 5) | sc.release });
   }
   // After an engine restart (switching to or from Crystal) the network's memory is still here, so the chord
   // comes straight back: its voices are placed at once and rise quickly (0.6 s) for the first 4 s, instead of
   // rebuilding from silence over several seconds.
   let bedQuickUntil = 0;
+  // First impression: on a fresh start (sound turned on, or remembered on load; not a mood switch's engine
+  // restart) the whole bed swells in from -12 dB over 15 s on a smooth curve, so the chord arrives as one
+  // gentle swell while it forms, instead of the first owner's note standing alone up front.
+  let freshStartAt = -1e9;
+  const startSwell = nowMs => { const x = Math.min(1, Math.max(0, (nowMs - freshStartAt) / 15000)); return 0.25 + 0.75 * x * x * (3 - 2 * x); };
   function startBed() {
     const pad = bank[AMB].pad, list = [];
     slots.forEach((sl, n) => {
@@ -1302,6 +1600,7 @@
     regs(AMB, list.concat([...sendList(AMB), [A.KON0, (1 << BED_VOICES) - 1]]));
     bedStartedAt = chordSince = performance.now(); chord = carryChord || startChordOf(); carryChord = null; chordHold = holdFor(chord, chordSince);
     if (energy.size) { bedQuickUntil = performance.now() + 4000; sinceChord = 1000; } // a restart: re-place the chord on the first tick
+    else freshStartAt = performance.now();
     bedRunning = true; // from now on bedTick runs on every status message from the audio thread
   }
 
@@ -1336,11 +1635,13 @@
         vol: 1200 * mix.shots * scale * jitterLevel(), reverb: true, prio: 2, tilt: true, ...HOLD };
       play(note); sparkle(note);
     };
-    if (o.kind === 'double') { fire(0, v.hz, xFrac, 0.8); fire(14, v.hz, xFrac, 0.8); }
+    // Upgraded threats' shots sit a little lower (Michael, 2026-12-18): the double's two notes 14 ms apart summed
+    // well over a single shot (0.8 each, now 0.55), and the beam's three (0.7, now 0.55).
+    if (o.kind === 'double') { fire(0, v.hz, xFrac, 0.55); fire(14, v.hz, xFrac, 0.55); }
     // The beam's three notes sit in the same register as the scape's other shots: stepHz works from the unshifted
     // scale, so it takes the scape's enemy shift too (Deep space plays enemies an octave down; without it the
     // beam alone rang an octave above every other shot there, Michael: "a tiny bit too playful / bright").
-    else if (o.kind === 'beam') [0, 2, 4].forEach((st, i) => fire(i * 9, stepHz(v, st) * Math.pow(2, scape().blockedShift / 12), xFrac + (i - 1) * 0.01, 0.7));
+    else if (o.kind === 'beam') [0, 2, 4].forEach((st, i) => fire(i * 9, stepHz(v, st) * Math.pow(2, scape().blockedShift / 12), xFrac + (i - 1) * 0.01, 0.55));
     else if (o.kind === 'seeker' && o.bolts && o.W) {
       // A lone bolt stands with a single shot; a volley's longer tails overlap, so each of its bolts
       // is quieter (they skip the pile-up rule; five together land about 3.5 dB over a single shot).
@@ -1393,8 +1694,337 @@
     const v = familyVoice(domain, true, side || 1);
     const variant = 'boom' + Math.floor(Math.random() * 3);
     play({ core: ACT, inst: variant, hz: 110 * Math.pow(2, v.rootSemi / 12) * v.tune * jitterTune(), x: xFrac, lenMs: 1600,
-           vol: 2250 * mix.explosions * jitterLevel(), reverb: true, prio: 2, ...HOLD });
+           vol: 2250 * mix.explosions * (BOOM_TRIM[mix.scape] || 1) * jitterLevel(), reverb: true, prio: 2, ...HOLD });
   }
+
+  // ── System sounds ──────────────────────────────────────────────────────
+  // Warps, power down and start-up, the carrier, the gun check, a ship's comms, and the menus, as sci-fi
+  // machinery: jets, charge-ups, teleport shimmer, hydraulics, relays, and computer chatter. Pitched parts sit on the
+  // playing chord's bass or the domains' five notes (A C D E G), so nothing clashes with the music. Each mood has its
+  // own: Deep space slower and darker, Crystal quicker and brighter, and each its own computer voice (the chip's
+  // raw square on Nebula, a rounder square an octave down on Deep space, a hollow bell on Crystal). They play
+  // whatever ENEMIES and FRIENDLIES are set to: they're the ship's, not the traffic's.
+  const FX = {
+    nebula: { soft: 'warm', bleep: 'bleep_tri', shift: 0, rel: 15, air: 1, chat: 40, verb: true, ring: 8 },
+    deep: { soft: 'deep_warm', bleep: 'bleep_sine', shift: -12, rel: 17, air: 0.75, chat: 60, verb: true, ring: 11 },
+    crystal: { soft: 'glass', bleep: 'bleep_bell', shift: 0, rel: 12, air: 1.2, chat: 30, verb: false, ring: 9 },
+  };
+  const fxv = () => FX[mix.scape] || FX.nebula;
+  // Level trims, measured so each mood's warps and menu sounds land at the same loudness (Michael, 2026-12-18:
+  // the warp too loud, the menus lower and the same across moods). fxGain scales every system sound while it's set.
+  const WARP_GAIN = { nebula: 0.29, deep: 0.17, crystal: 0.42 }, SHIP_GAIN = { nebula: 0.5, deep: 0.4, crystal: 0.6 }, UI_GAIN = { nebula: 0.35, deep: 0.31, crystal: 0.22 };
+  const CRT_TRIM = { on: { deep: 0.72, crystal: 1.4 }, off: { deep: 0.73, crystal: 2.5 } };
+  let fxGain = 1;
+  // Step i of the domains' scale from A3 (0 = A3, 5 = A4, -5 = A2), in the mood's register.
+  const scaleHz = i => 220 * Math.pow(2, (12 * Math.floor(i / 5) + PENTA[((i % 5) + 5) % 5] + fxv().shift) / 12);
+  const bassHz = () => chordSub(chord in CHORDS ? chord : startChordOf()); // 40-80 Hz
+  // Envelopes in the chip's own terms: attack (higher is slower), then a hold at full level (decay null) or an
+  // exponential fade while held (higher is slower), then the exponential release (higher is slower).
+  const adsr = (attack, decay, release) => ({ adsr1: ((attack & 0x1F) << 10) | 0xFF,
+    adsr2: decay == null ? 0x1FC0 | (1 << 5) | release : (1 << 15) | (1 << 14) | (decay << 8) | (2 << 6) | (1 << 5) | release });
+  function tone(o) {
+    const core = o.core ?? ACT;
+    return play({ core, inst: o.inst || fxv().bleep, hz: o.hz, x: o.x ?? 0.5, lenMs: o.lenMs || 200, delayMs: o.delayMs || 0,
+      vol: o.vol * fxGain, reverb: o.reverb !== false, tilt: true, steady: true, noBurst: true, prio: o.prio ?? (core === AMB ? 1 : 2),
+      adsr1: o.adsr1, adsr2: o.adsr2 });
+  }
+  // One of the system samples at a speed (1 = as made). The noise ones also run at the mood's pace, except where
+  // the timing follows an animation (fixed).
+  function smp(inst, speed, o = {}) {
+    const sp = speed * (FXNAT[inst] === 440 && !o.fixed ? fxv().air : 1);
+    return play({ core: ACT, inst, hz: FXNAT[inst] * sp, x: o.x ?? 0.5, lenMs: FXLEN[inst] * 1000 / sp + 30, delayMs: o.delayMs || 0,
+      vol: o.vol * fxGain, reverb: o.reverb !== false, prio: 2, noBurst: true, steady: true, ...HOLD });
+  }
+  // The speed that puts a pitched sample (the buzz, the clamp) on the chord's bass, in the octave from lo to 2 lo.
+  const onBass = (inst, lo) => { let sp = bassHz() / FXNAT[inst]; while (sp < lo) sp *= 2; while (sp >= lo * 2) sp /= 2; return sp; };
+  // A sub hit on the chord's bass: a sine with a fast fall, felt more than heard.
+  // Deep space's weight: a long low hull thoom (the chord's bass, an octave down, with the low blast under it).
+  const DEEP = () => mix.scape === 'deep';
+  const thoom = (x, vol, delayMs = 0) => {
+    tone({ inst: 'sine', hz: bassHz(), x, lenMs: 700, delayMs, vol, ...adsr(2, 13, 14) });
+    play({ core: ACT, inst: 'boom0', hz: bassHz(), x, lenMs: 1800, delayMs, vol: vol * 0.7 * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+  };
+  const sub = (o = {}) => tone({ inst: 'sine', hz: bassHz() * (o.oct || 2), x: o.x ?? 0.5, lenMs: o.lenMs || 160, delayMs: o.delayMs || 0, vol: o.vol || 1000, ...adsr(2, o.decay || 10, 11) });
+  // Computer chatter: quick dry bleeps on the domains' notes, in a fixed pattern per seed, so each moment has its own.
+  function chatter(seed, count, o = {}) {
+    const v = fxv(), r = rng(seed);
+    for (let k = 0; k < count; k++) {
+      tone({ hz: scaleHz(8 + Math.floor((r() + 1) * 3.5)), x: (o.x ?? 0.5) + 0.12 * r(), delayMs: (o.delayMs || 0) + k * v.chat,
+        lenMs: v.chat * 0.6, vol: (o.vol || 260) * (0.75 + 0.25 * r()), reverb: v.verb, ...adsr(1, 6, v.ring - 2) });
+    }
+  }
+  // Each one follows its animation in game.js (times in ms from the moment the state changes).
+  function fx(kind, o = {}) {
+    if (!on || !node || !allow('fx', 12)) return;
+    const x = o.x ?? 0.5, v = fxv();
+    tapEv({ kind: 'fx', fx: kind });
+    fxGain = (kind === 'warpOut' || kind === 'warpIn' ? WARP_GAIN : kind === 'quote' ? {} : SHIP_GAIN)[mix.scape] || 1; fxRole = 7;
+    try { fxBody(kind, o, x, v); } finally { fxGain = 1; fxRole = 0; }
+  }
+  function fxBody(kind, o, x, v) {
+    switch (kind) {
+      case 'warpOut': {
+        // 0: the flash and shockwave, a jump engine firing; 120-300: the streak away, a roar tearing off, the ship
+        // breaking up in a shimmer. Each mood its own: Nebula a warm thunderclap through gas; Deep space a sonar ping, then slower and huge, the
+        // blast an octave down and two jets split wide; Crystal nothing tuned, glinting dust and a bright whoosh.
+        const boom = (hz, vol, delayMs = 0) => play({ core: ACT, inst: 'boom1', hz, x, lenMs: 2200, delayMs, vol: vol * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        if (mix.scape === 'deep') {
+          // The drive's sonar ping goes out first, into the void's echo.
+          tone({ inst: 'bleep_sine', hz: scaleHz(10), x, lenMs: 120, vol: 520, ...adsr(1, 12, 14) });
+          boom(bassHz(), 1800);
+          sub({ x, oct: 1, lenMs: 420, vol: 1500, decay: 13 });
+          smp('clunk', 0.35, { x, vol: 1000 });
+          smp('hiss', 1.5, { x, vol: 700, fixed: true });
+          smp('jetdown', 0.9, { x: x - 0.35, vol: 1100, delayMs: 60, fixed: true });
+          smp('jetdown', 0.95, { x: x + 0.35, vol: 1100, delayMs: 85, fixed: true });
+          smp('shimmer', 0.8, { x: x - 0.3, vol: 650, delayMs: 100 });
+          smp('shimmer', 0.85, { x: x + 0.3, vol: 650, delayMs: 140 });
+        } else if (mix.scape === 'crystal') {
+          // Light through glass, nothing tuned: the ship breaks into glinting dust and a bright whoosh carries it off.
+          smp('shimmer', 1.8, { x, vol: 1000 });
+          smp('hiss', 3.2, { x, vol: 700, fixed: true });
+          sub({ x, lenMs: 120, vol: 800 });
+          smp('jetdown', 1.6, { x, vol: 1000, delayMs: 40, fixed: true });
+          smp('shimmer', 2.4, { x: x - 0.2, vol: 600, delayMs: 120 });
+          smp('shimmer', 2.6, { x: x + 0.2, vol: 500, delayMs: 180 });
+        } else {
+          boom(bassHz() * 2, 1700);
+          smp('hiss', 1.8, { x, vol: 800, fixed: true });
+          smp('clunk', 0.5, { x, vol: 950 });
+          sub({ x, oct: 1, lenMs: 260, vol: 1500, decay: 11 });
+          smp('jetdown', 1.25, { x, vol: 1250, delayMs: 60, fixed: true });
+          smp('shimmer', 1.5, { x, vol: 750, delayMs: 100 });
+        }
+        break; }
+      case 'warpIn':
+        // 0-250: the streak racing in, a roar building to the arrival; 250: the ship lands; 200-475: it
+        // materializes in the shimmer. Deep space lands with a deep impact, wide; Crystal's dust gathers back into a ship; Nebula with a warm chunk and the vents.
+        if (mix.scape === 'deep') {
+          smp('jetup', 2.4, { x: x - 0.3, vol: 950, fixed: true });
+          smp('jetup', 2.3, { x: x + 0.3, vol: 950, fixed: true });
+          smp('shimmer', 0.8, { x: x - 0.25, vol: 750, delayMs: 200 });
+          smp('shimmer', 0.85, { x: x + 0.25, vol: 750, delayMs: 230 });
+          play({ core: ACT, inst: 'boom2', hz: bassHz() * 1.5, x, lenMs: 1800, delayMs: 250, vol: 1300 * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+          sub({ x, oct: 1, vol: 1300, delayMs: 250, lenMs: 300, decay: 12 });
+          tone({ inst: 'bleep_sine', hz: scaleHz(10), x, lenMs: 120, vol: 420, delayMs: 260, ...adsr(1, 12, 14) });
+        } else if (mix.scape === 'crystal') {
+          // The whoosh racing in, then the dust gathering back into a ship.
+          smp('jetup', 2.4, { x, vol: 950, fixed: true });
+          smp('shimmer', 2.4, { x: x - 0.2, vol: 550, delayMs: 150 });
+          smp('shimmer', 2.6, { x: x + 0.2, vol: 550, delayMs: 190 });
+          sub({ x, vol: 800, lenMs: 120, delayMs: 250 });
+          smp('shimmer', 1.8, { x, vol: 900, delayMs: 250 });
+          smp('hiss', 2.4, { x, vol: 500, delayMs: 255, fixed: true });
+        } else {
+          smp('jetup', 2.4, { x, vol: 1100, fixed: true });
+          smp('shimmer', 1.2, { x, vol: 900, delayMs: 200 });
+          smp('clunk', 0.7, { x, vol: 1000, delayMs: 250 });
+          sub({ x, vol: 1200, delayMs: 250 });
+          smp('hiss', 1.6, { x, vol: 550, delayMs: 270, fixed: true });
+        }
+        break;
+      // Each mood's ship is its own picture (see .claude/SOUND_DESIGN_LANGUAGE.md). Nebula: a small ship in a lit cloud,
+      // soft and close, things breathe out in warm gas and glow. Deep space: a capital ship in the void, every event
+      // landing with the hull's thoom, an octave down. Crystal: a ship made of light, quick and dry, glass ticks and
+      // glinting dust, nothing heavy and nothing that hangs.
+      case 'powerDown':
+        // 0-800: the supply failing as the engine flickers out, the ship going dark at 800, then it settles.
+        if (DEEP()) {
+          smp('powerdn', 0.75, { x, vol: 1150 });
+          thoom(x, 1100, 800);
+          smp('hiss', 0.6, { x, vol: 500, delayMs: 840, fixed: true });
+        } else if (mix.scape === 'crystal') {
+          // The light going out: the supply stutters out quick and bright, a glass tick, the dust settling.
+          smp('powerdn', 1.25, { x, vol: 950 });
+          smp('clunk', 2.6, { x, vol: 600, delayMs: 790 });
+          smp('shimmer', 1.4, { x, vol: 600, delayMs: 800 });
+        } else {
+          // The glow fading: the supply stutters out, and the ship breathes out a long warm sigh of gas.
+          smp('powerdn', 1, { x, vol: 1000 });
+          tone({ inst: 'tri', hz: bassHz() * 2, x, lenMs: 900, vol: 520, ...adsr(6, null, 15) });
+          smp('hiss', 0.7, { x, vol: 600, delayMs: 800, fixed: true });
+        }
+        break;
+      case 'carrierIn':
+        // The carrier rises fast and settles slow (2.2 s): a big roar that fades as it slows, over its reactor's hum.
+        if (mix.scape === 'crystal') {
+          smp('jetdown', 0.6, { vol: 1000, fixed: true });
+          smp('shimmer', 1.2, { vol: 600, delayMs: 300 });
+          sub({ oct: 2, lenMs: 900, vol: 600, decay: 13 });
+          break;
+        }
+        smp('jetdown', DEEP() ? 0.32 : 0.42, { vol: 1050, fixed: true });
+        tone({ inst: DEEP() ? 'saw' : 'tri', hz: bassHz() * (DEEP() ? 0.5 : 2), lenMs: 2400, vol: DEEP() ? 650 : 560, ...adsr(8, null, 15) });
+        sub({ oct: 1, lenMs: 2400, vol: DEEP() ? 800 : 700, decay: 15 });
+        break;
+      case 'dock':
+        // The moment the ship reaches its bay.
+        if (DEEP()) {
+          // Huge clamps an octave down, each with the hull's thoom, a long pressure seal, sonar.
+          smp('clunk', onBass('clunk', 0.7), { x, vol: 1400 });
+          thoom(x, 1000);
+          smp('clunk', onBass('clunk', 0.7) * 2 / 3, { x, vol: 1150, delayMs: 160 });
+          smp('hiss', 0.6, { x, vol: 900, delayMs: 220, fixed: true });
+          chatter(23, 2, { x, vol: 240, delayMs: 700 });
+        } else if (mix.scape === 'crystal') {
+          // Two glass ticks as the ship clicks into place, a glint sealing it, the bells answering.
+          smp('clunk', 2.6, { x, vol: 1000 });
+          smp('clunk', 3.2, { x, vol: 800, delayMs: 70 });
+          smp('shimmer', 2, { x, vol: 750, delayMs: 100 });
+          chatter(23, 2, { x, vol: 220, delayMs: 380 });
+        } else {
+          // A soft clunk on the chord's bass, a warm breath of gas as it seals, the computer's boops.
+          smp('clunk', onBass('clunk', 0.7) * 2, { x, vol: 1100 });
+          sub({ x, vol: 800, lenMs: 220 });
+          smp('hiss', 0.8, { x, vol: 850, delayMs: 120, fixed: true });
+          chatter(23, 2, { x, vol: 220, delayMs: 500 });
+        }
+        break;
+      case 'startup':
+        // 0-360: ignition, the engine's flare; 360-860: it flickers, relays catching; then the computer's checks;
+        // 360-1800: the reactor charging, full as the ship launches.
+        if (DEEP()) {
+          smp('jetdown', 1.3, { x, vol: 850, fixed: true });
+          thoom(x, 1000);
+          smp('charge', 0.45, { x, vol: 1100, delayMs: 360 });
+          [420, 610, 800].forEach((d, k) => smp('clunk', 0.9, { x, vol: 550 + k * 80, delayMs: d }));
+        } else if (mix.scape === 'crystal') {
+          // The light catching: a bright flare of dust, glass ticks with the flicker, a bright quick charge.
+          smp('shimmer', 1.6, { x, vol: 900 });
+          smp('jetdown', 2.6, { x, vol: 700, fixed: true });
+          smp('charge', 0.9, { x, vol: 900, delayMs: 360 });
+          [420, 610, 800].forEach((d, k) => smp('clunk', 2.8, { x, vol: 420 + k * 60, delayMs: d }));
+        } else {
+          // The glow coming up: a soft ignition puff, a warm hum swelling under the charge, soft relays.
+          smp('hiss', 1.2, { x, vol: 700, fixed: true });
+          sub({ x, vol: 800 });
+          tone({ inst: 'tri', hz: bassHz() * 2, x, lenMs: 1500, delayMs: 300, vol: 480, ...adsr(11, null, 13) });
+          smp('charge', 0.625, { x, vol: 950, delayMs: 360 });
+          [420, 610, 800].forEach((d, k) => smp('clunk', 1.4, { x, vol: 380 + k * 50, delayMs: d }));
+        }
+        chatter(37, Math.max(3, Math.floor(300 / v.chat)), { x, vol: 230, delayMs: 900 });
+        break;
+      case 'gunCheck': {
+        // The gun check: the ship's own shot, quiet, on A and then E ("check, check").
+        const inst = bank[ACT]['ping_' + o.ship] ? 'ping_' + o.ship : 'ping_protector';
+        play({ core: ACT, inst, hz: scaleHz(o.n ? 3 : 0) * 2, x, lenMs: 600, vol: 520 * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, tilt: true, ...HOLD });
+        break; }
+      case 'launch':
+        // 0-550: the launch plume, blasting and fading.
+        if (DEEP()) {
+          smp('clunk', 0.8, { x, vol: 600 });
+          smp('hiss', 0.7, { x, vol: 1000, delayMs: 20, fixed: true });
+          smp('jetdown', 1.05, { x, vol: 1250, fixed: true });
+          thoom(x, 1100);
+          play({ core: ACT, inst: 'boom0', hz: bassHz() * 1.5, x, lenMs: 1600, vol: 1000 * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        } else if (mix.scape === 'crystal') {
+          // A glass tick lets go, the bright whoosh, a trail of glinting dust.
+          smp('clunk', 2.6, { x, vol: 600 });
+          smp('jetdown', 1.9, { x, vol: 1150, fixed: true });
+          sub({ x, vol: 800, lenMs: 120 });
+          smp('shimmer', 2.2, { x, vol: 700, delayMs: 60 });
+        } else {
+          // The clamps let go softly, a big warm puff of gas, the thrust blooming out.
+          smp('clunk', 1.3, { x, vol: 550 });
+          smp('hiss', 0.9, { x, vol: 1000, delayMs: 20, fixed: true });
+          smp('jetdown', 1.5, { x, vol: 1150, fixed: true });
+          sub({ x, vol: 1000, lenMs: 220 });
+        }
+        break;
+      case 'carrierOut':
+        // The carrier drops away faster and faster (1.8 s): a roar building as it goes, cut as it leaves the screen.
+        smp('jetup', DEEP() ? 0.42 : mix.scape === 'crystal' ? 0.7 : 0.55, { vol: 850, fixed: true });
+        tone({ inst: DEEP() ? 'saw' : 'tri', hz: bassHz() * (DEEP() ? 0.5 : 2), lenMs: 250, vol: 620, ...adsr(9, null, 16) });
+        break;
+      case 'quote':
+        // A ship talking: a radio's ksh, three dry blips in the mood's computer voice, and the ksh again as the key lets go.
+        smp('hiss', 2.2, { x, vol: 320, reverb: false });
+        [10, 8, 10].forEach((st, k) => tone({ hz: scaleHz(st), x, delayMs: 60 + k * 65, lenMs: 35, vol: 260, reverb: false, ...adsr(2, 8, 9) }));
+        if (DEEP()) [10, 8, 10].forEach((st, k) => tone({ hz: scaleHz(st), x: 1 - x, delayMs: 300 + k * 65, lenMs: 35, vol: 100, ...adsr(2, 8, 12) }));
+        smp('hiss', 2.6, { x, vol: 220, reverb: false, delayMs: 270 });
+        break;
+    }
+  }
+  // The menus, windows, and list updates: the computer's own bleeps, short and dry. Open steps up, close steps down,
+  // on jumps up, off comes down, a tick is one tiny blip, saving a ship runs a little chatter before the confirm.
+  // A list update starts with chatter and a relay, ticks over while it works, and confirms with a shimmer when done.
+  // MENU SOUNDS in the SETTINGS window turns these off; the ship's own sounds stay.
+  const UI_FIGURES = { open: [[13, 1], [15, 0.8]], close: [[15, 0.9], [13, 0.7]], on: [[13, 1], [18, 0.8]], off: [[18, 0.8], [13, 0.7]],
+                       save: [[13, 1], [15, 0.9], [18, 0.85]], tick: [[17, 0.3]], tap: [[15, 0.75]],
+                       listStart: [[10, 0.7], [13, 0.8]], listWork: [[13, 0.5]], listDone: [[13, 1], [15, 0.9], [18, 1]], listFail: [[15, 0.8], [11, 0.7]],
+                       scanStart: [[10, 0.8]], scanDone: [[13, 0.9], [17, 1]], scanFail: [[15, 0.8], [11, 0.7]] };
+  let lastUi = -1e9, lastTick = -1e9;
+  function ui(kind, o = {}) {
+    if (!on || !node || mix.ui === false) return;
+    // A tick never doubles up with anything; the others only skip a repeat of their own kind (a menu closing as the window it opened appears).
+    const now = performance.now();
+    if (kind === 'tick' ? now - Math.max(lastUi, lastTick) < 120 : now - lastUi < 120) return;
+    if (!allow('ui', 10)) return;
+    if (kind === 'tick') lastTick = now; else lastUi = now;
+    const v = fxv(), fig = UI_FIGURES[kind] || UI_FIGURES.tap;
+    let lead = o.delayMs || 0;
+    tapEv({ kind: 'ui', ui: kind });
+    fxGain = UI_GAIN[mix.scape] || 1; fxRole = 7;
+    try { uiBody(kind, v, fig, lead); } finally { fxGain = 1; fxRole = 0; }
+  }
+  function uiBody(kind, v, fig, lead) {
+    // The CRT filter, timed to its flash (game.css crt-power-on 460 ms, crt-power-off 420 ms). On: the set's relay
+    // thunks, static crackles across the glass, and the degauss hum swells and dies as the picture blooms. Off: the
+    // picture collapses with a zip of static and a small pop as the dot goes out.
+    if (kind === 'crtOn') {
+      fxGain *= CRT_TRIM.on[mix.scape] || 1;
+      smp('clunk', 0.9, { vol: 700 });
+      smp('hiss', 1.3, { vol: 520, delayMs: 20, fixed: true });
+      smp('shimmer', 2, { vol: 330, delayMs: 40 });
+      tone({ inst: 'saw', hz: bassHz() * 2, lenMs: 380, vol: 430, delayMs: 30, ...adsr(6, 11, 12) });
+      return;
+    }
+    if (kind === 'crtOff') {
+      fxGain *= CRT_TRIM.off[mix.scape] || 1;
+      smp('hiss', 3, { vol: 1050, fixed: true });
+      sub({ lenMs: 90, vol: 1050, delayMs: 380, decay: 8 });
+      tone({ hz: scaleHz(15), delayMs: 380, lenMs: 25, vol: 340, reverb: false, ...adsr(1, 6, 6) });
+      return;
+    }
+    if (kind === 'save') { chatter(53, 4, { vol: 200 }); lead = 4 * v.chat; }
+    if (kind === 'listStart') { chatter(59, 4, { vol: 200 }); smp('clunk', 1.8, { vol: 380, delayMs: 4 * v.chat }); lead = 5 * v.chat; }
+    if (kind === 'listDone') smp('shimmer', 1.6, { vol: 520, delayMs: 2 * v.chat });
+    // A ship scan (scan.js, at least 450 ms before the readout): the computer pings the ship, then reads it as chatter
+    // over the mood's sensor texture: Nebula a soft breath through the gas, Deep space the sonar (its echo comes from
+    // the figure below), Crystal a sweep of glinting dust. The readout lands with a confirm.
+    if (kind === 'scanStart') {
+      chatter(61, Math.max(4, Math.floor(380 / v.chat)), { vol: 190, delayMs: v.chat * 1.5 });
+      if (mix.scape === 'nebula') smp('hiss', 1.6, { vol: 380, delayMs: 30, fixed: true });
+      if (mix.scape === 'crystal') smp('shimmer', 2.4, { vol: 420, delayMs: 30 });
+    }
+    if (kind === 'scanDone' && mix.scape !== 'deep') smp('shimmer', mix.scape === 'crystal' ? 2.2 : 1.6, { vol: 300, delayMs: v.chat });
+    // The arrow touching bottom: a soft tap of the clamp under the blip.
+    if (kind === 'listWork' && DEEP()) smp('clunk', 2.2, { vol: 260, delayMs: lead });
+    const len = kind === 'tick' ? 18 : v.chat * 0.75;
+    // The same figure in each mood's own material. Nebula: a low round boop that swells in, over a padded thump, with a
+    // breath of gas on anything bigger than a tick. Crystal: a struck glass tick with the bell only as the glint on top.
+    // Deep space: the sonar's sine.
+    fig.forEach(([st, g], k) => {
+      const at = lead + k * v.chat * 1.1, soft = g * (kind === 'tick' ? (mix.scape === 'nebula' ? 0.5 : 0.95) : kind === 'listWork' ? 1.4 : 1);
+      if (mix.scape === 'nebula') {
+        tone({ hz: scaleHz(st - 6), delayMs: at, lenMs: len + 22, vol: 195 * soft, ...adsr(8, 9, 10) });
+        smp('clunk', 0.8, { vol: 72 * soft, delayMs: at });
+      } else if (mix.scape === 'crystal') {
+        smp('clunk', 3.7, { vol: 250 * soft, delayMs: at, reverb: false });
+        tone({ hz: scaleHz(st), delayMs: at, lenMs: 12, vol: 480 * soft, reverb: false, ...adsr(1, 5, 7) });
+      } else tone({ hz: scaleHz(st), delayMs: at, lenMs: len, vol: 450 * g, reverb: v.verb, ...adsr(1, 7, v.ring) });
+    });
+    if (mix.scape === 'nebula' && kind !== 'tick' && kind !== 'listWork') smp('hiss', 0.7, { vol: 95, delayMs: lead });
+    if (mix.scape === 'crystal' && kind !== 'tick' && kind !== 'listWork') smp('shimmer', 2.6, { vol: 160, delayMs: lead + 20 });
+    // Deep space: the sonar's ping comes back off the hull (the figure again, softer, from the other side), and
+    // anything bigger than a tick lands with a low body under it.
+    if (DEEP() && kind !== 'tick') {
+      fig.forEach(([st, g], k) => tone({ hz: scaleHz(st), x: 0.2, delayMs: lead + 240 + k * v.chat * 1.1, lenMs: len, vol: 170 * g, ...adsr(1, 7, v.ring + 1) }));
+      sub({ oct: 2, lenMs: 120, vol: 700, delayMs: lead, decay: 12 });
+    }
+  }
+  function setMenuSounds(v) { mix.ui = !!v; saveMix(); }
+
 
   // ── Start, stop, and the SETTINGS window's controls ─────────────────────
   let reviveHooked = false, revive = () => {};
@@ -1652,7 +2282,7 @@
     const ms = ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000;
     return ms > 0 ? Math.min(400, ms) : 0;
   }
-  window.PhSound = { ship, shot, boom, missile, drone, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
+  window.PhSound = { ship, shot, boom, missile, drone, fx, ui, setMenuSounds, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),
     setOn, state, setVolume, setPlays, chipView, scape: () => mix.scape, loaded: true,
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
     setScape,

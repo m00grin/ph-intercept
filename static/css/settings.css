@@ -84,6 +84,8 @@
   min-height: 40px;
 }
 .set-head { padding: 14px 0 8px; }
+.set-plays { justify-content: flex-start; flex-wrap: wrap; gap: 8px 26px; }
+.set-play { display: flex; align-items: center; gap: 10px; }
 .set-hr { height: 1px; background: rgba(140, 160, 175, 0.16); margin: 6px 0; }
 .set-strong { color: rgba(215, 225, 248, 0.95); }
 .set-note { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 12px; color: rgba(175, 200, 238, 0.55); line-height: 1.5; }
@@ -149,8 +151,8 @@
 .set-chip-name { width: 52px; flex: none; color: rgba(175, 200, 238, 0.45); font-size: 8px; }
 .set-leds { display: grid; grid-template-columns: repeat(24, minmax(0, 9px)); gap: 3px; }
 .set-led { height: 9px; background: rgba(140, 160, 175, 0.12); }
-.set-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 0 62px; font-size: 8px; color: rgba(175, 200, 238, 0.55); }
-.set-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.set-legend { display: flex; flex-wrap: nowrap; white-space: nowrap; gap: 6px 9px; margin: 10px 0 0 62px; font-size: 8px; color: rgba(175, 200, 238, 0.55); }
+.set-legend span { display: inline-flex; align-items: center; gap: 4px; }
 .set-legend .set-led { display: inline-block; width: 9px; }
 
 .set-btn {
@@ -195,6 +197,6 @@
   .set-scape .set-note { grid-column: 1; }
   .set-scape .set-tag { grid-column: 2; grid-row: 1 / span 2; align-self: center; margin: 0; }
   .set-leds { grid-template-columns: repeat(24, minmax(0, 1fr)); flex: 1; }
-  .set-legend { margin-left: 0; }
+  .set-legend { margin-left: 0; flex-wrap: wrap; }
   .set-spec { grid-template-columns: auto 1fr; }
 }

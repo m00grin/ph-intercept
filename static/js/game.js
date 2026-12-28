@@ -686,6 +686,66 @@
       fly: key => { if (_SHIP_CONFIGS[key] && key !== P.currentShip) initWarpOut(P, key); },
     });
   }
+  // Sound for the ship's own moments (warps, power down and start-up, the carrier, the gun check, comms, the menus):
+  // each frame compares the state with the last and tells the sound engine what changed. It changes nothing in the
+  // game, and with sound off the calls are no-ops.
+  let _sfx = null;
+  function _sfxWatch(t) {
+    const S = window.PhSound;
+    const now = {
+      w1: P1.warpState, w2: P2.warpState, pw: shipPowerState, c1: P1.carrierState, c2: P2.carrierState,
+      g10: P1.gunCheckFiredAt[0], g11: P1.gunCheckFiredAt[1], g20: P2.gunCheckFiredAt[0], g21: P2.gunCheckFiredAt[1],
+      s2: P2.startupAt, l2: P2.launchAt, d2: P2.powerdownAt, q1: P1.shipQuote, q2: P2.shipQuote, gv1: P1.gravityState, gv2: P2.gravityState,
+      // Docked: the carrier has settled and the ship has reached its bay (it glides in after the carrier stops).
+      dk1: P1.carrierState === 'present' && (shipPowerState === 'down' || shipPowerState === 'startup')
+        && Math.abs(P1.shipY - (P1.carrierRestY + (CARRIER_SHIP_ORDER.indexOf(P1.currentShip) >= 0 ? CARRIER_BAY_DY[CARRIER_SHIP_ORDER.indexOf(P1.currentShip)] : 0))) < 3,
+      gvBeat: 0,
+      menu: !!(settingsMenuOpen || bgMenuOpen || P1.shieldMenuOpen || P1.shipMenuOpen || P2.shieldMenuOpen || P2.shipMenuOpen),
+    };
+    const was = _sfx; _sfx = now;
+    if (!was || !S.fx || !W) return;
+    now.gvBeat = was.gvBeat;
+    now.dkOnce = now.c1 === 'present' && (was.dkOnce || now.dk1);
+    const fx = (k, o) => S.fx(k, o), p1 = { x: P1.shipX / W }, p2 = { x: P2.shipX / W }, two = _p2ShipVisible;
+    if (now.w1 !== was.w1 && now.w1 !== 'none') fx(now.w1 === 'out' ? 'warpOut' : 'warpIn', p1);
+    if (two && now.w2 !== was.w2 && now.w2 !== 'none') fx(now.w2 === 'out' ? 'warpOut' : 'warpIn', p2);
+    if (now.pw !== was.pw) {
+      if (was.pw === 'up' && (now.pw === 'powerdown' || now.pw === 'down')) fx('powerDown', p1);
+      else if (now.pw === 'startup') fx('startup', p1);
+      else if (was.pw === 'startup' && now.pw === 'up') fx('launch', p1);
+    }
+    if (two && now.d2 && now.d2 !== was.d2) fx('powerDown', p2);
+    if (two && now.s2 && now.s2 !== was.s2) fx('startup', p2);
+    if (two && now.l2 && now.l2 !== was.l2) fx('launch', p2);
+    for (const [c, w, p] of [[now.c1, was.c1, p1], [two ? now.c2 : was.c2, was.c2, p2]]) {
+      if (c === w) continue;
+      if (c === 'arriving') fx('carrierIn');
+      else if (c === 'present' && w === 'arriving' && p === p2) fx('dock', p);
+      else if (c === 'leaving') fx('carrierOut');
+    }
+    if (now.g10 && now.g10 !== was.g10) fx('gunCheck', { ...p1, n: 0, ship: P1.currentShip });
+    if (now.g11 && now.g11 !== was.g11) fx('gunCheck', { ...p1, n: 1, ship: P1.currentShip });
+    if (two && now.g20 && now.g20 !== was.g20) fx('gunCheck', { ...p2, n: 0, ship: P2.currentShip });
+    if (two && now.g21 && now.g21 !== was.g21) fx('gunCheck', { ...p2, n: 1, ship: P2.currentShip });
+    if (now.q1 && now.q1 !== was.q1) fx('quote', p1);
+    if (now.q2 && now.q2 !== was.q2) fx('quote', p2);
+    if (now.dk1 && !was.dkOnce) fx('dock', p1);
+    if (now.menu !== was.menu && S.ui) S.ui(now.menu ? 'open' : 'close');
+    // A list update: started, ticking over every 1.5 s while it works, then done (or given up).
+    for (const [g, w] of [[now.gv1, was.gv1], [two ? now.gv2 : was.gv2, was.gv2]]) {
+      if (g === w) continue;
+      if (g === 'updating') S.ui('listStart');
+      else if (g === 'done') S.ui('listDone');
+      else if (w === 'updating') S.ui('listFail');
+    }
+    // While it works, the HUD's arrow bobs down and back (hud.js: max(0, sin(t * 0.005)) * 3 px, on the frame clock).
+    // Each dip's lowest point gets a tick, scheduled ahead by the output latency so it lands with the picture.
+    if (now.gv1 === 'updating' || (two && now.gv2 === 'updating')) {
+      const L = soundAhead(), k = Math.ceil((t * 0.005 - Math.PI / 2) / (2 * Math.PI)), low = (Math.PI / 2 + 2 * Math.PI * k) / 0.005;
+      if (low !== now.gvBeat && low - t - L < 60) { now.gvBeat = low; S.ui('listWork', { delayMs: Math.max(0, low - t - L) }); }
+    }
+  }
+
   function initWarpOut(P, nextShip) {
     P.warpPrevShip = null;
     P.warpNextShip = nextShip;
@@ -1386,6 +1446,7 @@
         if (_p2lp >= 1) { P2.carrierState = 'none'; P2.carrierY = 0; P2.carrierRestY = 0; }
       }
     }
+    _sfxWatch(t);
 
     if (settingsBtnEl) {
       const _startupPhase = shipPowerState === 'startup' ? (t - P1.startupAt) / STARTUP_DUR : -1;
@@ -3902,12 +3963,14 @@
               document.body.classList.remove('crt-cooling');
               document.body.classList.add('crt-on', 'crt-warming'); // fade the filter in with the flash
               _playCrtOneShot(crtPowerEl, 'on');
+              window.PhSound.ui('crtOn');
             } else if (!crtPowerEl) {
               document.body.classList.remove('crt-on', 'crt-warming', 'crt-cooling'); // no element -> drop now
             } else {
               document.body.classList.remove('crt-warming');
               document.body.classList.add('crt-cooling');        // keep crt-on; fade out with the collapse
               _playCrtOneShot(crtPowerEl, 'off');
+              window.PhSound.ui('crtOff');
             }
           }
           else if (item.key === 'autohide')    { hudAutoHide     = !hudAutoHide; HUD.revealAt = performance.now(); _saveDisplaySettings(); }
@@ -4171,6 +4234,8 @@
   }
   window.addEventListener('pointermove', _onHudPointer, { passive: true });
   window.addEventListener('pointerdown', _onHudPointer, { passive: true });
+  // A tiny tick for a click inside an open menu, a moment later so a menu opening or closing plays its own sound instead.
+  canvas.addEventListener('click', () => { if (_sfx && _sfx.menu) setTimeout(() => window.PhSound.ui('tick'), 40); });
   // No move event fires once the cursor is outside the window, so forget where it was
   // or the HUD would count it as still hovering. The whole page, not the canvas: the
   // settings button sits on top of the canvas and must keep the HUD up.
