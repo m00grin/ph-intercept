@@ -1628,13 +1628,15 @@
   // A sub hit on the chord's bass, a short thump, a mechanical kick, and a low ping on the scale. A hit gets all of it under the
   // target's own note; a miss is the same gun at a lower level, with no target to name.
   const GUN_GAIN = { nebula: 0.85, deep: 0.72, crystal: 0.9 };
+  // The low ping's riff for each chord, as steps of the domains' scale: its root and the notes that settle on it.
+  const GUN_RIFF = { home: [0, 3, 0, 1], F: [0, 1, 0, 3], D: [2, 0, 2, 3], E: [-2, -1, -2, 2] }; // A E A C, A C A E, D A D E, E G E D
   let gunStep = 0;
   function gunBody(x, g, ship) {
     const lvl = g * mix.shots * (GUN_GAIN[mix.scape] || 1);
     sub({ x, oct: 2, lenMs: 200, vol: 2200 * lvl * jitterLevel(), decay: 11 });
     play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * 2 * jitterTune(), x, lenMs: 240, vol: 1500 * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
     smp('clunk', onBass('clunk', 0.9), { x, vol: 620 * lvl });
-    play({ core: ACT, inst: 'ping_' + ship, hz: scaleHz([0, 2, 0, 3][gunStep++ & 3]) * jitterTune(), x, lenMs: 420,
+    play({ core: ACT, inst: 'ping_' + ship, hz: scaleHz((GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[gunStep++ & 3]) * jitterTune(), x, lenMs: 420,
       vol: 800 * lvl * jitterLevel(), reverb: true, prio: 2, tilt: true, noBurst: true, ...HOLD });
   }
   function shot(domain, xFrac, info) {
