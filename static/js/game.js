@@ -129,6 +129,7 @@
     { k: 2.2, drop: 0.9 },
   ];
   let readLevel      = 0;
+  let gunnerMode     = false;   // the player flies the ship
   (function _loadDisplaySettings() {
     try {
       const s = JSON.parse(localStorage.getItem('ph_display'));
@@ -138,7 +139,8 @@
         if (s.client     != null) showClient      = !!s.client;
         if (s.autohide   != null) hudAutoHide     = !!s.autohide;
         if (s.crt        != null) crtEnabled      = !!s.crt;
-        if (Number.isInteger(s.read)) readLevel = Math.max(0, Math.min(READ_LEVELS.length - 1, s.read));
+        if (s.gunner     != null) gunnerMode      = !!s.gunner;
+        if (Number.isInteger(s.read)) readLevel   = Math.max(0, Math.min(READ_LEVELS.length - 1, s.read));
       }
     } catch {}
     if (crtEnabled && document.body) document.body.classList.add('crt-on');
@@ -148,7 +150,7 @@
   if (window.HIDE_DOMAIN) showDomain = false;
   function _saveDisplaySettings() {
     const domain = window.HIDE_DOMAIN ? _domainPref : showDomain;
-    try { localStorage.setItem('ph_display', JSON.stringify({ friendlies: showFriendlies, domain: domain, client: showClient, autohide: hudAutoHide, crt: crtEnabled, read: readLevel })); } catch {}
+    try { localStorage.setItem('ph_display', JSON.stringify({ friendlies: showFriendlies, domain: domain, client: showClient, autohide: hudAutoHide, crt: crtEnabled, read: readLevel, gunner: gunnerMode })); } catch {}
   }
   function _shipRestY() {
     const base = H * 0.65;
@@ -790,6 +792,97 @@
     if (P1.queue.length > 200) P1.queue.splice(0, P1.queue.length - 200);
   }, 250);
 
+  // ── Gunner mode ───────────────────────────────────────────────────
+  // The player flies P1's ship. With no input for GUNNER_IDLE_MS the autopilot takes over and the
+  // run ends, so a screen left alone goes back to defending itself. Drones still help, but only
+  // the player's own hits score.
+  const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = 240, GUNNER_SPEED = 0.7, GUNNER_DRAG_PX = 10;
+  const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'fire' };
+  const gunner = {
+    flying: false, inputAt: -Infinity, x: 0, firedAt: 0, score: 0,
+    best: Math.max(0, parseInt(_storeGet('localStorage', 'ph_gunner_best'), 10) || 0),
+    keys: new Set(), tapped: false,   // tapped: a fire key went down since the last frame
+    drag: null, steering: false, pointerX: 0, swallowClick: false,
+  };
+  const _gunnerHeld = action => [...gunner.keys].some(code => GUNNER_KEYS[code] === action);
+  const _gunnerW = () => twoPlayerMode !== 'off' ? W / 2 : W;
+
+  function _gunnerInput() {
+    const now = performance.now();
+    if (now - gunner.inputAt >= GUNNER_IDLE_MS) gunner.score = 0;
+    gunner.inputAt = now;
+  }
+  function _gunnerRelease() {
+    gunner.keys.clear(); gunner.tapped = false;
+    gunner.drag = null; gunner.steering = false;
+  }
+  function _setGunnerMode(on) {
+    gunnerMode = on;
+    _gunnerRelease();
+    gunner.inputAt = -Infinity;
+    if (on) _gunnerInput();
+    _applyGunnerTouch();
+  }
+  // A drag steers, so the browser mustn't take it as a pan.
+  function _applyGunnerTouch() { canvas.style.touchAction = gunnerMode ? 'none' : ''; }
+  _applyGunnerTouch();
+
+  function _tickGunner(t, dt) {
+    if (gunner.keys.size || gunner.steering) gunner.inputAt = t;
+    const wasFlying = gunner.flying;
+    gunner.flying = gunnerMode && shipPowerState === 'up' && P1.warpState === 'none' && t - gunner.inputAt < GUNNER_IDLE_MS;
+    const tapped = gunner.tapped;
+    gunner.tapped = false;
+    if (!gunner.flying) return;
+    if (!wasFlying) gunner.x = P1.shipX;
+    if (gunner.steering) gunner.x = gunner.pointerX;
+    else gunner.x += (_gunnerHeld('right') - _gunnerHeld('left')) * GUNNER_SPEED * dt;
+    gunner.x = Math.max(40, Math.min(_gunnerW() - 40, gunner.x));
+    if ((tapped || gunner.steering || _gunnerHeld('fire')) && t - gunner.firedAt >= GUNNER_COOLDOWN) _gunnerFire(t);
+  }
+
+  // Fires straight up from the nose at the nearest enemy in the way.
+  function _gunnerFire(t) {
+    gunner.firedAt = t;
+    const tip = shipGunTipPos(P1.currentShip, Math.round(P1.shipX), Math.round(P1.shipY));
+    let hit = null;
+    for (const e of P1.entities) {
+      if (e.type !== 'blocked' || e.state === 'shot' || e.state === 'seeker-incoming') continue;
+      const bmp = e.count >= 3 ? E3 : e.count === 2 ? E2 : (e.design === 0 ? E0 : E1);
+      if (Math.abs(e.x - tip.nx) > bmpW(bmp) * PX / 2 + 8 || e.y < 0 || e.y > tip.ny) continue;
+      if (!hit || e.y > hit.y) hit = e;
+    }
+    if (!hit) {
+      // Ends well above the screen, clear of ships that are still on their way in.
+      P1.lasers.push({ side: 2, tier: 1, straight: true, x1: tip.nx, y1: -200, born: t });
+      return;
+    }
+    gunner.score += 10 * Math.min(hit.count, 3);
+    if (gunner.score > gunner.best) {
+      gunner.best = gunner.score;
+      _storeSet('localStorage', 'ph_gunner_best', String(gunner.best));
+    }
+    fireAt(P1, hit);
+  }
+
+  function _drawGunner() {
+    if (!gunner.flying) return;
+    const maxW = _gunnerW() - 24, midX = _gunnerW() / 2;
+    ctx.save();
+    ctx.textAlign = 'center';
+    const score = `SCORE ${gunner.score}   BEST ${gunner.best}`;
+    _fitLabelFont(score, maxW, 12);
+    ctx.fillStyle = 'rgba(215,225,248,0.85)';
+    ctx.fillText(score, midX, 34);
+    if (gunner.score === 0) {
+      const hint = _lastPtrType === 'touch' ? 'DRAG TO FLY AND FIRE' : 'ARROWS: MOVE   SPACE: FIRE';
+      _fitLabelFont(hint, maxW, 9);
+      ctx.fillStyle = 'rgba(175,200,238,0.65)';
+      ctx.fillText(hint, midX, 56);
+    }
+    ctx.restore();
+  }
+
   // ── Game tick ─────────────────────────────────────────────────────
   // A hidden tab (or a covered window) gets no animation frames, so the game would freeze and the
   // sound with it. While sound is playing, a timer watches for frames stopping and keeps the game
@@ -915,6 +1008,7 @@
       if (_p2FastDepart && P2.shipY <= -250) _p2FastDepart = false;
     }
 
+    _tickGunner(t, dt);
     const p1Next = nextInLine(P1);
     for (let i = P1.entities.length - 1; i >= 0; i--) {
       const e = P1.entities[i];
@@ -925,12 +1019,12 @@
 
       if (e.type === 'blocked') {
         e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
-        if (shipPowerState === 'up' && P1.warpState === 'none') {
+        if (shipPowerState === 'up' && P1.warpState === 'none' && !gunner.flying) {
           if (e.state === 'alive' && e === p1Next && t - e.voicedAt > reply(e) - 1200) { e.state = 'targeted'; e.targetedAt = t; }
           if (e.state === 'targeted' && !e.preTried && t - e.voicedAt >= reply(e) - soundAhead()) preSound(P1, e);
           if (e.state === 'targeted' && t - e.voicedAt >= reply(e)) fireAt(P1, e);
         } else if (e.state === 'targeted') {
-          e.state = 'alive'; e.preTried = e.preSounded; // drop targeting lock when shields are down
+          e.state = 'alive'; e.preTried = e.preSounded; // drop targeting lock when shields are down or the player is flying
         }
         if (e.state === 'seeker-incoming' && !e.boomSent && t >= e.detonateAt - soundAhead()) { e.boomSent = true; window.PhSound.boom(e.domain, e.x / W, 1); }
         if (e.state === 'seeker-incoming' && t >= e.detonateAt) {
@@ -1016,6 +1110,8 @@
       goalX = _activeBayX; goalXLerp = P1.carrierState === 'present' ? (twoPlayerMode === 'off' ? 1 : 0.003) : 0.002;
     } else if (P1.launchAt > 0 && t - P1.launchAt < LAUNCH_BOOST_DUR) {
       goalX = _activeBayX; goalXLerp = 0.0015;
+    } else if (gunner.flying) {
+      goalX = gunner.x; goalXLerp = 0.02;
     } else {
       goalX = targeted ? _freeCX + Math.max(-80, Math.min(80, targeted.x - _freeCX)) : _freeCX + passiveDrift + idleDrift;
       goalXLerp = 0.0038;
@@ -2531,7 +2627,7 @@
         ctx.lineWidth = 2;
         ctx.shadowColor = lGlow;
         ctx.shadowBlur = 10;
-        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(l.x1, l.y1); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(l.straight ? sx : l.x1, l.y1); ctx.stroke();
         ctx.restore();
       }
     }
@@ -3275,6 +3371,8 @@
       }
     }
 
+    _drawGunner();
+
     // ── HUD Strip ────────────────────────────────────────────
     ctx.save();
     ctx.translate(shakeSx, shakeSy);
@@ -3290,7 +3388,7 @@
       twoPlayerMode: twoPlayerMode, shipPowerState: shipPowerState,
       showDomain: showDomain, showClient: showClient, showFriendlies: showFriendlies,
       crtEnabled: crtEnabled, hudAutoHide: hudAutoHide,
-      readLevel: readLevel, readLevels: READ_LEVELS.length,
+      readLevel: readLevel, readLevels: READ_LEVELS.length, gunnerMode: gunnerMode,
       bgMode: bgMode, bgPreset: bgPreset, bgMenuOpen: bgMenuOpen, bgSkyOpen: bgSkyOpen,
       settingsMenuOpen: settingsMenuOpen, _p2ShipVisible: _p2ShipVisible,
       missingnoGlitchAt: missingnoGlitchAt, _lastPtrType: _lastPtrType,
@@ -3559,6 +3657,7 @@
     canvas.style.zIndex = '15';   // ensure it's above the dash when entering
     document.body.classList.add('pihole-mode');
     if (window._startZenFade) window._startZenFade(true);
+    _gunnerRelease(); gunner.flying = false; gunner.inputAt = -Infinity;
     P1.entities.length = 0; P1.lasers.length = 0; explosions.length = 0; P1.queue.length = 0;
     P2.entities.length = 0; P2.lasers.length = 0; P2.queue.length = 0;
     domainFragments.length = 0; debris.length = 0; chainRings.length = 0;
@@ -3917,6 +4016,7 @@
 
   canvas.addEventListener('click', e => {
     if (!active) return;
+    if (gunner.swallowClick) { gunner.swallowClick = false; return; }   // the end of a steering drag, not a click
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left, my = e.clientY - rect.top;
     // When the HUD is auto-hidden, the first click in the bottom band just summons
@@ -3974,6 +4074,7 @@
             }
           }
           else if (item.key === 'autohide')    { hudAutoHide     = !hudAutoHide; HUD.revealAt = performance.now(); _saveDisplaySettings(); }
+          else if (item.key === 'gunner')      { _setGunnerMode(!gunnerMode); _saveDisplaySettings(); }
           else if (item.key === 'bg-mode')     { bgMenuOpen = !bgMenuOpen; if (!bgMenuOpen) bgSkyOpen = false; }
           else if (item.key === 'read-time')   { readLevel = item.level != null ? item.level : (readLevel + 1) % READ_LEVELS.length; _saveDisplaySettings(); }
           else if (item.key === 'settings') {
@@ -4240,6 +4341,43 @@
   // or the HUD would count it as still hovering. The whole page, not the canvas: the
   // settings button sits on top of the canvas and must keep the HUD up.
   document.documentElement.addEventListener('mouseleave', () => { HUD.ptrY = -1; });
+
+  // Gunner mode input. A tap or click still scans a ship; only a drag steers.
+  document.addEventListener('keydown', e => {
+    if (!gunnerMode || !active || !GUNNER_KEYS[e.code] || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.target.closest && e.target.closest('button, a, input, textarea, select')) return;
+    e.preventDefault();
+    _gunnerInput();
+    if (GUNNER_KEYS[e.code] === 'fire' && !e.repeat) gunner.tapped = true;
+    gunner.keys.add(e.code);
+  });
+  document.addEventListener('keyup', e => { gunner.keys.delete(e.code); });
+  window.addEventListener('blur', _gunnerRelease);
+  canvas.addEventListener('pointerdown', e => {
+    if (!e.isPrimary) return;
+    gunner.swallowClick = false;
+    if (!gunnerMode || !active || e.button !== 0 || e.clientY >= H - hudSH - safeBottom) return;
+    if (settingsMenuOpen || P1.shipMenuOpen || P1.shieldMenuOpen || P2.shipMenuOpen || P2.shieldMenuOpen) return;
+    gunner.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  });
+  canvas.addEventListener('pointermove', e => {
+    const d = gunner.drag;
+    if (!d || d.id !== e.pointerId) return;
+    if (!gunner.steering) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < GUNNER_DRAG_PX) return;
+      gunner.steering = true;
+      canvas.setPointerCapture(e.pointerId);
+      _gunnerInput();
+    }
+    gunner.pointerX = e.clientX;
+  });
+  function _gunnerDragEnd(e) {
+    if (!gunner.drag || gunner.drag.id !== e.pointerId) return;
+    gunner.swallowClick = gunner.steering;
+    gunner.drag = null; gunner.steering = false;
+  }
+  canvas.addEventListener('pointerup', _gunnerDragEnd);
+  canvas.addEventListener('pointercancel', _gunnerDragEnd);
 
   // The settings button sits above the canvas (z-index 16) and captures pointer events,
   // so canvas mousemove never fires while hovering it.
