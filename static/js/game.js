@@ -610,16 +610,17 @@
     window.PhSound.shot(ent.domain, ent.x / W, { kind: tier >= 3 ? 'beam' : tier === 2 ? 'double' : 'single', ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: null });
   }
 
-  function fireAt(P, ent, mine) {   // mine: the player pulled the trigger (gunner mode)
+  function fireAt(P, ent, mine, also) {   // mine: the player's gun power, 1 to 4 (gunner mode); also: caught beside the shot's target
     const lasersBefore = P.lasers.length;
     ent.shotAt = performance.now();
     ent.mutateAt = 0;
     const now = performance.now();
-    const tier = Math.min(ent.count, 3);
+    const tier = Math.max(Math.min(ent.count, 3), Math.min(mine || 1, 3));
+    if (mine >= 3) ent.style = mine === 4 && shipGuns(P.currentShip).fire.seeker.length ? 'seeker' : 'beam';
     let seekerFire = false;
     const ship = shipGuns(P.currentShip), plan = ship.fire;
     if (tier >= 3) {
-      if (shotStyle(ent, P) === 'beam') {
+      if (shotStyle(ent, P) !== 'seeker') {
         // Beam style - a spread from every laser and beam gun, left to right
         ent.state = 'shot';
         const sp = 10;
@@ -672,9 +673,9 @@
     }
     if (!ent.preSounded) window.PhSound.shot(ent.domain, ent.x / W, {
       kind: tier >= 3 ? (seekerFire ? 'seeker' : 'beam') : tier === 2 ? 'double' : 'single',
-      ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: seekerFire ? P.lasers.filter(l => l.style === 'seeker' && l.target === ent) : null, gunner: !!mine,
+      ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: seekerFire ? P.lasers.filter(l => l.style === 'seeker' && l.target === ent) : null, gunner: also ? 0 : mine,
     });
-    else if (mine) window.PhSound.shot('', ent.x / W, { ship: P.currentShip, gunner: true, body: true });   // its ping already went out
+    else if (mine && !also) window.PhSound.shot('', ent.x / W, { ship: P.currentShip, gunner: mine, body: true });   // its ping already went out
     if (mine) for (let i = lasersBefore; i < P.lasers.length; i++) P.lasers[i].mine = true;
   }
 
@@ -797,14 +798,17 @@
 
   // ── Gunner mode ───────────────────────────────────────────────────
   // The player flies P1's ship. With no input for GUNNER_IDLE_MS the autopilot takes over and the
-  // run ends, so a screen left alone goes back to defending itself. Drones still help, but only
-  // the player's own hits score.
-  const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = 240, GUNNER_SPEED = 0.7, GUNNER_DRAG_PX = 10, GUNNER_HOLD_MS = 220;
+  // run ends, so a screen left alone goes back to defending itself.
+  // No score: the gun's power is what a run earns. The player's own hits charge it a level at a time
+  // (single, double, beam, seekers), and an enemy that gets past knocks it back one. Drones help hold the
+  // line but charge nothing. How busy the network is changes the pace, not what a level takes.
+  const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = [240, 220, 200, 180], GUNNER_SPEED = 0.7, GUNNER_DRAG_PX = 10, GUNNER_HOLD_MS = 220;
+  const GUNNER_CHARGE = [6, 10, 14];   // hits to earn each level after the first
+  const GUNNER_HIT_MS = 1500;          // a swarm slipping by together costs one level, not all of them
   const GUNNER_THRUST_MS = 90, GUNNER_COAST_MS = 130, GUNNER_CHASE_MS = 70;   // how fast it gets going, drifts to rest, and follows a drag
   const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'fire' };
   const gunner = {
-    flying: false, inputAt: -Infinity, x: 0, vx: 0, firedAt: 0, score: 0, hintAt: -Infinity, endedAt: -Infinity,
-    best: Math.max(0, parseInt(_storeGet('localStorage', 'ph_gunner_best'), 10) || 0),
+    flying: false, inputAt: -Infinity, x: 0, vx: 0, firedAt: -Infinity, power: 1, charge: 0, hurtAt: -Infinity, upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
     keys: new Set(), tapped: false,   // tapped: a fire key went down since the last frame
     drag: null, steering: false, goalX: 0, swallowClick: false,
   };
@@ -814,7 +818,7 @@
 
   function _gunnerInput() {
     const now = performance.now();
-    if (now - gunner.inputAt >= GUNNER_IDLE_MS) gunner.score = 0;
+    if (now - gunner.inputAt >= GUNNER_IDLE_MS) { gunner.power = 1; gunner.charge = 0; gunner.hurtAt = gunner.upAt = -Infinity; }
     gunner.inputAt = now;
   }
   function _gunnerRelease() {
@@ -874,7 +878,7 @@
     }
     const x = Math.max(40, Math.min(_gunnerW() - 40, gunner.x));
     if (x !== gunner.x) { gunner.x = x; gunner.vx = 0; }
-    if ((tapped || gunner.steering || _gunnerHeld('fire')) && t - gunner.firedAt >= GUNNER_COOLDOWN) _gunnerFire(t);
+    if ((tapped || gunner.steering || _gunnerHeld('fire')) && t - gunner.firedAt >= GUNNER_COOLDOWN[gunner.power - 1]) _gunnerFire(t);
   }
 
   // Fires up from the nose. An enemy straight ahead is hit first; otherwise the shot bends to the best one
@@ -883,28 +887,44 @@
     gunner.firedAt = t;
     const tip = shipGunTipPos(P1.currentShip, Math.round(P1.shipX), Math.round(P1.shipY));
     const assist = Math.max(26, Math.min(48, _gunnerW() * 0.05)) * (gunner.steering && gunner.drag && gunner.drag.touch ? 1.3 : 1);
+    const open = P1.entities.filter(e => e.type === 'blocked' && e.state !== 'shot' && e.state !== 'seeker-incoming' && e.y >= 0 && e.y <= tip.ny);
     let hit = null, best = Infinity;
-    for (const e of P1.entities) {
-      if (e.type !== 'blocked' || e.state === 'shot' || e.state === 'seeker-incoming') continue;
+    for (const e of open) {
       const bmp = e.count >= 3 ? E3 : e.count === 2 ? E2 : (e.design === 0 ? E0 : E1);
       const off = Math.max(0, Math.abs(e.x - tip.nx) - bmpW(bmp) * PX / 2 - 8);
-      if (off > assist || e.y < 0 || e.y > tip.ny) continue;
       const cost = off * 12 + (tip.ny - e.y);
-      if (cost < best) { best = cost; hit = e; }
+      if (off <= assist && cost < best) { best = cost; hit = e; }
     }
     if (!hit) {
       // Ends well above the screen, clear of ships that are still on their way in.
-      const f = shipGuns(P1.currentShip).fire;   // the gun the aim is taken from
-      P1.lasers.push({ gun: f.seeker[0] ?? f.beam[0], tier: 1, straight: true, mine: true, x1: tip.nx, y1: -200, born: t });
-      window.PhSound.shot('', tip.nx / W, { ship: P1.currentShip, gunner: true, miss: true });
+      const f = shipGuns(P1.currentShip).fire;
+      const guns = gunner.power === 1 ? [f.seeker[0] ?? f.beam[0]] : gunner.power === 2 ? f.laser : f.beam;   // [0]: the gun the aim is taken from
+      for (const gun of guns) P1.lasers.push({ gun, tier: Math.min(gunner.power, 3), straight: true, mine: true, x1: tip.nx, y1: -200, born: t });
+      window.PhSound.shot('', tip.nx / W, { ship: P1.currentShip, gunner: gunner.power, miss: true });
       return;
     }
-    gunner.score += 10 * Math.min(hit.count, 3);
-    if (gunner.score > gunner.best) {
-      gunner.best = gunner.score;
-      _storeSet('localStorage', 'ph_gunner_best', String(gunner.best));
+    // The two top levels also catch the hit's nearest neighbors.
+    const near = open.filter(e => e !== hit && Math.hypot(e.x - hit.x, e.y - hit.y) < 130)
+      .sort((p, q) => Math.hypot(p.x - hit.x, p.y - hit.y) - Math.hypot(q.x - hit.x, q.y - hit.y)).slice(0, Math.max(0, gunner.power - 2));
+    fireAt(P1, hit, gunner.power);
+    for (const e of near) fireAt(P1, e, gunner.power, true);
+    if (gunner.power <= GUNNER_CHARGE.length && ++gunner.charge >= GUNNER_CHARGE[gunner.power - 1]) {
+      gunner.power++; gunner.charge = 0; gunner.upAt = t;
+      window.PhSound.fx('gunUp', { x: P1.shipX / W, n: gunner.power });
     }
-    fireAt(P1, hit, true);
+  }
+
+  // An enemy reaching the bottom while the player flies. It only counts if they had a fair shot at it.
+  function _gunnerLeak(e, t) {
+    if (!gunner.flying || e.leaked || e.state === 'shot' || e.state === 'seeker-incoming') return;
+    if (e.y > 0 && e.y < P1.shipY - 120) e.fairShot = true;
+    if (!e.fairShot || e.y < H - hudSH - safeBottom - 10) return;
+    e.leaked = true;
+    if (t - gunner.hurtAt < GUNNER_HIT_MS) return;
+    gunner.hurtAt = t; gunner.upAt = -Infinity;
+    gunner.power = Math.max(1, gunner.power - 1); gunner.charge = 0;
+    shakeAt = t; shakeDur = 380; shakeAmp = 9;
+    window.PhSound.fx('gunHurt', { x: P1.shipX / W });
   }
 
   function _fitLabelFont(text, maxW, baseSize) {
@@ -925,8 +945,18 @@
     ctx.textAlign = 'center';
     const hint = _lastPtrType === 'touch' || _coarsePointer.matches ? 'HOLD AND DRAG TO FLY' : 'ARROWS: MOVE   SPACE: FIRE';
     if (gunner.flying) {
-      line(`SCORE ${gunner.score}   BEST ${gunner.best}`, 12, 34 + safeTop, 'rgba(215,225,248,0.85)');
-      if (gunner.score === 0) line(hint, 9, 56 + safeTop, 'rgba(175,200,238,0.65)');
+      // Gun power: one bar per level, the next one filling as it charges.
+      const INK = ['#4fffaa', '#00ddff', '#ffdd44', '#ff9a3c'], bw = 34, gap = 6, bh = 7, y = 24 + safeTop, x0 = midX - (bw * 4 + gap * 3) / 2;
+      const hurt = t - gunner.hurtAt < 1600, up = t - gunner.upAt < 1600;
+      for (let i = 0; i < 4; i++) {
+        const x = Math.round(x0 + i * (bw + gap)), fill = i < gunner.power ? 1 : i === gunner.power ? gunner.charge / GUNNER_CHARGE[i - 1] : 0;
+        ctx.fillStyle = 'rgba(140,160,190,0.22)'; ctx.fillRect(x, y, bw, bh);
+        ctx.fillStyle = hurt && Math.floor((t - gunner.hurtAt) / 120) % 2 === 0 ? '#ff4040' : INK[gunner.power - 1];
+        ctx.globalAlpha = i < gunner.power ? 0.95 : 0.5; ctx.fillRect(x, y, Math.round(bw * fill), bh); ctx.globalAlpha = 1;
+      }
+      if (hurt) line('ONE GOT PAST YOU', 9, 50 + safeTop, 'rgba(255,90,80,0.95)');
+      else if (up) line(['', '', 'DOUBLE SHOT', 'BEAM', shipGuns(P1.currentShip).fire.seeker.length ? 'SEEKERS' : 'FULL POWER'][gunner.power], 9, 50 + safeTop, INK[gunner.power - 1]);
+      else if (gunner.power === 1 && gunner.charge === 0) line(hint, 9, 50 + safeTop, 'rgba(175,200,238,0.65)');
     } else {
       line(gunner.endedAt > gunner.hintAt ? 'AUTOPILOT' : 'GUNNER MODE', 12, 34 + safeTop, `rgba(215,225,248,${0.85 * a})`);
       line(hint, 9, 56 + safeTop, `rgba(175,200,238,${0.65 * a})`);
@@ -1070,6 +1100,7 @@
 
       if (e.type === 'blocked') {
         e.x += Math.sin(e.wobble + age * 0.002) * 0.012 * dt;
+        _gunnerLeak(e, t);
         if (shipPowerState === 'up' && P1.warpState === 'none' && !gunner.flying) {
           if (e.state === 'alive' && e === p1Next && t - e.voicedAt > reply(e) - 1200) { e.state = 'targeted'; e.targetedAt = t; }
           if (e.state === 'targeted' && !e.preTried && t - e.voicedAt >= reply(e) - soundAhead()) preSound(P1, e);
@@ -2568,7 +2599,9 @@
     // Ship and drone positions
     const passiveBob = shipPowerState === 'up' ? 2.5 * Math.sin(t * 0.00055) + 1 * Math.sin(t * 0.00093) : 0;
     const cx = Math.round(P1.shipX);
-    const cy = Math.round(P1.shipY + passiveBob);
+    // Gunner mode: the gun kicks the ship back, harder with more power.
+    const kick = gunner.flying ? Math.max(0, 1 - (t - gunner.firedAt) / 130) : 0;
+    const cy = Math.round(P1.shipY + passiveBob + kick * kick * (5 + 2 * gunner.power));
 
     // Triple-click size egg: bouncy grow/shrink with squash-and-stretch. _eggSX/_eggSY are
     // the per-axis scale and _eggRot a decaying tilt; all identity when settled at 1x.
@@ -2678,7 +2711,7 @@
         ctx.lineWidth = 2;
         ctx.shadowColor = lGlow;
         ctx.shadowBlur = 10;
-        if (l.mine) ctx.lineWidth = 5;
+        if (l.mine) ctx.lineWidth = 6;
         ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(l.straight ? sx : l.x1, l.y1); ctx.stroke();
         if (l.mine) { ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.5; ctx.shadowBlur = 0; ctx.stroke(); }   // the player's own shots burn hotter
         ctx.restore();
@@ -2876,7 +2909,7 @@
         ctx.fillStyle = fCol;
         ctx.shadowColor = fGlow;
         ctx.shadowBlur = 10;
-        ctx.beginPath(); ctx.arc(fx, fy, gl.mine ? 7 - glAge / 30 : 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(fx, fy, gl.mine ? 9 - glAge / 24 : 3, 0, Math.PI * 2); ctx.fill();
         ctx.shadowBlur = 0;
       }
       if (shipPowerState === 'startup' && gunCheckState > 0) {
@@ -3108,9 +3141,15 @@
         ctx.closePath(); ctx.fill();
       }
       const _sr = _SCFG.flareSplitRow ?? bmpH(_shipBmp);
+      // Hit by an enemy that got past (gunner mode): the ship blinks.
+      const blink = t - gunner.hurtAt < 700 && Math.floor((t - gunner.hurtAt) / 90) % 2 === 0 ? 0.25 : 1;
+      ctx.globalAlpha = blink;
       drawBmp(ctx, _shipBmp, cx, cy, _SCFG.color, _SCFG.glow, PX, false, 0, _sr);
+      ctx.globalAlpha = 1;
       ctx.save(); ctx.globalAlpha = idleEngineAlpha; for (const f of _SCFG.flares) { const fes = idleWScale * (1 + _launchBoost * 2.8 * (f.burstScale ?? 1)); drawEngineFlare(cx + f.xOff, flareBase + f.yOff, ft, f.size * idleWScale, (f.len ?? f.size) * fes, (f.taper ?? 0.6), (f.shape ?? 'arch'), (f.wobble ?? 1), (f.col ?? null)); } ctx.restore();
+      ctx.globalAlpha = blink;
       if (_SCFG.flareSplitRow != null) drawBmp(ctx, _shipBmp, cx, cy, _SCFG.color, _SCFG.glow, PX, false, _sr);
+      ctx.globalAlpha = 1;
     }
 
     if (_eggOn) ctx.restore();

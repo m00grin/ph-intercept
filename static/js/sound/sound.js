@@ -1631,18 +1631,20 @@
   // The low ping's riff for each chord, as steps of the domains' scale: its root and the notes that settle on it.
   const GUN_RIFF = { home: [0, 3, 0, 1], F: [0, 1, 0, 3], D: [2, 0, 2, 3], E: [-2, -1, -2, 2] }; // A E A C, A C A E, D A D E, E G E D
   let gunStep = 0;
-  function gunBody(x, g, ship) {
-    const lvl = g * mix.shots * (GUN_GAIN[mix.scape] || 1);
-    sub({ x, oct: 2, lenMs: 200, vol: 2200 * lvl * jitterLevel(), decay: 11 });
-    play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * 2 * jitterTune(), x, lenMs: 240, vol: 1500 * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
-    smp('clunk', onBass('clunk', 0.9), { x, vol: 620 * lvl });
+  // power (1 to 4) is what the player has earned: each level hits a little harder, and the top two add a blast of air.
+  function gunBody(x, g, ship, power) {
+    const lvl = g * (0.95 + 0.07 * power) * mix.shots * (GUN_GAIN[mix.scape] || 1);
+    sub({ x, oct: 2, lenMs: 200, vol: 2700 * lvl * jitterLevel(), decay: 11 });
+    play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * 2 * jitterTune(), x, lenMs: 260, vol: 2000 * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+    smp('clunk', onBass('clunk', 0.9), { x, vol: 900 * lvl });
+    if (power > 2) smp('hiss', 2.4, { x, vol: 420 * lvl, fixed: true });
     play({ core: ACT, inst: 'ping_' + ship, hz: scaleHz((GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[gunStep++ & 3]) * jitterTune(), x, lenMs: 420,
       vol: 800 * lvl * jitterLevel(), reverb: true, prio: 2, tilt: true, noBurst: true, ...HOLD });
   }
   function shot(domain, xFrac, info) {
     if (!on || !mix.enemies || !allow('shot', 8)) return;
     const o = info || {}, ship = bank[ACT]['ping_' + o.ship] ? o.ship : 'protector', inst = 'ping_' + ship;
-    if (o.gunner) gunBody(xFrac, o.miss ? 0.7 : 1, ship);
+    if (o.gunner) gunBody(xFrac, o.miss ? 0.7 : 1, ship, o.gunner);
     if (o.miss || o.body) return;
     tapEv({ kind: 'shot', domain, shot: o.kind || 'single' });
     const v = familyVoice(domain, true, o.side || 1);
@@ -1920,6 +1922,19 @@
           [420, 610, 800].forEach((d, k) => smp('clunk', 1.4, { x, vol: 380 + k * 50, delayMs: d }));
         }
         chatter(37, Math.max(3, Math.floor(300 / v.chat)), { x, vol: 230, delayMs: 900 });
+        break;
+      case 'gunUp':
+        // Gunner mode, a level earned: the gun charges and locks in, on the chord's own notes.
+        smp('charge', 1.6, { x, vol: 2600 });
+        (GUN_RIFF[chord] || GUN_RIFF.home).slice(0, 2).concat(5).forEach((st, k) => tone({ hz: scaleHz(st + 5), x, delayMs: 40 + k * 70, lenMs: 90, vol: 2800, ...adsr(1, 9, v.ring) }));
+        smp('clunk', onBass('clunk', 1.2), { x, vol: 2200, delayMs: 230 });
+        break;
+      case 'gunHurt':
+        // Gunner mode, one got past: the hull takes the hit, and the gun drops a level.
+        sub({ x, oct: 1, lenMs: 320, vol: 4200, decay: 12 });
+        play({ core: ACT, inst: 'boom1', hz: bassHz() * 2, x, lenMs: 900, vol: 4000 * fxGain, reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+        smp('clunk', onBass('clunk', 0.45), { x, vol: 2600 });
+        [5, 3, 0].forEach((st, k) => tone({ hz: scaleHz(st), x, delayMs: 90 + k * 95, lenMs: 90, vol: 1700, ...adsr(1, 8, v.ring) }));
         break;
       case 'gunCheck': {
         // The gun check: the ship's own shot, quiet, on A and then E ("check, check").
