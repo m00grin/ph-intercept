@@ -866,6 +866,11 @@
     fireAt(P1, hit);
   }
 
+  function _fitLabelFont(text, maxW, baseSize) {
+    ctx.font = `${baseSize}px "Press Start 2P", monospace`;
+    const w = ctx.measureText(text).width;
+    if (w > maxW) ctx.font = `${Math.max(6, Math.floor(baseSize * maxW / w))}px "Press Start 2P", monospace`;
+  }
   function _drawGunner() {
     if (!gunner.flying) return;
     const maxW = _gunnerW() - 24, midX = _gunnerW() / 2;
