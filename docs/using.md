@@ -71,7 +71,7 @@ A hamburger button at the left edge of the HUD opens the **Settings** panel, whi
 - **Friendlies**, **Client**, **Domain**: show or hide friendlies and the client and domain labels
 - **CRT filter**: a scanline overlay
 - **Auto-hide**: slides the HUD away until you hover it
-- **Gunner mode**: fly the ship yourself, off by default. Move with the left and right arrows (or A and D) and hold Space to fire, or drag on a touchscreen to do both. Your score and best show at the top; higher tiers are worth more. After 10 seconds without input the ship defends on its own again. In 2-player mode you fly the left ship
+- **Gunner mode**: fly the ship yourself, off by default. Move with the left and right arrows (or A and D) and hold Space to fire. On a touchscreen, hold and drag anywhere to do both; a tap still scans a ship. Shots bend a little toward a near miss. Your score and best show at the top, and higher tiers are worth more. After 10 seconds without input, or while a scan or a window is open, the ship defends on its own. In 2-player mode you fly the left ship
 - **Background**: switch style and sky region live
 - **Read time**: three levels. Higher ones keep ships and their labels on screen longer and rest your ship lower, to make room. A busy network eases back toward the first level, so the screen doesn't fill up
 - **Pi-hole** (or your ad-blocker's name): opens its web interface, one per player

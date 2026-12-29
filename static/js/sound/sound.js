@@ -1624,11 +1624,26 @@
     play({ core: ACT, inst: 'bolt', hz: v.hz * (oct || 1) * jitterTune(), x: x0, lenMs, vol: 800 * (scale || 1) * mix.shots * jitterLevel(), noBurst: true,
            reverb: true, prio: 2, tilt: true, follow: getX, ...HOLD });
   }
+  // Gunner mode: a shot the player fired has a body under its ping, so the trigger feels like it moves something.
+  // A sub hit on the chord's bass, a short thump, a mechanical kick, and a low ping on the scale. A hit gets all of it under the
+  // target's own note; a miss is the same gun at a lower level, with no target to name.
+  const GUN_GAIN = { nebula: 0.85, deep: 0.72, crystal: 0.9 };
+  let gunStep = 0;
+  function gunBody(x, g, ship) {
+    const lvl = g * mix.shots * (GUN_GAIN[mix.scape] || 1);
+    sub({ x, oct: 2, lenMs: 200, vol: 2200 * lvl * jitterLevel(), decay: 11 });
+    play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * 2 * jitterTune(), x, lenMs: 240, vol: 1500 * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+    smp('clunk', onBass('clunk', 0.9), { x, vol: 620 * lvl });
+    play({ core: ACT, inst: 'ping_' + ship, hz: scaleHz([0, 2, 0, 3][gunStep++ & 3]) * jitterTune(), x, lenMs: 420,
+      vol: 800 * lvl * jitterLevel(), reverb: true, prio: 2, tilt: true, noBurst: true, ...HOLD });
+  }
   function shot(domain, xFrac, info) {
     if (!on || !mix.enemies || !allow('shot', 8)) return;
-    tapEv({ kind: 'shot', domain, shot: (info && info.kind) || 'single' });
-    const o = info || {}, v = familyVoice(domain, true, o.side || 1);
-    const ship = bank[ACT]['ping_' + o.ship] ? o.ship : 'protector', inst = 'ping_' + ship;
+    const o = info || {}, ship = bank[ACT]['ping_' + o.ship] ? o.ship : 'protector', inst = 'ping_' + ship;
+    if (o.gunner) gunBody(xFrac, o.miss ? 0.7 : 1, ship);
+    if (o.miss || o.body) return;
+    tapEv({ kind: 'shot', domain, shot: o.kind || 'single' });
+    const v = familyVoice(domain, true, o.side || 1);
     const shipTune = Math.pow(2, recFor(ship).cents / 1200);
     const fire = (delay, hz, x, scale) => {
       const note = { core: ACT, inst, hz: hz * shipTune * jitterTune(), x, lenMs: 750, delayMs: delay,

@@ -56,7 +56,7 @@
   let W = 0, H = 0;
   let _dpr = 1; // device pixel ratio the backing store is currently sized for
 
-  let safeBottom = 0, hudSH = 108;
+  let safeBottom = 0, safeTop = 0, hudSH = 108;
   let active = false, sseRetryDelay = 3000, _rafId = null;
   let lastT = 0;
   let activeEnemies = 0;
@@ -610,7 +610,8 @@
     window.PhSound.shot(ent.domain, ent.x / W, { kind: tier >= 3 ? 'beam' : tier === 2 ? 'double' : 'single', ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: null });
   }
 
-  function fireAt(P, ent) {
+  function fireAt(P, ent, mine) {   // mine: the player pulled the trigger (gunner mode)
+    const lasersBefore = P.lasers.length;
     ent.shotAt = performance.now();
     ent.mutateAt = 0;
     const now = performance.now();
@@ -671,8 +672,10 @@
     }
     if (!ent.preSounded) window.PhSound.shot(ent.domain, ent.x / W, {
       kind: tier >= 3 ? (seekerFire ? 'seeker' : 'beam') : tier === 2 ? 'double' : 'single',
-      ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: seekerFire ? P.lasers.filter(l => l.style === 'seeker' && l.target === ent) : null,
+      ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: seekerFire ? P.lasers.filter(l => l.style === 'seeker' && l.target === ent) : null, gunner: !!mine,
     });
+    else if (mine) window.PhSound.shot('', ent.x / W, { ship: P.currentShip, gunner: true, body: true });   // its ping already went out
+    if (mine) for (let i = lasersBefore; i < P.lasers.length; i++) P.lasers[i].mine = true;
   }
 
   // Starts `P`'s warp-out. The P1 path additionally tears down shared chrome
@@ -796,15 +799,17 @@
   // The player flies P1's ship. With no input for GUNNER_IDLE_MS the autopilot takes over and the
   // run ends, so a screen left alone goes back to defending itself. Drones still help, but only
   // the player's own hits score.
-  const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = 240, GUNNER_SPEED = 0.7, GUNNER_DRAG_PX = 10;
+  const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = 240, GUNNER_SPEED = 0.7, GUNNER_DRAG_PX = 10, GUNNER_HOLD_MS = 220;
+  const GUNNER_THRUST_MS = 90, GUNNER_COAST_MS = 130, GUNNER_CHASE_MS = 70;   // how fast it gets going, drifts to rest, and follows a drag
   const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'fire' };
   const gunner = {
-    flying: false, inputAt: -Infinity, x: 0, firedAt: 0, score: 0,
+    flying: false, inputAt: -Infinity, x: 0, vx: 0, firedAt: 0, score: 0, hintAt: -Infinity, endedAt: -Infinity,
     best: Math.max(0, parseInt(_storeGet('localStorage', 'ph_gunner_best'), 10) || 0),
     keys: new Set(), tapped: false,   // tapped: a fire key went down since the last frame
-    drag: null, steering: false, pointerX: 0, swallowClick: false,
+    drag: null, steering: false, goalX: 0, swallowClick: false,
   };
   const _gunnerHeld = action => [...gunner.keys].some(code => GUNNER_KEYS[code] === action);
+  const _gunnerWindowOpen = () => [window.Scan, window.PhSettings, window.PhHangar].some(w => w && w.isOpen());
   const _gunnerW = () => twoPlayerMode !== 'off' ? W / 2 : W;
 
   function _gunnerInput() {
@@ -819,7 +824,7 @@
   function _setGunnerMode(on) {
     gunnerMode = on;
     _gunnerRelease();
-    gunner.inputAt = -Infinity;
+    gunner.inputAt = gunner.hintAt = gunner.endedAt = -Infinity;
     if (on) _gunnerInput();
     _applyGunnerTouch();
   }
@@ -827,35 +832,71 @@
   function _applyGunnerTouch() { canvas.style.touchAction = gunnerMode ? 'none' : ''; }
   _applyGunnerTouch();
 
+  // A finger or mouse moves the ship by as much as it moves (a little more on touch), wherever it is on the
+  // screen, so a thumb never has to sit on the ship. At the edges the grip slides, so turning back is instant.
+  function _gunnerSteer(clientX) {
+    const d = gunner.drag, lo = 40, hi = _gunnerW() - 40;
+    gunner.goalX += (clientX - d.lastX) * (d.touch ? 1.3 : 1);
+    gunner.goalX = Math.max(lo, Math.min(hi, gunner.goalX));
+    d.lastX = clientX;
+  }
+  function _gunnerGrab() {
+    gunner.steering = true;
+    gunner.goalX = gunner.flying ? gunner.x : P1.shipX;
+    _gunnerInput();
+  }
+
   function _tickGunner(t, dt) {
+    const windowOpen = _gunnerWindowOpen();
+    if (windowOpen) {
+      // The autopilot covers while a scan or a window is open, and the run waits.
+      if (gunner.keys.size || gunner.drag) _gunnerRelease();
+      if (t - gunner.inputAt < GUNNER_IDLE_MS) gunner.inputAt = t;
+    }
+    if (gunner.drag && gunner.drag.touch && !gunner.steering && t - gunner.drag.at > GUNNER_HOLD_MS) _gunnerGrab();
     if (gunner.keys.size || gunner.steering) gunner.inputAt = t;
     const wasFlying = gunner.flying;
-    gunner.flying = gunnerMode && shipPowerState === 'up' && P1.warpState === 'none' && t - gunner.inputAt < GUNNER_IDLE_MS;
+    gunner.flying = gunnerMode && !windowOpen && shipPowerState === 'up' && P1.warpState === 'none' && t - gunner.inputAt < GUNNER_IDLE_MS;
     const tapped = gunner.tapped;
     gunner.tapped = false;
-    if (!gunner.flying) return;
-    if (!wasFlying) gunner.x = P1.shipX;
-    if (gunner.steering) gunner.x = gunner.pointerX;
-    else gunner.x += (_gunnerHeld('right') - _gunnerHeld('left')) * GUNNER_SPEED * dt;
-    gunner.x = Math.max(40, Math.min(_gunnerW() - 40, gunner.x));
+    if (!gunner.flying) { if (wasFlying && !windowOpen) gunner.endedAt = t; return; }
+    if (!wasFlying) { gunner.x = P1.shipX; gunner.vx = 0; }
+    // Thrust builds up speed; letting go lets the ship drift to rest.
+    if (gunner.steering) {
+      const was = gunner.x;
+      gunner.x += (gunner.goalX - gunner.x) * (1 - Math.exp(-dt / GUNNER_CHASE_MS));
+      if (dt > 0) gunner.vx = Math.max(-GUNNER_SPEED, Math.min(GUNNER_SPEED, (gunner.x - was) / dt));
+    } else {
+      const want = (_gunnerHeld('right') - _gunnerHeld('left')) * GUNNER_SPEED, tau = want ? GUNNER_THRUST_MS : GUNNER_COAST_MS;
+      const k = Math.exp(-dt / tau);
+      gunner.x += want * dt + (gunner.vx - want) * tau * (1 - k);
+      gunner.vx = want + (gunner.vx - want) * k;
+    }
+    const x = Math.max(40, Math.min(_gunnerW() - 40, gunner.x));
+    if (x !== gunner.x) { gunner.x = x; gunner.vx = 0; }
     if ((tapped || gunner.steering || _gunnerHeld('fire')) && t - gunner.firedAt >= GUNNER_COOLDOWN) _gunnerFire(t);
   }
 
-  // Fires straight up from the nose at the nearest enemy in the way.
+  // Fires up from the nose. An enemy straight ahead is hit first; otherwise the shot bends to the best one
+  // a little to either side (aim assist: about 5% of the field, more for a thumb).
   function _gunnerFire(t) {
     gunner.firedAt = t;
     const tip = shipGunTipPos(P1.currentShip, Math.round(P1.shipX), Math.round(P1.shipY));
-    let hit = null;
+    const assist = Math.max(26, Math.min(48, _gunnerW() * 0.05)) * (gunner.steering && gunner.drag && gunner.drag.touch ? 1.3 : 1);
+    let hit = null, best = Infinity;
     for (const e of P1.entities) {
       if (e.type !== 'blocked' || e.state === 'shot' || e.state === 'seeker-incoming') continue;
       const bmp = e.count >= 3 ? E3 : e.count === 2 ? E2 : (e.design === 0 ? E0 : E1);
-      if (Math.abs(e.x - tip.nx) > bmpW(bmp) * PX / 2 + 8 || e.y < 0 || e.y > tip.ny) continue;
-      if (!hit || e.y > hit.y) hit = e;
+      const off = Math.max(0, Math.abs(e.x - tip.nx) - bmpW(bmp) * PX / 2 - 8);
+      if (off > assist || e.y < 0 || e.y > tip.ny) continue;
+      const cost = off * 12 + (tip.ny - e.y);
+      if (cost < best) { best = cost; hit = e; }
     }
     if (!hit) {
       // Ends well above the screen, clear of ships that are still on their way in.
       const f = shipGuns(P1.currentShip).fire;   // the gun the aim is taken from
-      P1.lasers.push({ gun: f.seeker[0] ?? f.beam[0], tier: 1, straight: true, x1: tip.nx, y1: -200, born: t });
+      P1.lasers.push({ gun: f.seeker[0] ?? f.beam[0], tier: 1, straight: true, mine: true, x1: tip.nx, y1: -200, born: t });
+      window.PhSound.shot('', tip.nx / W, { ship: P1.currentShip, gunner: true, miss: true });
       return;
     }
     gunner.score += 10 * Math.min(hit.count, 3);
@@ -863,7 +904,7 @@
       gunner.best = gunner.score;
       _storeSet('localStorage', 'ph_gunner_best', String(gunner.best));
     }
-    fireAt(P1, hit);
+    fireAt(P1, hit, true);
   }
 
   function _fitLabelFont(text, maxW, baseSize) {
@@ -871,20 +912,24 @@
     const w = ctx.measureText(text).width;
     if (w > maxW) ctx.font = `${Math.max(6, Math.floor(baseSize * maxW / w))}px "Press Start 2P", monospace`;
   }
+  const _coarsePointer = window.matchMedia ? window.matchMedia('(pointer: coarse)') : { matches: false };
   function _drawGunner() {
-    if (!gunner.flying) return;
-    const maxW = _gunnerW() - 24, midX = _gunnerW() / 2;
+    if (!gunnerMode || !active || shipPowerState !== 'up') return;
+    const t = performance.now(), maxW = _gunnerW() - 24, midX = _gunnerW() / 2;
+    const line = (text, size, y, color) => { _fitLabelFont(text, maxW, size); ctx.fillStyle = color; ctx.fillText(text, midX, y); };
+    if (gunner.hintAt === -Infinity) gunner.hintAt = t + 6000;   // long enough to outlast the intro
+    // Once the autopilot has it: say so for a few seconds, then leave the screen clean.
+    const since = t - Math.max(gunner.hintAt, gunner.endedAt), a = Math.min(1, Math.max(0, (6000 - since) / 1000));
+    if (!gunner.flying && (a <= 0 || _gunnerWindowOpen())) return;
     ctx.save();
     ctx.textAlign = 'center';
-    const score = `SCORE ${gunner.score}   BEST ${gunner.best}`;
-    _fitLabelFont(score, maxW, 12);
-    ctx.fillStyle = 'rgba(215,225,248,0.85)';
-    ctx.fillText(score, midX, 34);
-    if (gunner.score === 0) {
-      const hint = _lastPtrType === 'touch' ? 'DRAG TO FLY AND FIRE' : 'ARROWS: MOVE   SPACE: FIRE';
-      _fitLabelFont(hint, maxW, 9);
-      ctx.fillStyle = 'rgba(175,200,238,0.65)';
-      ctx.fillText(hint, midX, 56);
+    const hint = _lastPtrType === 'touch' || _coarsePointer.matches ? 'HOLD AND DRAG TO FLY' : 'ARROWS: MOVE   SPACE: FIRE';
+    if (gunner.flying) {
+      line(`SCORE ${gunner.score}   BEST ${gunner.best}`, 12, 34 + safeTop, 'rgba(215,225,248,0.85)');
+      if (gunner.score === 0) line(hint, 9, 56 + safeTop, 'rgba(175,200,238,0.65)');
+    } else {
+      line(gunner.endedAt > gunner.hintAt ? 'AUTOPILOT' : 'GUNNER MODE', 12, 34 + safeTop, `rgba(215,225,248,${0.85 * a})`);
+      line(hint, 9, 56 + safeTop, `rgba(175,200,238,${0.65 * a})`);
     }
     ctx.restore();
   }
@@ -1117,7 +1162,7 @@
     } else if (P1.launchAt > 0 && t - P1.launchAt < LAUNCH_BOOST_DUR) {
       goalX = _activeBayX; goalXLerp = 0.0015;
     } else if (gunner.flying) {
-      goalX = gunner.x; goalXLerp = 0.02;
+      goalX = gunner.x; goalXLerp = 1;   // gunner.x already carries the ship's momentum
     } else {
       goalX = targeted ? _freeCX + Math.max(-80, Math.min(80, targeted.x - _freeCX)) : _freeCX + passiveDrift + idleDrift;
       goalXLerp = 0.0038;
@@ -2633,7 +2678,9 @@
         ctx.lineWidth = 2;
         ctx.shadowColor = lGlow;
         ctx.shadowBlur = 10;
+        if (l.mine) ctx.lineWidth = 5;
         ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(l.straight ? sx : l.x1, l.y1); ctx.stroke();
+        if (l.mine) { ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.5; ctx.shadowBlur = 0; ctx.stroke(); }   // the player's own shots burn hotter
         ctx.restore();
       }
     }
@@ -2829,7 +2876,7 @@
         ctx.fillStyle = fCol;
         ctx.shadowColor = fGlow;
         ctx.shadowBlur = 10;
-        ctx.beginPath(); ctx.arc(fx, fy, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(fx, fy, gl.mine ? 7 - glAge / 30 : 3, 0, Math.PI * 2); ctx.fill();
         ctx.shadowBlur = 0;
       }
       if (shipPowerState === 'startup' && gunCheckState > 0) {
@@ -3591,6 +3638,7 @@
 
   function resize(skipShipSnap) {
     safeBottom = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sab')) || 0;
+    safeTop = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--sat')) || 0;
     // Render the backing store at physical-pixel resolution so fractional OS/browser
     // scaling (e.g. Windows 150% => devicePixelRatio 1.5) stays crisp instead of the
     // browser nearest-neighbor upscaling a CSS-resolution canvas into uneven blocks.
@@ -4352,7 +4400,7 @@
   document.addEventListener('keydown', e => {
     if (!gunnerMode || !active || !GUNNER_KEYS[e.code] || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.target.closest && e.target.closest('button, a, input, textarea, select')) return;
-    if ([window.Scan, window.PhSettings, window.PhHangar].some(w => w && w.isOpen())) return;   // the keys belong to the open window
+    if (_gunnerWindowOpen()) return;   // the keys belong to the open window
     e.preventDefault();
     _gunnerInput();
     if (GUNNER_KEYS[e.code] === 'fire' && !e.repeat) gunner.tapped = true;
@@ -4365,18 +4413,17 @@
     gunner.swallowClick = false;
     if (!gunnerMode || !active || e.button !== 0 || e.clientY >= H - hudSH - safeBottom) return;
     if (settingsMenuOpen || P1.shipMenuOpen || P1.shieldMenuOpen || P2.shipMenuOpen || P2.shieldMenuOpen) return;
-    gunner.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    gunner.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, at: performance.now(), touch: e.pointerType !== 'mouse' };
   });
   canvas.addEventListener('pointermove', e => {
     const d = gunner.drag;
     if (!d || d.id !== e.pointerId) return;
     if (!gunner.steering) {
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < GUNNER_DRAG_PX) return;
-      gunner.steering = true;
+      _gunnerGrab();
       canvas.setPointerCapture(e.pointerId);
-      _gunnerInput();
     }
-    gunner.pointerX = e.clientX;
+    _gunnerSteer(e.clientX);
   });
   function _gunnerDragEnd(e) {
     if (!gunner.drag || gunner.drag.id !== e.pointerId) return;
