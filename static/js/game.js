@@ -854,7 +854,8 @@
     }
     if (!hit) {
       // Ends well above the screen, clear of ships that are still on their way in.
-      P1.lasers.push({ side: 2, tier: 1, straight: true, x1: tip.nx, y1: -200, born: t });
+      const f = shipGuns(P1.currentShip).fire;   // the gun the aim is taken from
+      P1.lasers.push({ gun: f.seeker[0] ?? f.beam[0], tier: 1, straight: true, x1: tip.nx, y1: -200, born: t });
       return;
     }
     gunner.score += 10 * Math.min(hit.count, 3);
@@ -4346,6 +4347,7 @@
   document.addEventListener('keydown', e => {
     if (!gunnerMode || !active || !GUNNER_KEYS[e.code] || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.target.closest && e.target.closest('button, a, input, textarea, select')) return;
+    if ([window.Scan, window.PhSettings, window.PhHangar].some(w => w && w.isOpen())) return;   // the keys belong to the open window
     e.preventDefault();
     _gunnerInput();
     if (GUNNER_KEYS[e.code] === 'fire' && !e.repeat) gunner.tapped = true;
