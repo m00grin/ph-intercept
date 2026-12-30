@@ -436,16 +436,19 @@
     return fxDone(b, 24000, 60);
   }
   // The ship's engine, as a loop: a steady low rush of thrust. It's a band of rumble with its loudness evened out all the
-  // way along, so it neither flutters nor gives away where it loops, and it closes exactly because every partial fits it a
-  // whole number of times. No note in it. base: the rate it plays at; lo and hi: the band in Hz; roll: how it falls above that.
+  // way along, so it neither flutters nor gives away where it loops. The noise goes round the filters twice and the second
+  // lap is kept, so the end runs into the start (cheap too: this is built while the player waits for a scape). No note in it.
+  // base: the rate it plays at; lo and hi: the band in Hz; poles: how steeply it falls above that.
   function motorLoop() {
-    const C = { ps1: { len: 3136, base: 5000, lo: 140, hi: 420, roll: 1.7, r: 107 }, ps2: { len: 24024, base: 12000, lo: 45, hi: 150, roll: 2.6, r: 109 }, n64: { len: 19200, base: 12000, lo: 480, hi: 1200, roll: 1.8, r: 113 } }[engineNow];
-    const n = C.len, r = rng(C.r); let out = new Float64Array(n);
-    for (let k0 = 1; k0 * C.base / n < Math.min(C.base * 0.42, C.hi * 8); k0++) {
-      const f = k0 * C.base / n, a = Math.min(1, (f / C.lo) ** 3) * (f > C.hi ? Math.pow(f / C.hi, -C.roll) : 1), ph = Math.PI * r();
-      if (a < 0.004) continue;
-      for (let k = 0; k < n; k++) out[k] += a * Math.sin(TAU * k0 * k / n + ph);
-    }
+    const C = { ps1: { len: 3136, base: 5000, lo: 110, hi: 520, poles: 2, r: 107 }, ps2: { len: 24024, base: 12000, lo: 35, hi: 170, poles: 3, r: 109 }, n64: { len: 19200, base: 12000, lo: 130, hi: 420, poles: 3, r: 113 } }[engineNow];
+    const n = C.len, r = rng(C.r); let out = new Float64Array(n).map(() => r());
+    const pass = (hz, high) => {
+      const c = 1 - Math.exp(-TAU * hz / C.base), next = new Float64Array(n); let y = 0;
+      for (let k = 0; k < 2 * n; k++) { const x = out[k % n]; y += c * (x - y); if (k >= n) next[k - n] = high ? x - y : y; }
+      out = next;
+    };
+    for (let i = 0; i < 3; i++) pass(C.lo, true);
+    for (let i = 0; i < C.poles; i++) pass(C.hi, false);
     const half = Math.round(C.base * 0.02);
     for (let pass = 0; pass < 4; pass++) {
       let sum = 0; const lvl = new Float64Array(n);
@@ -1778,7 +1781,7 @@
   // power (1 to 4) is what the player has earned: each level hits a little harder, and the top two add a blast of air.
   // The answer to a hit: the hull bursts, then one of the scape's own endings, never the same one twice running. Nebula's
   // are a wreck coming apart, Deep space's slow and heavy, Crystal's breaking glass.
-  const CALL = 0.58, REPLY = 0.42, BESIDE = 0.28;   // the gun; the answer; an extra ship caught beside the target
+  const CALL = 0.58, REPLY = { nebula: 0.26, deep: 0.42, crystal: 0.25 }, BESIDE = { nebula: 0.18, deep: 0.28, crystal: 0.17 };   // the gun; the answer; an extra ship caught beside the target
   const ENDINGS = {
     nebula: { speed: [0.7, 1.05], vol: 2600, ends: [
       () => {},
@@ -1801,16 +1804,16 @@
   };
   // The ship's engine while the player flies: a soft idle that opens up with speed. It has revs of its own that ease after
   // the ship's speed, so it spools up and settles instead of jumping. The rush gets fuller and brighter as the same loop
-  // comes in at faster rates, with one steady hum on the chord's bass in it: warm and forward in Nebula, barely there in Crystal
-  // (a clear note held that long gets annoying), and deep and smooth in Deep space, where the engine rings out into the
+  // comes in at faster rates, with one steady hum on the chord's bass in it: warm and forward in Nebula, a soft low whirr in Crystal
+  // (a clear high note held that long gets annoying, and so does hiss), and deep and smooth in Deep space, where the engine rings out into the
   // reverb (far) as if the space around it had no end. Nothing throbs and no two voices share a
   // note, so nothing wobbles.
-  // idle: the level at rest, against 1 at full speed. rush: [rate, level, how much of it is there at rest]. hum: [[wave, octave, level]].
+  // idle: the level at rest, against 1 at full speed. rush: [rate, level, how much of it is there at rest]. hum: [[wave, octave, level, how much is there at rest (all of it if left out)]].
   const MOTOR_GAIN = 0.6;   // the whole engine's level: it sits well behind the gun and the music
   const MOTOR = {
     nebula: { up: 380, down: 750, idle: 0.3, rush: [[1, 560, 0.8], [1.6, 380, 0.15], [2.4, 170, 0]], hum: [['tri', 2, 300]] },
     deep: { up: 520, down: 1000, idle: 0.33, rush: [[1, 480, 1], [1.6, 300, 0.1]], hum: [['warm', 1, 330], ['warm', 2, 190]], far: true },
-    crystal: { up: 320, down: 650, idle: 0.46, rush: [[1, 640, 0.8], [1.5, 400, 0.1], [2, 180, 0]], hum: [['tri', 2, 70]] },
+    crystal: { up: 320, down: 650, idle: 0.36, rush: [[1.4, 400, 0.7], [2, 250, 0.1]], hum: [['tri', 2, 260], ['tri', 4, 50]] },
   };
   const eng = { sets: [], state: null, at: -1e9, x: 0.5, revs: 0, timer: null, last: 0 };
   const motorReset = () => { eng.sets = []; eng.state = null; if (eng.timer) clearInterval(eng.timer); eng.timer = null; eng.revs = 0; };
@@ -1836,7 +1839,7 @@
     if (st && !eng.sets.some(s => !s.out && !s.hum)) eng.sets.push({ key: rushKey, hum: false, level: 0, voices: f.rush.flatMap(([rate, vol, rest]) => motorVoice('motor', 100 * rate, vol, rest, f.far)) });
     if (st && !eng.sets.some(s => !s.out && s.hum)) {
       const cents = recFor(bank[ACT]['ping_' + st.ship] ? st.ship : 'protector').cents;
-      eng.sets.push({ key: humKey, hum: true, level: 0, voices: f.hum.flatMap(([inst, oct, vol]) => motorVoice(inst, bassHz() * oct * Math.pow(2, cents / 1200), vol * (TIMBRE_GAIN[inst] || 1), 1, f.far)) });
+      eng.sets.push({ key: humKey, hum: true, level: 0, voices: f.hum.flatMap(([inst, oct, vol, rest = 1]) => motorVoice(inst, bassHz() * oct * Math.pow(2, cents / 1200), vol * (TIMBRE_GAIN[inst] || 1), rest, f.far)) });
     }
     const revs = smooth(eng.revs), body = f.idle + (1 - f.idle) * revs, [l, r] = pan(eng.x), list = [];
     for (const s of eng.sets) {
@@ -1859,7 +1862,7 @@
   }
   let lastEnd = -1;
   function burstAnswer(x, at) {
-    const f = ENDINGS[mix.scape] || ENDINGS.nebula, g = REPLY * mix.explosions * (GUN_GAIN[mix.scape] || 1) * jitterLevel();
+    const f = ENDINGS[mix.scape] || ENDINGS.nebula, g = REPLY[mix.scape] * mix.explosions * (GUN_GAIN[mix.scape] || 1) * jitterLevel();
     smp('burst', f.onBass ? bassHz() / 55 * jitterTune() : f.speed[0] + (f.speed[1] - f.speed[0]) * Math.random(), { x, vol: f.vol * g, fixed: true, delayMs: at });
     let i = Math.floor(Math.random() * f.ends.length);
     if (i === lastEnd) i = (i + 1 + Math.floor(Math.random() * (f.ends.length - 1))) % f.ends.length;
@@ -1911,7 +1914,7 @@
     if (o.miss || o.body) return;
     tapEv({ kind: 'shot', domain, shot: o.kind || 'single' });
     const v = familyVoice(domain, true, o.side || 1);
-    const shipTune = Math.pow(2, recFor(ship).cents / 1200), part = o.gunner ? REPLY : o.beside ? BESIDE : 1;
+    const shipTune = Math.pow(2, recFor(ship).cents / 1200), part = o.gunner ? REPLY[mix.scape] : o.beside ? BESIDE[mix.scape] : 1;
     const fire = (delay, hz, x, scale) => {
       const note = { core: ACT, inst, hz: hz * shipTune * jitterTune(), x, lenMs: 750, delayMs: delay + (part < 1 ? HIT_MS : 0),
         vol: 1200 * mix.shots * scale * part * jitterLevel(), reverb: true, prio: 2, tilt: true, ...HOLD };
@@ -1978,7 +1981,7 @@
     const v = familyVoice(domain, true, side || 1);
     const variant = 'boom' + Math.floor(Math.random() * 3);
     play({ core: ACT, inst: variant, hz: 110 * Math.pow(2, v.rootSemi / 12) * v.tune * jitterTune(), x: xFrac, lenMs: 1600, delayMs: mine && !landed ? HIT_MS : 0,
-           vol: 2250 * mix.explosions * (BOOM_TRIM[mix.scape] || 1) * (mine ? (mine === 2 ? BESIDE : REPLY) : 1) * jitterLevel(), reverb: true, prio: 2, ...HOLD });
+           vol: 2250 * mix.explosions * (BOOM_TRIM[mix.scape] || 1) * (mine ? (mine === 2 ? BESIDE : REPLY)[mix.scape] : 1) * jitterLevel(), reverb: true, prio: 2, ...HOLD });
   }
 
   // ── System sounds ──────────────────────────────────────────────────────
@@ -2188,19 +2191,20 @@
         }
         chatter(37, Math.max(3, Math.floor(300 / v.chat)), { x, vol: 230, delayMs: 900 });
         break;
-      case 'gunUp':
+      case 'gunUp': {
+        const q = mix.scape === 'crystal' ? 0.6 : 1;   // Crystal's chimes carry further
         // Gunner mode, a level earned: the gun charges and locks in, on the chord's own notes.
-        smp('charge', 1.6, { x, vol: 1500 });
-        (GUN_RIFF[chord] || GUN_RIFF.home).slice(0, 2).concat(5).forEach((st, k) => tone({ hz: scaleHz(st + 5), x, delayMs: 40 + k * 70, lenMs: 90, vol: 1650, ...adsr(1, 9, v.ring) }));
-        smp('clunk', onBass('clunk', 1.2), { x, vol: 1300, delayMs: 230 });
-        break;
+        smp('charge', 1.6, { x, vol: 700 * q });
+        (GUN_RIFF[chord] || GUN_RIFF.home).slice(0, 2).concat(5).forEach((st, k) => tone({ hz: scaleHz(st + 5), x, delayMs: 40 + k * 70, lenMs: 90, vol: 780 * q, ...adsr(1, 9, v.ring) }));
+        smp('clunk', onBass('clunk', 1.2), { x, vol: 620 * q, delayMs: 230 });
+        break; }
       case 'gunStreak': {
         // Gunner mode, hits in a row without a miss: the targeting computer locks on. Longer streaks add a brass salute
         // on the chord: two notes, then three with the low end under them.
-        const run = GUN_TONES[chord] || GUN_TONES.home, at = o.delayMs || 0;
-        pitched('lock', run[0] + 5, { x, vol: 2000, delayMs: at });
-        if (o.n > 1) run.slice(0, o.n).forEach((st, k) => pitched('horn', st, { x: x + (k - 1) * 0.12, vol: 1550, delayMs: at + 200 + k * 110 }));
-        if (o.n > 2) sub({ x, oct: 1, lenMs: 420, vol: 1700, decay: 13, delayMs: at + 420 });
+        const run = GUN_TONES[chord] || GUN_TONES.home, at = o.delayMs || 0, q = mix.scape === 'crystal' ? 0.8 : 1;
+        pitched('lock', run[0] + 5, { x, vol: 1200 * q, delayMs: at });
+        if (o.n > 1) run.slice(0, o.n).forEach((st, k) => pitched('horn', st, { x: x + (k - 1) * 0.12, vol: 950 * q, delayMs: at + 200 + k * 110 }));
+        if (o.n > 2) sub({ x, oct: 1, lenMs: 420, vol: 1050 * q, decay: 13, delayMs: at + 420 });
         break; }
       case 'gunBump':
         // Gunner mode, flying into one: hull on hull, a heavy clang with the enemy bursting against it.

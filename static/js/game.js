@@ -816,8 +816,10 @@
   const GUNNER_THRUST_MS = 55, GUNNER_COAST_MS = 85, GUNNER_CHASE_MS = 110;   // how fast it gets going, drifts to rest, and follows a drag
   const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'fire' };
   const GUNNER_FLAME_UP_MS = 130, GUNNER_FLAME_DOWN_MS = 320, GUNNER_FLAME_GROW = 1.1;   // the engine flames grow faster than they settle
+  const GUNNER_SHOW_MS = 5000, GUNNER_FADE_MS = 1000;   // how long the power bar and the key hint stay up
   const gunner = {
-    flying: false, boost: 0, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, y: 0, vy: 0, dirY: 0, heldMsY: 0, firedAt: -Infinity, power: 1, gun: 1, charge: 0, streak: 0, streakAt: -Infinity, streakText: '', holdAt: 0, hurtAt: -Infinity, hurtText: '', upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
+    flying: false, parked: false, flyAt: -Infinity,   // parked: a window is open, and the autopilot covers from where the player left the ship
+    boost: 0, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, y: 0, vy: 0, dirY: 0, heldMsY: 0, firedAt: -Infinity, power: 1, gun: 1, charge: 0, streak: 0, streakAt: -Infinity, streakText: '', holdAt: 0, hurtAt: -Infinity, hurtText: '', upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
     keys: new Set(), tapped: false,   // tapped: a fire key went down since the last frame
     drag: null, steering: false, goalX: 0, goalY: 0, swallowClick: false,
   };
@@ -896,12 +898,13 @@
     if (gunner.drag && !gunner.steering && t - gunner.drag.at > GUNNER_HOLD_MS) _gunnerGrab();
     if (gunner.keys.size || gunner.steering) gunner.inputAt = t;
     else if (gunner.flying && !P1.entities.some(e => e.type === 'blocked' && e.y >= 0)) gunner.inputAt += dt;   // nothing to shoot: the clock waits
-    const wasFlying = gunner.flying;
+    const wasFlying = gunner.flying, wasParked = gunner.parked;
+    gunner.parked = gunnerMode && windowOpen && (wasFlying || wasParked) && shipPowerState === 'up' && P1.warpState === 'none';
     gunner.flying = gunnerMode && !windowOpen && shipPowerState === 'up' && P1.warpState === 'none' && t - gunner.inputAt < GUNNER_IDLE_MS;
     const tapped = gunner.tapped;
     gunner.tapped = false;
     if (!gunner.flying) { gunner.holdAt = 0; if (wasFlying && !windowOpen) gunner.endedAt = t; return; }
-    if (!wasFlying) { gunner.x = P1.shipX; gunner.vx = 0; gunner.dir = 0; gunner.y = P1.shipY; gunner.vy = 0; gunner.dirY = 0; }
+    if (!wasFlying) { if (!wasParked) gunner.flyAt = t; gunner.x = P1.shipX; gunner.vx = 0; gunner.dir = 0; gunner.y = P1.shipY; gunner.vy = 0; gunner.dirY = 0; }
     // The longer a key is held the faster the ship goes; turning starts over, and letting go lets it drift to rest.
     // A drag flies the same way: the ship heads for the pointer with its own weight and top speed.
     const dir = gunner.steering ? 0 : _gunnerHeld('right') - _gunnerHeld('left');
@@ -1021,19 +1024,23 @@
     ctx.textAlign = 'center';
     const hint = _lastPtrType === 'touch' || _coarsePointer.matches ? 'HOLD AND DRAG TO FLY' : 'ARROWS OR WASD: MOVE   SPACE: FIRE';
     if (gunner.flying) {
-      // Gun power: one bar per level, the next one filling as it charges.
+      // Gun power: one bar per level, the next one filling as it charges. It shows when the player takes over and when
+      // something happens (a level, a streak, a hit taken), then fades so the sky stays clear.
+      const shown = from => Math.max(0, Math.min(1, (GUNNER_SHOW_MS + GUNNER_FADE_MS - (t - from)) / GUNNER_FADE_MS));
+      const bar = shown(Math.max(gunner.flyAt, gunner.upAt, gunner.hurtAt, gunner.streakAt)), hintA = shown(gunner.flyAt);
+      if (bar <= 0) { ctx.restore(); return; }
       const INK = GUNNER_INK, bw = 34, gap = 6, bh = 7, y = 24 + safeTop, x0 = midX - (bw * 4 + gap * 3) / 2;
       const hurt = t - gunner.hurtAt < 1600, up = t - gunner.upAt < 1600;
       for (let i = 0; i < 4; i++) {
         const x = Math.round(x0 + i * (bw + gap)), fill = i < gunner.power ? 1 : i === gunner.power ? gunner.charge / GUNNER_CHARGE[i - 1] : 0;
-        ctx.fillStyle = 'rgba(140,160,190,0.22)'; ctx.fillRect(x, y, bw, bh);
+        ctx.globalAlpha = bar; ctx.fillStyle = 'rgba(140,160,190,0.22)'; ctx.fillRect(x, y, bw, bh);
         ctx.fillStyle = hurt && Math.floor((t - gunner.hurtAt) / 120) % 2 === 0 ? '#ff4040' : INK[gunner.power - 1];
-        ctx.globalAlpha = i < gunner.power ? 0.95 : 0.5; ctx.fillRect(x, y, Math.round(bw * fill), bh); ctx.globalAlpha = 1;
+        ctx.globalAlpha = (i < gunner.power ? 0.95 : 0.5) * bar; ctx.fillRect(x, y, Math.round(bw * fill), bh); ctx.globalAlpha = 1;
       }
       if (hurt) line(gunner.hurtText, 9, 50 + safeTop, 'rgba(255,90,80,0.95)');
       else if (t - gunner.streakAt < 2200) line(gunner.streakText, 9, 50 + safeTop, gunner.streakInk);
       else if (up) line(['', '', 'DOUBLE SHOT', 'BEAM', shipGuns(P1.currentShip).fire.seeker.length ? 'SEEKERS' : 'FULL POWER'][gunner.power], 9, 50 + safeTop, INK[gunner.power - 1]);
-      else if (gunner.power === 1 && gunner.charge === 0) line(hint, 9, 50 + safeTop, 'rgba(175,200,238,0.65)');
+      else if (gunner.power === 1 && gunner.charge === 0 && hintA > 0) line(hint, 9, 50 + safeTop, `rgba(175,200,238,${0.65 * hintA})`);
     } else {
       line(gunner.endedAt > gunner.hintAt ? 'AUTOPILOT' : 'GUNNER MODE', 12, 34 + safeTop, `rgba(215,225,248,${0.85 * a})`);
       line(hint, 9, 56 + safeTop, `rgba(175,200,238,${0.65 * a})`);
@@ -1276,7 +1283,7 @@
     } else if (gunner.flying) {
       goalX = gunner.x; goalXLerp = 1;   // gunner.x already carries the ship's momentum
     } else {
-      goalX = targeted ? _freeCX + Math.max(-80, Math.min(80, targeted.x - _freeCX)) : _freeCX + passiveDrift + idleDrift;
+      goalX = gunner.parked ? gunner.x : targeted ? _freeCX + Math.max(-80, Math.min(80, targeted.x - _freeCX)) : _freeCX + passiveDrift + idleDrift;
       goalXLerp = 0.0038;
     }
     P1.shipX += (goalX - P1.shipX) * Math.min(1, goalXLerp * dt);
@@ -1297,7 +1304,7 @@
       goalYLerp = 0.0008;
     }
     if (gunner.flying) P1.shipY = gunner.y;   // the player holds the height too
-    else P1.shipY += (goalY - P1.shipY) * Math.min(1, goalYLerp * dt);
+    else if (!gunner.parked) P1.shipY += (goalY - P1.shipY) * Math.min(1, goalYLerp * dt);
 
     // Support drone state machine - flanks the ship elevated and to one side, fires missiles
     const droneHoverX = P1.shipX + drone.side * 110;
@@ -3835,7 +3842,7 @@
     canvas.style.zIndex = '15';   // ensure it's above the dash when entering
     document.body.classList.add('pihole-mode');
     if (window._startZenFade) window._startZenFade(true);
-    _gunnerRelease(); gunner.flying = false; gunner.inputAt = -Infinity;
+    _gunnerRelease(); gunner.flying = gunner.parked = false; gunner.inputAt = -Infinity;
     P1.entities.length = 0; P1.lasers.length = 0; explosions.length = 0; P1.queue.length = 0;
     P2.entities.length = 0; P2.lasers.length = 0; P2.queue.length = 0;
     domainFragments.length = 0; debris.length = 0; chainRings.length = 0;
