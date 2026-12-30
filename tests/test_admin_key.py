@@ -301,6 +301,52 @@ def test_the_miss_table_stays_bounded(admin_app):
     assert len(admin._misses) <= 4097
 
 
+def _cookie_parts(header):
+    first, *rest = [x.strip().lower() for x in header.split(";")]
+    return first.split("=")[0], sorted(x for x in rest if not x.startswith("expires="))
+
+
+@pytest.mark.parametrize("scheme, secure", [("http", []), ("https", ["secure"])])
+def test_the_cookie_word_for_word(admin_app, scheme, secure):
+    """Lock has to name the cookie exactly as unlock set it, or a browser keeps the old one."""
+    name = admin_app._admin.COOKIE
+    with TestClient(admin_app.app, base_url=f"{scheme}://testserver") as c:
+        assert _cookie_parts(unlock(c).headers["set-cookie"]) == \
+            (name, sorted(["httponly", "max-age=34560000", "path=/", "samesite=lax", *secure]))
+        assert _cookie_parts(c.post("/api/admin/lock").headers["set-cookie"]) == \
+            (name, sorted(["httponly", "max-age=0", "path=/", "samesite=lax", *secure]))
+
+
+def test_refusals_word_for_word(admin_app, tmp_path):
+    slow_down = {"error": "too many wrong keys; try again in a few minutes"}
+    with TestClient(admin_app.app) as c:
+        with patch.object(admin_app._admin, "blocked", return_value=True):
+            assert unlock(c).json() == slow_down
+        with patch.object(admin_app._admin, "blocked", side_effect=[False, True]):     # used up while the body arrived
+            r = unlock(c)
+            assert r.status_code == 429 and r.json() == slow_down
+
+
+def test_no_key_set_word_for_word(tmp_path):
+    app = build(tmp_path, **LOCKED_UP)
+    with TestClient(app.app) as c:
+        assert unlock(c).json() == {"error": "no admin key is set"}
+
+
+def test_wrong_keys_pause_only_the_address_that_sent_them(admin_app):
+    with TestClient(admin_app.app, client=("10.0.0.1", 5000)) as c:
+        for _ in range(admin_app._admin.PER_ADDRESS):
+            assert unlock(c, "wrong wrong wrong").status_code == 403
+        assert unlock(c).status_code == 429
+        c._transport.client = ("10.0.0.2", 5000)
+        assert unlock(c).status_code == 200
+
+
+def test_a_browser_with_no_cookie_or_an_empty_one_is_locked(admin_app):
+    admin = admin_app._admin
+    assert not admin.is_admin({}) and not admin.is_admin({admin.COOKIE: ""}) and not admin.is_admin({admin.COOKIE: "XXXX"})
+
+
 # ── Scans and the live stream follow the browser ─────────────────────────────
 
 # One client per test here: scans share asyncio objects that belong to one running app.

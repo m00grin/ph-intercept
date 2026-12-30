@@ -507,3 +507,33 @@ async def test_player_2_adguard_needs_a_password(tmp_path):
     side = Side("adguard", 2, tmp_path)
     side.module.ADGUARD2_PASSWORD = ""
     assert "PASSWORD is not set" in await side.module.p2_config_error(None)
+
+
+@pytest.mark.parametrize("side", [1, 2])
+@pytest.mark.parametrize("change", ["toggle", "gravity"])
+def test_a_change_makes_that_sides_next_read_new_and_leaves_the_other(tmp_path, side, change):
+    """Blocking turned off, or lists updated, shows at once: never the numbers read just before it."""
+    app = build(tmp_path)
+    reads = {1: 0, 2: 0}
+
+    def reader(n):
+        async def read(_client):
+            reads[n] += 1
+            return {"queries": reads[n]}
+        return read
+
+    async def done(*_a):
+        return {"success": True}
+    with TestClient(app.app) as c, \
+            patch.multiple(app, TWO_PLAYER_LOCAL_CONFIGURED=True, _http_client2=object(), _STATS_FRESH=60.0,
+                           get_stats=reader(1), get_p2_stats=reader(2), toggle_blocking=done, toggle_p2_blocking=done,
+                           trigger_filter_update=done, trigger_p2_gravity_update=done):
+        paths = {1: "/api/pihole", 2: "/api/pihole2"}
+        for n in (1, 2, 1, 2):
+            assert c.get(f"{paths[n]}/stats").json()["queries"] == 1
+        route = "/toggle" if change == "toggle" else next(
+            r.path[len(paths[side]):] for r in app.app.routes if r.path.startswith(paths[side] + "/") and "gravity" in r.path)
+        assert c.post(paths[side] + route, json={"enable": False}).json() == {"success": True}
+        for n in (1, 2):
+            assert c.get(f"{paths[n]}/stats").json()["queries"] == (2 if n == side else 1)
+        app._http_client2 = None
