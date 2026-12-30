@@ -516,7 +516,7 @@
   // in the same range (and a whole number of 16-sample VADPCM frames).
   let CYCLE = 224;
   // Glass's 3rd and 5th harmonics land at 1.2-2 kHz on its usual notes (G4, C5), where hearing is sharpest, and
-  // carried over the chord (Michael, 2026-12-01: "softer glass, mildly", sized to each scape's measured brightness).
+  // carried over the chord (mildly softer glass, sized to each scape's measured brightness).
   // Each console gets its own glass sample, as games shipped their own banks: Crystal (N64, 1-4 kHz zone 16 dB
   // above Deep space's) 3rd -3 dB / 5th -4.5 dB; Nebula (PS1, 9 dB above) -1.7 / -2.5; Deep space (PS2, darkest)
   // -0.5 / -0.75. Was [[1, 1], [3, 0.18], [5, 0.06]] on all three.
@@ -641,7 +641,7 @@
   const PS2_SAMPLES = 0x5000, PS2_SAMPLE_END = 0x1C0000;
   // The reverb sends. The PS1 has one mask (EON); the SPU2 gates each side (VMIXEL, VMIXER), and here both sides
   // carry the same voices, as Sony's library sets them. (A/B tried 2026-12-01: cross-fed sides, other rooms, depths,
-  // pad variants, stereo and Haas pairs, recycled tails; Michael kept Space, normal depth, normal sends.)
+  // pad variants, stereo and Haas pairs, recycled tails; Space at normal depth with normal sends won.)
   function sendList(core) {
     if (engineNow !== 'ps2') return [[A.EON0, eon[core] & 0xFFFF], [A.EON1, eon[core] >>> 16]];
     const M = 0x1F900000 + core * 0x400, e = eon[core];
@@ -727,9 +727,9 @@
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
     // long eight-second ensemble instruments that only its 2 MB sound memory makes room for, under Space
     // Echo on both cores; half as many friendly notes swelling in slowly, enemies an octave down. It uses all
-    // four chords (Michael: D9sus4 is dark and moody enough here). Every query plays a friendly note, an
+    // four chords (D9sus4 is dark and moody enough here). Every query plays a friendly note, an
     // octave lower than the other scapes', as a soft swell (a 2.2 s rise released at 0.9 s, peaking about 8 dB
-    // down: Michael liked it barely there, then wanted it slightly more, so gain 1 instead of 0.75). Under the
+    // down: barely there, but there, so gain 1 instead of 0.75). Under the
     // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
     // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
     // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
@@ -742,14 +742,14 @@
     crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 24000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, calm: { low: [14000, 40000], hold: 0.5, rest: 1.2, restTau: 2500, fatigue: [14000, 20000] }, bedCeil: 300, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 12, subLevel: 0.8, fatigue: [30000, 20000],
                arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.6, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
-               // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
+               // PlayStation moods don't have (livelier, brighter, more its own).
                sparkle: { gain: 0.35, lenMs: 260 },
-               enemyGain: 0.84, // its enemies' notes 1.5 dB down (Michael, 2026-12-30: a tiny bit too loud)
-               // Light: a lighter bed and ring-out than the PlayStation moods (Michael, 2026-12-03: Crystal's drone
-               // too dark and droney). The felt sub at this share, the away bass and colour voices in glass instead of
+               enemyGain: 0.84, // its enemies' notes 1.5 dB down (they sat a touch loud)
+               // Light: a lighter bed and ring-out than the PlayStation moods (its
+               // drone came out too dark). The felt sub at this share, the away bass and colour voices in glass instead of
                // pad, and friendlies never more than an octave down.
                // The away bass in warm, not glass: glass's 5th partial put a held tone at 437 Hz over F2 (the last of
-               // Crystal's drone, 2026-12-18); warm has none.
+               // Crystal's drone); warm has none.
                light: { sub: 0.5, low: 'glass', bass: 'warm', minReg: -12 },
                mix: { ambienceRoom: 'studio_medium', ambienceWash: 0.3, actionRoom: 'studio_small', actionWash: 0.12, tilt: -0.5 } },
   };
@@ -791,16 +791,16 @@
   const STAGE = 2;
   let chainOn = false;
   // Each scape's sub bass, below about 75 Hz, comes down this much (spu-worklet.js), and the whole mix takes a little of
-  // that room back: the same for every scape, so they stay matched (Michael, 2026-12-30).
+  // that room back: the same for every scape, so they stay matched.
   const BASS_DB = { nebula: -2, deep: -3, crystal: -3.2 }, BASS_BACK_DB = 0.5;
   // Per-scape level trim on the master: Deep space's chain made it 1.7 dB louder, and every-query friendlies at
   // gain 1 another 2.4 LU (-22.3 vs -24.7 LUFS on the recorded traffic), so it plays at its earlier loudness.
   const CHAIN_TRIM_DB = { deep: -4.1 };
   // Loudness per scape and per mode (both sides, enemies only, friendlies only), in dB on the master, matched BY EAR
-  // (Michael, 2026-12-01): every one has the same loudness above 150 Hz (BS.1770 after a 4th-order Butterworth
+  // Every one has the same loudness above 150 Hz (BS.1770 after a 4th-order Butterworth
   // high-pass at 150 Hz, what ears at normal levels, earbuds, and small speakers mostly hear) as Nebula with both
   // sides on, which stays at -24 LUFS full range. Plain LUFS counts bass almost fully, so Deep space, with 39% of its
-  // energy below 120 Hz, sounded quieter at the same LUFS. The standard since 2026-12-14 (Michael: "keep traffic match"):
+  // energy below 120 Hz, sounded quieter at the same LUFS. The standard:
   // each mood and mode, averaged over light, typical, and busy traffic (20, 86, and 270 allowed a minute, 5 min each,
   // paced like the game: one ship every 130 ms, shot and exploding 3.4 s after it appears), matches Nebula's by-ear
   // level in the same mode as dialed at sound v150. Deep space enemies-only sits 0.6 dB under it, trimmed for peaks.
@@ -938,7 +938,7 @@
   // (2026-12-13): Deep space's sat 4.7 dB and Crystal's 0.8 dB under Nebula's while their enemies matched, so the
   // layer comes up rather than the whole mix (whose peaks are the enemy arrivals).
   const AMB_TRIM_DB = { deep: 3, crystal: 0.8 };
-  const AMB_ALL_DB = -1.5; // and all of them a little lower (Michael, 2026-12-30)
+  const AMB_ALL_DB = -1.5; // and all of them a little lower
   const ambTrim = () => Math.pow(10, ((AMB_TRIM_DB[mix.scape] || 0) + AMB_ALL_DB) / 20);
   const TIMBRE_GAIN = { sine: 1, tri: 1.2, square: 0.89, saw: 0.956, pluck: 1.24, bell: 0.76, specsq: 0.75, speccustom: 1.19, pad: 1.04, glass: 0.86, warm: 0.97,
     // ship pings, matched by perceived loudness (each ship's overtone recipe differs)
@@ -946,7 +946,7 @@
   // Pitch tilt in dB per octave above 220 Hz, measured so every note of a timbre lands at the same
   // perceived (K-weighted) loudness.
   const tiltGain = (hz, tilt = mix.tilt) => Math.pow(10, (tilt * Math.log2(Math.max(hz, 1) / 220)) / 20);
-  // The chord's top (Michael, 2026-12-01: tones that carry): chord and friendly notes above A4 ease off 4 dB per
+  // The chord's top: chord and friendly notes above A4 ease off 4 dB per
   // octave (C5 -1, G5 -3.3, C6 -5 dB). A pad's 2nd harmonic on C5-G5 lands at 1-1.6 kHz, where hearing is sharpest
   // and nothing else in these dark mixes lives, so it hung in the air. Voice volume only, like the tilt: no filter.
   const TOP_SHOULDER_DB = 4;
@@ -1029,7 +1029,7 @@
     const sp = scape().sparkle;
     if (!sp) return;
     // Only if the octave fits the pitch register (on its own sample or an octave-up one): past it the note is
-    // capped and plays flat (Michael heard flat baddies popping in; 8 capped notes in 3 min of real traffic).
+    // capped and plays flat (8 capped notes in 3 min of real traffic).
     const b = bank[o.core], hz = o.hz * 2;
     if (![o.inst, o.inst + '_hi', o.inst + '_hi2'].some(k => b[k] && hz / b[k].hz * 0x1000 <= 0x3FFF)) return;
     // 30 ms after the note: the same glassy edge, but its attack no longer lands on the note's (the two attacks
@@ -1114,7 +1114,7 @@
                reverb: true, tilt: true, steady: true, follow,
                adsr1: ((sc.attack + v.fl.attack) << 10) | ((sc.attackStep || 0) << 8) | 0xFF, adsr2: (1 << 15) | (1 << 14) | (14 << 8) | ((sc.sustainStep ?? 2) << 6) | (1 << 5) | rel };
         // Soft-note fatigue (busy owners re-sound the same notes every few seconds, and their tails overlapped into a
-        // held mid-high tone: Michael, 2026-12-18). Each repeat of a pitch within 6 s plays 3 dB softer (down to 9 dB);
+        // held mid-high tone). Each repeat of a pitch within 6 s plays 3 dB softer (down to 9 dB);
         // a pitch heard without a break (gaps under its tail) for 12 s rests for 15 s. The query still feeds the chord.
         const nowF = performance.now(), m = Math.round(12 * Math.log2(note.hz / 440)), F = SOFT_FATIGUE;
         if ((softRest.get(m) || 0) > nowF) continue;
@@ -1164,10 +1164,9 @@
   // F is Fmaj13, over D D9sus4, over B-flat Bbmaj13#11). Home is today's chord, untouched. A chord
   // follows the home-centred cycle below, changes only in a lull (or a minute past its hold), crossfades over about
   // 10 s, and goes home after 5 minutes away, so long unchanging stretches stay the norm.
-  // G was dropped (Michael: "just sounds like a chord", not spacey).
-  // C was dropped too (Michael: too much "this is a chord" next to home).
+  // G was dropped (plain, not spacey), and C too (too bright a change next to home).
   // Bb was dropped as well: its root sits a half-step above every A in the scale, so low and mid
-  // voices rubbed (Michael heard it as weird and dissonant).
+  // voices rubbed.
   const CHORDS = { home: 0, F: -4, D: 5, E: 7 };
   const DEVICE_CHORDS = ['home', 'F', 'D', 'E'];
   // What each one really is: the domain notes (A, C, D, E, G) over that bass.
@@ -1175,12 +1174,12 @@
   const noteName = hz => { const m = Math.round(69 + 12 * Math.log2(hz / 440)); return ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'][((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); };
   const chordSub = name => { let hz = 55 * Math.pow(2, CHORDS[name] / 12); while (hz >= 80) hz /= 2; while (hz < 40) hz *= 2; return hz; };
   const devices = new Map();
-  // Each mood starts on its own chord, so switching to it is heard at once (Michael, 2026-12-03, to test):
-  // Nebula on Am7(11), Deep space on Em7b6(11), Crystal on Fmaj13 (D9sus4 tried 2026-12-04, Fmaj13 won). A mood switch carries the chord that was
+  // Each mood starts on its own chord, so switching to it is heard at once:
+  // Nebula on Am7(11), Deep space on Em7b6(11), Crystal on Fmaj13 (D9sus4 was tried, Fmaj13 won). A mood switch carries the chord that was
   // playing over to the new chip, then changes to the new mood's chord the usual gentle way.
   const startChordOf = () => scape().startChord || 'home';
-  // Chord holds: away 4-7 min, home 5-8, each mood shortening both by its chordSooner (Michael, 2026-12-03:
-  // Nebula a minute sooner, Crystal two).
+  // Chord holds: away 4-7 min, home 5-8, each mood shortening both by its chordSooner
+  // (Nebula a minute sooner, Crystal two).
   const holdFor = (c, nowMs) => (c === 'home' ? 300000 : 240000) - (scape().chordSooner || 0) + fnv1a(String(Math.floor(nowMs))) % 180000;
   let carryChord = null, chordMoveSeq = 0;
   function moveToStartChord() {
@@ -1232,7 +1231,7 @@
   // How each mood's chord moves: how long an owner's voice holds before resting, how long it rests, how
   // slowly a resting voice fades (time constant), and how far down it must fade before its owner can come
   // back. Each owner keeps its own place in the range (hf, rf), so voices don't all turn over together.
-  // Nebula moves a little and stays soft, Deep space is the slowest, Crystal moves the most (Michael, 2026-12-03).
+  // Nebula moves a little and stays soft, Deep space is the slowest, Crystal moves the most.
   // (Nebula keeps the 12-20 s hold: 10-16 s pushed its busy-traffic loudest 3 s up 2.8 dB.)
   const BED_DEFAULT = { hold: [12000, 8000], rest: [12000, 8000], restTau: 6000, back: 0.015 };
   // Note fatigue: owners share the pentatonic notes, so as one voice rests another owner (or a companion) on the
@@ -1281,8 +1280,8 @@
     noteTired.set(worst, nowMs + fatigueOf()[1]); noteRuns.delete(worst);
   }
   // The friendlies are the music: a chord voice never lands a whole step (or less) from another chord voice
-  // under RUB_TOP, in every mood, at every traffic level (Michael, 2026-12-14: "the hanging dissonance is the worst
-  // part about the sound right now"). Voices placed in the same pass count, not only ones already sounding.
+  // under RUB_TOP, in every mood, at every traffic level: a dissonance left
+  // hanging is the first thing an ear picks out. Voices placed in the same pass count, not only ones already sounding.
   const RUB_TOP = 523;
   const rubs = (a, b) => Math.min(a, b) < RUB_TOP && (c => c > 0.5 && c < 2.5)(Math.abs(12 * Math.log2(a / b)));
   // A friendly note is its owner's own pitch and never moves, so when it lands a whole step (or less) from a chord
@@ -1331,7 +1330,7 @@
     // Friendlies off: the chord fades out (and the ambience chip goes to sleep once it's silent).
     // An owner whose rest is over but whose last voice is still fading out sits this pass out, so a rest
     // is a real breath: without it, a slow fade outlasting the rest carried the same tone on for minutes.
-    // Always, in every mood (Michael, 2026-12-03: single notes droned on too long in all three; one voice held
+    // Always, in every mood (single notes droned on too long in all three; one voice held
     // for over 3 minutes because a rest never got low before its owner came back). The voice only has to reach its
     // mood's floor (bed.back), not silence, so a rest dips low without the chord going quiet.
     const fading = new Set(); for (const sl of slots) if (sl.key && sl.resting && !sl.key.includes('#') && sl.level >= bedOf().back) fading.add(sl.key);
@@ -1371,7 +1370,7 @@
     }
     // A felt foundation for good headphones and speakers: a soft sine an octave or two below the
     // busiest owner's note (40 to 100 Hz), at a low level. It rests and returns with its owner.
-    // subLevel sets how much room the felt sines take in each mood's mix (Michael, 2026-12-10: still
+    // subLevel sets how much room the felt sines take in each mood's mix (still
     // there on big systems and headphones, a little less of the mix, Deep space most).
     const subLv = scape().subLevel ?? 1, calm = calmNow();
     if (ranked.length) {
@@ -1402,7 +1401,7 @@
         // so a long away stretch moves instead of droning on one held tone.
         const bassKey = `chord#bass@${chord}`, others = slots.filter(sl => sl.key && sl.key !== bassKey && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
         // bassBreath: true is about 60 s on in 90; a mood can set its own [on, cycle] (Deep space breathes sooner:
-        // its low E sat under the whole first minute, Michael: "what it sits on so often is just.. not cool").
+        // its low E sat under the whole first minute).
         const bb = calm ? calm.low : scape().bassBreath, [bOn, bCyc] = Array.isArray(bb) ? bb : [60000, 90000];
         // (A mood with its own [on, cycle] breathes even over a thin chord: Deep space's bass held on through it.)
         if (!breathOut && (!bb || (now - chordSince) % bCyc < bOn || (others < 2 && !Array.isArray(bb)))) want.set(`chord#bass@${chord}`, { x, inst: lt.bass || lt.low, steps: 0, gain: 0.75, hz: root * 2, sub: true });
@@ -1434,7 +1433,7 @@
       let hz = w.hz || noteHz(w.x, w.steps);
       // Register ceiling (bedCeil): Nebula's and Deep space's held chord voices (owners at up to G4, companions stacked
       // up to G5, the home third at C5) sat in the mid register for 30-75 s, and their pads' overtones were the
-      // mid-high drone (Michael, 2026-12-18: "need to be fucking fixed"). Above the ceiling a voice folds down an
+      // mid-high drone. Above the ceiling a voice folds down an
       // octave; the soft notes on top still carry the high register, briefly.
       if (scape().bedCeil && !w.sub) while (hz > scape().bedCeil) hz /= 2;
       // Unison lock: a voice landing on a note another chord voice is already holding (within half a
@@ -1479,14 +1478,14 @@
   }
   // A chord voice held too long bends to a neighbouring note of the scale and stays there until it rests:
   // Nebula down (after 25 s), Crystal up, quickly (after 14 s). Deep space instead, now and then, drops a
-  // voice a full octave into the sub-bass (Michael, 2026-12-03). Once per audible stretch, one bend at a time,
+  // voice a full octave into the sub-bass. Once per audible stretch, one bend at a time,
   // never the sub or bass, never past the pitch register, and never onto a note that clashes (a semitone,
   // tritone, or major seventh from any voice sounding) or doubles one. The glide is quick in the middle
   // (smootherstep), so the passing pitches go by fast. A bent voice glides home when it returns from a rest.
   let lastBendAt = -1e9;
   const pitchOf = o => o.bend ? o.bend.to : o.hz;
   // A mood with homeThird fills in a bare home chord. The busiest owners on most networks (Apple, Google, Akamai)
-  // land on G and D, so the home chord was often only fifths, hollow and droning (Michael, 2026-12-13). When the
+  // land on G and D, so the home chord was often only fifths, hollow and droning. When the
   // owners' notes hold no third between them, a soft chord voice adds the scale note that makes one, at least a
   // minor third from every owner note so it never rubs. Owner notes never change. It breathes (14 s on in 40; with its fade, about 25 s heard), so it
   // never becomes the held tone itself.
@@ -1647,8 +1646,8 @@
       if (inst) {
         const dn = sl.driftOf ?? n; // a locked unison drifts with its twin
         // A mood with bedVib moves more: up to that many cents over 12 to 30 s, so a held note never sits as one
-        // steady test tone (Michael, 2026-12-13: Nebula's "single-tone with no vibrato drone"; 2026-12-14, halved
-        // and slowed from 6 cents over 6 to 13 s: "a little too womp wompy").
+        // steady test tone (halved and slowed
+        // from 6 cents over 6 to 13 s, which wobbled too much).
         const vib = scape().bedVib, cents = vib ? vib * Math.sin(2 * Math.PI * t / (12 + dn * 1.3) + dn * 2.1) : 2 * Math.sin(2 * Math.PI * t / (25 + dn * 3.4) + dn * 2.1);
         if (!low) bendCheck(sl, inst, nowMs);
         let hzNow = sl.hz;
@@ -1770,7 +1769,7 @@
   const jitterTune = () => Math.pow(2, ((Math.random() - 0.5) * 16) / 1200);
   const jitterLevel = () => Math.pow(10, ((Math.random() - 0.5) * 1.4) / 20);
   const stepHz = (v, steps) => { const i = v.idx + steps; return 220 * Math.pow(2, (12 * Math.floor(i / 5) + PENTA[i % 5]) / 12) * v.tune; };
-  // How loud shots are in this scape: Deep space's sit 3.2 dB up (Michael, 2026-12-30: too soft, then still too soft).
+  // How loud shots are in this scape: Deep space's sit 3.2 dB up.
   const shotsVol = () => mix.shots * (scape().shotGain || 1);
   function launchBolt(v, lenMs, getX, x0, scale, oct) {
     play({ core: ACT, inst: 'bolt', hz: v.hz * (oct || 1) * jitterTune(), x: x0, lenMs, vol: 800 * (scale || 1) * shotsVol() * jitterLevel(), noBurst: true,
@@ -2072,17 +2071,17 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
         vol: 1200 * shotsVol() * scale * part * jitterLevel(), reverb: true, prio: 2, tilt: true, ...HOLD };
       play(note); sparkle(note);
     };
-    // Upgraded threats' shots sit a little lower (Michael, 2026-12-18): the double's two notes 14 ms apart summed
+    // Upgraded threats' shots sit a little lower: the double's two notes 14 ms apart summed
     // well over a single shot (0.8 each, now 0.55), and the beam's three (0.7, now 0.55).
     if (o.kind === 'double') { fire(0, v.hz, xFrac, 0.55); fire(14, v.hz, xFrac, 0.55); }
     // The beam's three notes sit in the same register as the scape's other shots: stepHz works from the unshifted
     // scale, so it takes the scape's enemy shift too (Deep space plays enemies an octave down; without it the
-    // beam alone rang an octave above every other shot there, Michael: "a tiny bit too playful / bright").
+    // beam alone rang an octave above every other shot there, too playful).
     else if (o.kind === 'beam') [0, 2, 4].forEach((st, i) => fire(i * 9, stepHz(v, st) * Math.pow(2, scape().blockedShift / 12), xFrac + (i - 1) * 0.01, 0.55));
     else if (o.kind === 'seeker' && o.bolts && o.W) {
       // A lone bolt stands with a single shot; a volley's longer tails overlap, so each of its bolts
       // is quieter (they skip the pile-up rule; five together land about 3.5 dB over a single shot).
-      const volley = Math.pow(o.bolts.length, -0.25) * (o.bolts.length > 1 ? 0.84 : 1); // volleys -1.5 dB (Michael: a teeny bit loud)
+      const volley = Math.pow(o.bolts.length, -0.25) * (o.bolts.length > 1 ? 0.84 : 1); // volleys -1.5 dB
       // Bolts alternate between the target's note and its octave: same-pitch bolts launched 30 ms apart
       // partly cancel each other, which made some volleys nearly vanish in flight.
       o.bolts.forEach((bl, bi) => {
@@ -2102,7 +2101,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     // A homing missile lands up to 150 ms off its estimated flight time, so the dart lets go on the real
     // impact (the game marks the missile exploded); the scheduled release is only the backstop.
     const n = play({ core: ACT, inst: 'dart', hz: v.hz * (gun === 2 ? 1 : 0.5) * jitterTune(), x: m.x / W, lenMs: Math.min(1550, (m.dur || 300) + 150),
-           vol: 1130 * shotsVol() * jitterLevel(), reverb: true, prio: 2, tilt: true, follow: () => m.x / W, // 950 -> 1130, +1.5 dB (Michael: the whoosh in flight)
+           vol: 1130 * shotsVol() * jitterLevel(), reverb: true, prio: 2, tilt: true, follow: () => m.x / W, // 950 -> 1130, +1.5 dB
            adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 12 });
     if (n >= 0) {
       const g = gen[ACT][n], born = performance.now();
@@ -2149,8 +2148,8 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     crystal: { soft: 'glass', bleep: 'bleep_bell', shift: 0, rel: 12, air: 1.2, chat: 30, verb: false, ring: 9 },
   };
   const fxv = () => FX[mix.scape] || FX.nebula;
-  // Level trims, measured so each mood's warps and menu sounds land at the same loudness (Michael, 2026-12-18:
-  // the warp too loud, the menus lower and the same across moods). fxGain scales every system sound while it's set.
+  // Level trims, measured so each mood's warps and menu sounds land at the same loudness,
+  // the menus lowest. fxGain scales every system sound while it's set.
   const WARP_GAIN = { nebula: 0.29, deep: 0.17, crystal: 0.42 }, SHIP_GAIN = { nebula: 0.5, deep: 0.4, crystal: 0.6 }, UI_GAIN = { nebula: 0.35, deep: 0.31, crystal: 0.22 };
   const CRT_TRIM = { on: { deep: 0.72, crystal: 1.4 }, off: { deep: 0.73, crystal: 2.5 } };
   let fxGain = 1;
@@ -2262,7 +2261,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
           smp('hiss', 1.6, { x, vol: 550, delayMs: 270, fixed: true });
         }
         break;
-      // Each mood's ship is its own picture (see .claude/SOUND_DESIGN_LANGUAGE.md). Nebula: a small ship in a lit cloud,
+      // Each mood's ship is its own picture. Nebula: a small ship in a lit cloud,
       // soft and close, things breathe out in warm gas and glow. Deep space: a capital ship in the void, every event
       // landing with the hull's thoom, an octave down. Crystal: a ship made of light, quick and dry, glass ticks and
       // glinting dust, nothing heavy and nothing that hangs.
@@ -2566,7 +2565,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     // The Mix panel's rate setting can pretend to be another setup: the context then runs at
     // that rate and the browser converts the result to the real device at the very end.
     // Not during a mood switch: the old chip is still playing then, and opening and closing a throwaway context
-    // beside it can glitch the output (Michael heard a pop going Crystal to Nebula, 2026-12-04). The device
+    // beside it can glitch the output (a pop going Crystal to Nebula). The device
     // rate found when sound came on still holds.
     if (!(switching && audioPath.device)) try { const probe = new AudioContext(); audioPath.device = probe.sampleRate; await probe.close(); } catch {}
     const want = mix.rate === 'auto' ? (audioPath.device || 44100) : +mix.rate;
@@ -2576,7 +2575,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     // N64 instruments are made at 25.6 kHz (a touch brighter than the 22.05 kHz typical of cartridge banks,
     // so enemy pops read N64 without being too on the nose), with 128-sample cycles (about 200 Hz).
     if (engineNow === 'n64') { audioPath.chip = window.PhN64.aiRate(window.PhN64.GAMES[n64Game()].rate); RATE = 25600; }
-    // Each console at its own clock (Michael, 2026-12-01): the PS1 always at 44.1 kHz, the PS2 always at 48 kHz, as
+    // Each console at its own clock: the PS1 always at 44.1 kHz, the PS2 always at 48 kHz, as
     // the hardware runs, so reverb delays and every timing are the console's own. A device at another rate gets the
     // worklet's Kaiser converter (images 146 dB or more down, flat to 20 kHz); a matching device gets nothing.
     else RATE = audioPath.chip = engineNow === 'ps2' ? 48000 : 44100;
