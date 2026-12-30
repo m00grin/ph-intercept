@@ -802,13 +802,14 @@
   // No score: the gun's power is what a run earns. The player's own hits charge it a level at a time
   // (single, double, beam, seekers), and an enemy that gets past knocks it back one. Drones help hold the
   // line but charge nothing. How busy the network is changes the pace, not what a level takes.
-  const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = [240, 220, 200, 180], GUNNER_SPEED = 0.7, GUNNER_DRAG_PX = 10, GUNNER_HOLD_MS = 220;
+  const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = [240, 220, 200, 180], GUNNER_DRAG_PX = 10, GUNNER_HOLD_MS = 220;
   const GUNNER_CHARGE = [6, 10, 14];   // hits to earn each level after the first
   const GUNNER_HIT_MS = 1500;          // a swarm slipping by together costs one level, not all of them
-  const GUNNER_THRUST_MS = 90, GUNNER_COAST_MS = 130, GUNNER_CHASE_MS = 70;   // how fast it gets going, drifts to rest, and follows a drag
+  const GUNNER_SPEED_MIN = 0.35, GUNNER_SPEED = 1.15, GUNNER_RAMP_MS = 650;   // px per ms: a tap nudges, a held key builds up to full speed
+  const GUNNER_THRUST_MS = 90, GUNNER_COAST_MS = 100, GUNNER_CHASE_MS = 70;   // how fast it gets going, drifts to rest, and follows a drag
   const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'fire' };
   const gunner = {
-    flying: false, inputAt: -Infinity, x: 0, vx: 0, firedAt: -Infinity, power: 1, charge: 0, hurtAt: -Infinity, upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
+    flying: false, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, firedAt: -Infinity, power: 1, charge: 0, hurtAt: -Infinity, upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
     keys: new Set(), tapped: false,   // tapped: a fire key went down since the last frame
     drag: null, steering: false, goalX: 0, swallowClick: false,
   };
@@ -864,14 +865,18 @@
     const tapped = gunner.tapped;
     gunner.tapped = false;
     if (!gunner.flying) { if (wasFlying && !windowOpen) gunner.endedAt = t; return; }
-    if (!wasFlying) { gunner.x = P1.shipX; gunner.vx = 0; }
-    // Thrust builds up speed; letting go lets the ship drift to rest.
+    if (!wasFlying) { gunner.x = P1.shipX; gunner.vx = 0; gunner.dir = 0; }
+    // The longer a key is held the faster the ship goes; turning starts over, and letting go lets it drift to rest.
     if (gunner.steering) {
+      gunner.dir = 0;
       const was = gunner.x;
       gunner.x += (gunner.goalX - gunner.x) * (1 - Math.exp(-dt / GUNNER_CHASE_MS));
       if (dt > 0) gunner.vx = Math.max(-GUNNER_SPEED, Math.min(GUNNER_SPEED, (gunner.x - was) / dt));
     } else {
-      const want = (_gunnerHeld('right') - _gunnerHeld('left')) * GUNNER_SPEED, tau = want ? GUNNER_THRUST_MS : GUNNER_COAST_MS;
+      const dir = _gunnerHeld('right') - _gunnerHeld('left');
+      gunner.heldMs = dir === gunner.dir ? gunner.heldMs + dt : 0;
+      gunner.dir = dir;
+      const want = dir * (GUNNER_SPEED_MIN + (GUNNER_SPEED - GUNNER_SPEED_MIN) * Math.min(1, gunner.heldMs / GUNNER_RAMP_MS)), tau = want ? GUNNER_THRUST_MS : GUNNER_COAST_MS;
       const k = Math.exp(-dt / tau);
       gunner.x += want * dt + (gunner.vx - want) * tau * (1 - k);
       gunner.vx = want + (gunner.vx - want) * k;
