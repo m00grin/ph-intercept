@@ -23,12 +23,12 @@ ph-intercept is developed against a suite of about 3,000 tests, all in [`tests/`
 
 ## Running it
 
-The unit and integration tests need nothing but Python, and take about a minute:
+The unit and integration tests need only Python and take a few minutes. With Node installed, the sound chip and ship tests run too:
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install --require-hashes -r tests/requirements.txt
-.venv/bin/python -m pytest tests -p no:playwright -o addopts= --ignore-glob='tests/test_browser*' --ignore=tests/l3 --ignore=tests/l4 --ignore=tests/l5
+.venv/bin/python -m pytest tests -n auto -p no:playwright -o addopts= --ignore-glob='tests/test_browser*' --ignore=tests/l3 --ignore=tests/l4 --ignore=tests/l5
 ```
 
 `tests/run.py` runs everything else. It needs Linux with systemd, Docker, and KVM, and a release run takes a few hours.
