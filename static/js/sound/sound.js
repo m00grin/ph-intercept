@@ -805,7 +805,10 @@
   const MODE_TRIM_DB = { nebula: { both: 1.33, enemies: 0.82, friendlies: 3.65 }, deep: { both: 4.62, enemies: 5.52, friendlies: 6.41 }, crystal: { both: 1.89, enemies: 0.18, friendlies: 5.38 } };
   const playMode = () => mix.enemies && mix.friendlies ? 'both' : mix.enemies ? 'enemies' : mix.friendlies ? 'friendlies' : 'both';
   const modeTrimDb = () => (MODE_TRIM_DB[mix.scape] || {})[playMode()] || 0;
-  const masterTarget = () => mix.master * Math.pow(10, (((scape().hw === 'ps2' && engineNow !== 'n64') ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb() + BASS_BACK_DB + volDb) / 20);
+  // How loud the whole thing is at full volume, near what a music site plays at. While you only watch it stays under the
+  // output guard; the busiest gunner fire leans on it by 2 to 3 dB at the very top.
+  const LEVEL_DB = 5;
+  const masterTarget = () => mix.master * Math.pow(10, (LEVEL_DB + ((scape().hw === 'ps2' && engineNow !== 'n64') ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb() + BASS_BACK_DB + volDb) / 20);
   function applyMix(what) {
     if (!node) return;
     if (!what || what === 'mono') { if (node) node.port.postMessage({ op: 'ears', on: !mix.mono }); stereoOut.gain.setTargetAtTime(mix.mono ? 0 : 1, ctx.currentTime, 0.015); monoOut.gain.setTargetAtTime(mix.mono ? 1 : 0, ctx.currentTime, 0.015); }
@@ -1943,15 +1946,74 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     }
   }
   let deepSide = 0, deepTurn = 0;
+  const semi = (inst, n, o) => smp(inst, 220 * Math.pow(2, (n + fxv().shift) / 12) / fxNat(inst), { ...o, fixed: true });
+  const reel = (n, fill) => { const at = Array.from({ length: n }, () => []); fill((i, ...v) => at[Math.floor(i)].push([i % 1, ...v])); return at; };
+  const REELS = {
+    nebula: { key: 'home', beat: 3, gain: 1.35, at: reel(103, put => {
+      const b = [-5, 0, 3];
+      [[b, b, b, b], [b, b, b, b], [[-4, 0, 3], [-4, 0, 3], [-4, 1, 5], [-4, 1, 5]], [[-5, -1, 5], b, [-5, 0, 2], [-7, -1, 2]], [b, b, b, b],
+        [[-5, 2, 5], [-5, 2, 5], [-5, 2, 5], [-5, 2, 5]], [b, b, [-4, 0, 5], [-4, 0, 5]], [[-5, -2, 3], [-5, -2, 3], [-4, -2, 2], [-4, -2, 2]], [[-5, -2, 3], [-5, -2, 3]]]
+        .forEach((bar, m) => bar.forEach((t, q) => t.forEach((n, k) => put(m * 12 + q * 3 + k, 'coil', n, k ? 0.62 : 0.75))));
+      [[0, 0], [12, -2], [24, -4], [30, -7], [36, -5], [42, -5], [48, 0], [60, -5], [72, 0], [78, -7], [84, -2], [90, -2], [96, 3]].forEach(([i, n]) => put(i, 'horn', n - 12, 0.5));
+      [[57, 7], [59.25, 7], [60, 7], [69, 7], [71.25, 7], [72, 7], [78, 8], [84, 7], [90, 5], [93, 10], [96, 3]].forEach(([i, n]) => { put(i, 'coil', n + 12, 0.95); put(i, 'horn', n, 0.45); });
+    }) },
+    deep: { key: 'E', beat: 2, gain: 0.92, at: reel(84, put => {
+      const fig = [7, 6, 7, 8, 7, 6];
+      for (let i = 0; i < 16; i += 0.5) put(i, 'coil', fig[(i * 2) % 6] + 12, 0.2 + i * 0.012, 170);
+      for (const [from, up] of [[16, 0], [48, 1]]) {
+        let i = from;
+        for (const [n, len] of [[3, 4], [2, 4], [2, 2], [0, 2], [2, 2], [3, 2], [6, 4], [6, 2], [7, 2], [-2, 4], [-2, 2]]) {
+          put(i, 'coil', n, 1); put(i, 'horn', n, 0.55); if (up) put(i, 'coil', n + 12, 0.5);
+          i += len;
+        }
+        for (let k = 0; k < 3; k++) { put(i + k * 2 / 3, 'coil', -2, 0.9, 300); put(i + k * 2 / 3, 'horn', -2, 0.5); }
+        for (let k = 1; k < 30; k += 2) put(from + k, 'coil', fig[k % 6] + 12, 0.16, 170);
+      }
+      put(80, 'coil', 3, 1); put(80, 'horn', 3, 0.6);
+    }) },
+    crystal: { key: 'home', beat: 4, gain: 1.18, at: reel(80, put => {
+      let i = 0;
+      for (const [n, len] of [[7, 4], [8, 3.5], [10, 0.25], [8, 0.25], [7, 8], [7, 4], [12, 3], [14, 1], [11, 8], [14, 4], [12, 2], [9, 2], [10, 8], [10, 4], [8, 2], [5, 2], [7, 8], [12, 4], [12, 2], [11, 2], [12, 8]]) {
+        put(i, 'lead', n, 1);
+        for (let k = 2; k < len; k += 2) put(i + k, 'lead', n, 0.6 - k * 0.05);
+        i += len;
+      }
+      [[0, 0], [4, 5], [8, 0], [16, 0], [20, -4], [24, -5], [32, -5], [36, 0], [38, 2], [40, -5], [48, 3], [52, -4], [54, -2], [56, 3], [64, 0], [68, 5], [70, 7], [72, 0]].forEach(([k, n]) => put(k, 'coil', n, 0.8));
+      [[8, 0, -5], [24, -5, -5], [40, -5, -7], [56, 3, 2]].forEach(([k, n, m]) => { put(k + 4, 'coil', n, 0.45); put(k + 5, 'coil', n, 0.45); put(k + 6, 'coil', n, 0.5); put(k + 7, 'coil', m, 0.5); });
+    }) },
+  };
+  const roll = { i: null, n: 0, held: 0, last: -Infinity, next: false };
+  function reelAt(held) {
+    const now = performance.now(), r = REELS[mix.scape];
+    if (!r || held < roll.held || held < RUN_MS || roll.scape !== mix.scape) roll.i = null;
+    roll.held = held; roll.scape = mix.scape;
+    if (!r || held < RUN_MS) return null;
+    if (roll.i === null) {
+      if (!roll.next && (held < 40000 || now - roll.last < 900000 || ++roll.n % 8 || Math.random() > 0.03)) return null;
+      roll.next = false; roll.last = now; roll.i = 0;
+      if (chord !== r.key) { auditionChord(r.key); roll.i = -20; }
+      else chordHold = Math.max(chordHold, now - chordSince + 45000);
+    }
+    const i = roll.i++;
+    if (i < 0) return null;
+    if (i >= r.at.length) { roll.i = null; return null; }
+    return { notes: r.at[i], down: i % r.beat === 0, gain: r.gain };
+  }
   function gunBody(x, g, ship, power, held, gap) {
     const lvl = g * (0.95 + 0.07 * power) * shotsVol() * (GUN_GAIN[mix.scape] || 1);
     const b = GUN_BODY[mix.scape] || GUN_BODY.nebula, deep = mix.scape === 'deep', beat = shotBeat++ & 3;
     // Deep space's drum is in slow time: a full hit every fourth shot, and only a soft push under the ones between.
     const drum = deep && beat ? 0.4 : 1, snap = deep && beat ? 0.6 : 1;
-    const low = lvl / (scape().shotGain || 1);   // the bottom of the shot, which stays put when a scape's shots are turned up
+    const song = reelAt(held), ease = !song ? 1 : song.down ? 0.7 : 0.3;
+    const low = ease * lvl / (scape().shotGain || 1);   // the bottom of the shot, which stays put when a scape's shots are turned up
     sub({ x, oct: b.sub[0], lenMs: b.sub[1], vol: b.sub[2] * low * drum * jitterLevel(), decay: 11 });
     if (!deep || !beat) play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * b.thump[0] * jitterTune(), x, lenMs: b.thump[1], vol: b.thump[2] * low * (deep ? 1.19 : 1) * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
-    smp('clunk', onBass('clunk', b.kick[0]), { x, vol: b.kick[1] * lvl * snap });
+    smp('clunk', onBass('clunk', b.kick[0]), { x, vol: b.kick[1] * lvl * snap * ease });
+    if (song) {
+      const full = 1.2 * song.gain * (GUN_FLAVOR[mix.scape] || GUN_FLAVOR.nebula).vol * lvl;
+      for (const [late, inst, n, v, lenMs] of song.notes) semi(inst, n, { x: inst === 'horn' ? 1 - x : x, vol: full * v, delayMs: late * gap, lenMs: lenMs || 0 });
+      return;
+    }
     if (power > 2) GUN_AIR[mix.scape in GUN_AIR ? mix.scape : 'nebula'](x, lvl, beat, held);
     if (held >= RUN_MS) {
       const f = GUN_FLAVOR[mix.scape] || GUN_FLAVOR.nebula, full = held >= HOT_MS, open = Math.min(1, (held - RUN_MS) / (HOT_MS - RUN_MS));
@@ -2295,6 +2357,13 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
         pitched('lock', run[0] + 5, { x, vol: 1200 * q, delayMs: at });
         if (o.n > 1) run.slice(0, o.n).forEach((st, k) => pitched('horn', st, { x: x + (k - 1) * 0.12, vol: 950 * q, delayMs: at + 200 + k * 110 }));
         if (o.n > 2) sub({ x, oct: 1, lenMs: 420, vol: 1050 * q, decay: 13, delayMs: at + 420 });
+        break; }
+      case 'gunLost': {
+        // Gunner mode, the streak is over: the lock lets go, two soft notes falling and a relay dropping out.
+        const run = GUN_TONES[chord] || GUN_TONES.home, q = mix.scape === 'crystal' ? 0.8 : 1;
+        pitched('lock', run[1] + 5, { x, vol: 800 * q, delayMs: 70 });
+        pitched('lock', run[0], { x, vol: 900 * q, delayMs: 230 });
+        smp('clunk', 1.6, { x, vol: 420 * q, delayMs: 230 });
         break; }
       case 'gunBump':
         // Gunner mode, flying into one: hull on hull, a heavy clang with the enemy bursting against it.
@@ -2694,5 +2763,6 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     setOn, state, setVolume, setPlays, chipView, scape: () => mix.scape, loaded: true,
     // Audition a chord by ear: PhSound.tryChord('E'). It holds like any chord, then devices take over again.
     setScape,
+    encore: () => { roll.next = true; },
     tryChord: name => (name in CHORDS ? auditionChord(name) : Object.keys(CHORDS)) };
 })();
