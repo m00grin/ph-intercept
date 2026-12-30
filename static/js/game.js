@@ -838,15 +838,15 @@
   function _applyGunnerTouch() { canvas.style.touchAction = gunnerMode ? 'none' : ''; }
   _applyGunnerTouch();
 
-  // A finger or mouse moves the ship by as much as it moves (a little more on touch), wherever it is on the
+  // A finger moves the ship by a little more than it moves, wherever it is on the
   // screen, so a thumb never has to sit on the ship. At the edges the grip slides, so turning back is instant.
   const _gunnerTopY = () => _shipRestY() - GUNNER_UP_PX;
   const _gunnerBottomY = () => Math.max(_gunnerTopY(), Math.min(_shipRestY() + GUNNER_DOWN_PX, H - hudSH - safeBottom - 60));
   function _gunnerSteer(clientX, clientY) {
     const d = gunner.drag, lo = 40, hi = _gunnerW() - 40;
-    gunner.goalX += (clientX - d.lastX) * (d.touch ? 1.3 : 1);
+    gunner.goalX += (clientX - d.lastX) * 1.3;
     gunner.goalX = Math.max(lo, Math.min(hi, gunner.goalX));
-    gunner.goalY = Math.max(_gunnerTopY(), Math.min(_gunnerBottomY(), gunner.goalY + (clientY - d.lastY) * (d.touch ? 1.3 : 1)));
+    gunner.goalY = Math.max(_gunnerTopY(), Math.min(_gunnerBottomY(), gunner.goalY + (clientY - d.lastY) * 1.3));
     d.lastX = clientX; d.lastY = clientY;
   }
   function _gunnerGrab() {
@@ -873,7 +873,7 @@
       if (gunner.keys.size || gunner.drag) _gunnerRelease();
       if (t - gunner.inputAt < GUNNER_IDLE_MS) gunner.inputAt = t;
     }
-    if (gunner.drag && gunner.drag.touch && !gunner.steering && t - gunner.drag.at > GUNNER_HOLD_MS) _gunnerGrab();
+    if (gunner.drag && !gunner.steering && t - gunner.drag.at > GUNNER_HOLD_MS) _gunnerGrab();
     if (gunner.keys.size || gunner.steering) gunner.inputAt = t;
     const wasFlying = gunner.flying;
     gunner.flying = gunnerMode && !windowOpen && shipPowerState === 'up' && P1.warpState === 'none' && t - gunner.inputAt < GUNNER_IDLE_MS;
@@ -902,7 +902,7 @@
   function _gunnerFire(t) {
     gunner.firedAt = t;
     const tip = shipGunTipPos(P1.currentShip, Math.round(P1.shipX), Math.round(P1.shipY));
-    const assist = Math.max(26, Math.min(48, _gunnerW() * 0.05)) * (gunner.steering && gunner.drag && gunner.drag.touch ? 1.3 : 1);
+    const assist = Math.max(26, Math.min(48, _gunnerW() * 0.05)) * (gunner.steering ? 1.3 : 1);
     const open = P1.entities.filter(e => e.type === 'blocked' && e.state !== 'shot' && e.state !== 'seeker-incoming' && e.y >= 0 && e.y <= tip.ny);
     let hit = null, best = Infinity;
     for (const e of open) {
@@ -2619,7 +2619,7 @@
     // Gunner mode: the gun kicks the ship back, harder with more power. The kick fades out with speed,
     // or steady fire on the move reads as the ship juddering.
     const kick = gunner.flying ? Math.max(0, 1 - (t - gunner.firedAt) / 130) : 0;
-    const cy = Math.round(P1.shipY + passiveBob + kick * kick * (5 + 2 * gunner.power) * Math.max(0, 1 - Math.abs(gunner.vx) / 0.6));
+    const cy = Math.round(P1.shipY + passiveBob + kick * kick * (5 + 2 * gunner.power) * Math.max(0, 1 - Math.hypot(gunner.vx, gunner.vy) / 0.6));
 
     // Triple-click size egg: bouncy grow/shrink with squash-and-stretch. _eggSX/_eggSY are
     // the per-axis scale and _eggRot a decaying tilt; all identity when settled at 1x.
@@ -4453,7 +4453,7 @@
   // settings button sits on top of the canvas and must keep the HUD up.
   document.documentElement.addEventListener('mouseleave', () => { HUD.ptrY = -1; });
 
-  // Gunner mode input. A tap or click still scans a ship; only a drag steers.
+  // Gunner mode input. The mouse only scans; a finger's drag steers, and its tap still scans a ship.
   document.addEventListener('keydown', e => {
     if (!gunnerMode || !active || !GUNNER_KEYS[e.code] || e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.target.closest && e.target.closest('button, a, input, textarea, select')) return;
@@ -4468,9 +4468,9 @@
   canvas.addEventListener('pointerdown', e => {
     if (!e.isPrimary) return;
     gunner.swallowClick = false;
-    if (!gunnerMode || !active || e.button !== 0 || e.clientY >= H - hudSH - safeBottom) return;
+    if (!gunnerMode || !active || e.pointerType === 'mouse' || e.clientY >= H - hudSH - safeBottom) return;
     if (settingsMenuOpen || P1.shipMenuOpen || P1.shieldMenuOpen || P2.shipMenuOpen || P2.shieldMenuOpen) return;
-    gunner.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, at: performance.now(), touch: e.pointerType !== 'mouse' };
+    gunner.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, at: performance.now() };
   });
   canvas.addEventListener('pointermove', e => {
     const d = gunner.drag;
