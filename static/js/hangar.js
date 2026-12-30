@@ -821,7 +821,7 @@
       await HangarStore.dropDraft(S.id).catch(() => {});
       await refresh();
       load(blank(), false);
-      setStatus('In the trash. It can come back for 30 days.', 'ok');
+      setStatus('Moved to the trash.', 'ok');
       window.PhSound.ui('off');
     } catch (err) { setStatus('Not moved: ' + err.message, 'bad'); }
   }

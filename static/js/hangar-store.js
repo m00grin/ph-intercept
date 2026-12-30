@@ -124,7 +124,10 @@
 
   // Bring the two copies together. The server wins for ships changed only there; ships changed
   // here first (pending) go up when the server can take them.
-  async function sync() {
+  let syncing = null;   // the last sync: a save or a removal waits for it, so it knows whether the server is there
+  const sync = () => (syncing = syncOnce());
+  const settled = () => Promise.resolve(syncing).catch(() => {});
+  async function syncOnce() {
     let recs = await purgeTrash(await all('ships'));
     let data = null;
     try { data = await api('/api/ships'); } catch (_) {}
@@ -212,6 +215,7 @@
       let rec = { id, ship: { ...ship, id }, onServer: !!(prev && prev.onServer), pending: true, error: null,
                   trashedAt: null, updatedAt: Date.now() };
       await put('ships', rec);
+      await settled();
       if (canPush()) rec = await push(rec);
       await del('drafts', ship.id || 'new');
       if (rec.id !== id) await del('drafts', id);
@@ -225,6 +229,7 @@
     async remove(id) {
       const rec = (await all('ships')).find(r => r.id === id);
       if (!rec) return { where: null };
+      await settled();
       if (rec.onServer && canPush()) {
         await api('/api/ships/delete', { id });
         await del('ships', id);
