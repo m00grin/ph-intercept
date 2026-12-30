@@ -330,16 +330,13 @@ def _keep_version(state: dict, old: dict, now: int) -> None:
     del versions[:-MAX_VERSIONS]
 
 
-def save(raw, as_new: bool = False) -> dict:
-    """Add a ship, or replace the one with the same id. Returns the stored ship.
-
-    as_new (READ_ONLY): always stored as a new ship, so nothing already in the hangar changes.
-    """
+def save(raw) -> dict:
+    """Add a ship, or replace the one with the same id. Returns the stored ship."""
     ship = validate(raw)
     state = _read()
     now = int(_now())
     taken = {s["id"] for s in state["ships"]} | {t["ship"]["id"] for t in state["trash"]}
-    if as_new or ship["id"] in {t["ship"]["id"] for t in state["trash"]}:
+    if ship["id"] in {t["ship"]["id"] for t in state["trash"]}:
         while ship["id"] in taken:
             ship["id"] = secrets.token_hex(4)
     ship["savedAt"] = now

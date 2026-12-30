@@ -756,8 +756,8 @@
       if (!r.error) for (const k of new Set([was, S.id])) HangarStore.dropDraft(k).catch(() => {});
       await refresh();
       if (r.error) setStatus('Saved in this browser only. The server said: ' + r.error, 'bad');
-      else if (r.where === 'browser') setStatus('Saved in this browser only.', 'warn');
-      else setStatus(readOnly ? 'Saved as a new copy.' : 'Saved.', 'ok');
+      else if (r.where === 'browser') setStatus(readOnly ? 'Saved in this browser.' : 'Saved in this browser only.', readOnly ? 'ok' : 'warn');
+      else setStatus('Saved.', 'ok');
       if (ok) window.PhSound.ui('save');
     } catch (err) { setStatus('Not saved: ' + err.message, 'bad'); }
     saveBtn.disabled = false;
@@ -848,7 +848,7 @@
     else { paintList(); paintActions(); }
     if (!isOpen()) return;
     if (MODE_MSG[mode]) setStatus(...MODE_MSG[mode]);
-    else if (readOnly && !statusEl.textContent) setStatus('READ_ONLY is on, so saving makes a new copy.', 'warn');
+    else if (readOnly && !statusEl.textContent) setStatus('READ_ONLY is on, so ships you save stay in this browser.', 'warn');
     cancelAnimationFrame(raf); raf = requestAnimationFrame(renderPreview);
     win.focus({ preventScroll: true });
   }

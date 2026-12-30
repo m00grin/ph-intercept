@@ -5,10 +5,11 @@
   // The look a hangar ship gets until the hangar palette lands.
   const CUSTOM_LOOK = { color: 'rgba(195,208,240,0.95)', glow: 'rgba(170,190,235,0.55)', dim: 'rgba(195,208,240,0.55)',
                         pick: 'rgba(195,208,240,0.85)', pickGlow: 'rgba(170,190,235,0.32)' };
-  const EDITOR_KEY = '__ship_editor__';
+  const EDITOR_KEY = '__ship_editor__', MORE_KEY = '__more__';
   const HALF = (PX - 1) / 2;
 
-  // "+" icon for the picker slot that opens the hangar (9x9)
+  // The picker's own slots: ">>" turns the page, "+" (9x9) opens the hangar.
+  const MORE_BMP = ['1000100', '0100010', '0010001', '0100010', '1000100'].map(r => [...r].map(Number));
   const EDITOR_BMP = [
     [0,0,0,0,1,0,0,0,0],
     [0,0,0,0,1,0,0,0,0],
@@ -185,10 +186,10 @@
               ...stock.filter(s => s.locked).map(s => s.key), EDITOR_KEY]);
     },
     // The HUD asks for these every frame; they only change when the hangar does.
-    bmps()   { return memo('bmps',   () => ({ ...map(all(), s => s.bmp),           [EDITOR_KEY]: EDITOR_BMP })); },
-    colors() { return memo('colors', () => ({ ...map(all(), s => s.look.pick),     [EDITOR_KEY]: CUSTOM_LOOK.pick })); },
-    glows()  { return memo('glows',  () => ({ ...map(all(), s => s.look.pickGlow), [EDITOR_KEY]: CUSTOM_LOOK.pickGlow })); },
-    labels() { return memo('labels', () => ({ ...gone, ...map(all(), s => s.name), [EDITOR_KEY]: 'HANGAR' })); },
+    bmps()   { return memo('bmps',   () => ({ ...map(all(), s => s.bmp),           [EDITOR_KEY]: EDITOR_BMP, [MORE_KEY]: MORE_BMP })); },
+    colors() { return memo('colors', () => ({ ...map(all(), s => s.look.pick),     [EDITOR_KEY]: CUSTOM_LOOK.pick, [MORE_KEY]: CUSTOM_LOOK.pick })); },
+    glows()  { return memo('glows',  () => ({ ...map(all(), s => s.look.pickGlow), [EDITOR_KEY]: CUSTOM_LOOK.pickGlow, [MORE_KEY]: CUSTOM_LOOK.pickGlow })); },
+    labels() { return memo('labels', () => ({ ...gone, ...map(all(), s => s.name), [EDITOR_KEY]: 'HANGAR', [MORE_KEY]: 'MORE' })); },
     configs() {
       return map(all(), s => ({ bmp: s.bmp, color: s.look.color, glow: s.look.glow, dimColor: s.look.dim, flares: s.flares,
                                 flareSplitRow: s.split, launchBlastYOff: s.blast ? s.blast.dy : undefined,
@@ -198,17 +199,28 @@
     // How far a ship sits back in its carrier bay, beyond half its height.
     bayDy(key) { return (byKey[key] && byKey[key].bayDy) || 0; },
     // 8 entries keep the stock 4x2 / 2x4 grid. More widen it to 5 columns, then add rows,
-    // then add columns instead once the menu would run off the top of the screen.
-    pickerGrid(n, compact, screenW, menuBottomY) {
+    // then add columns instead once the menu would run off the top of the screen. What still doesn't fit
+    // (a sideways phone with a full hangar) goes on more pages: the last slot is MORE, which turns the page.
+    pickerPage(all, compact, screenW, menuBottomY, page) {
+      const n = all.length;
       const slotW = compact ? 85 : 90, slotH = compact ? 70 : 82, pad = 10;
       let cols = compact ? 2 : (n <= 8 ? 4 : 5);
       let rows = Math.ceil(n / cols);
       while (rows * slotH + pad * 2 > menuBottomY - 12 && (cols + 1) * slotW + pad * 2 <= screenW - 8) {
         cols++; rows = Math.ceil(n / cols);
       }
-      return { cols, rows };
+      rows = Math.min(rows, Math.max(1, Math.floor((menuBottomY - 12 - pad * 2) / slotH)));
+      if (n <= cols * rows) return { cols, rows, list: all };
+      const per = Math.max(1, cols * rows - 1), at = (page || 0) % Math.ceil(n / per);
+      return { cols, rows, list: [...all.slice(at * per, (at + 1) * per), MORE_KEY] };
     },
     isEditor(key) { return key === EDITOR_KEY; },
+    isMore(key) { return key === MORE_KEY; },
+    // How much a ship shrinks to sit in its slot above its name.
+    pickerFit(key, slotW, slotH) {
+      const b = this.bmps()[key];
+      return Math.min(1, (slotH - 24) / (b.length * 2), (slotW - 6) / (b[0].length * 2));
+    },
     // opts: { current, fly(key), taken(key) } from the player whose picker opened it.
     openEditor(opts) {
       loadHangar().then(w => w.open(opts)).catch(err => console.warn('ph-intercept: the hangar could not load', err));

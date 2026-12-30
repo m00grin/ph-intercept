@@ -54,9 +54,9 @@ Eight ships are selectable from the HUD: **Protector** (NSEA Protector, default)
 
 **HANGAR**, at the bottom of the ship selector, is where you draw your own. Paint it dot by dot, add guns and engines, give it a name and a few lines to say, then hit **FLY IT**. You can also start from a copy of any ship you've drawn, or move one between servers with **EXPORT** and **IMPORT** (under **MORE**).
 
-Ships are saved on the server, up to 12, so every screen that opens ph-intercept can fly them. They live in the `data` volume (`/app/data/hangar.json`), so back that up if you'd miss them. Older versions of a ship and deleted ones are kept for a while and can be brought back.
+Ships are saved on the server, up to 12, so every screen that opens ph-intercept can fly them. They live in the `data` volume (`/app/data/hangar.json`), so back that up if you'd miss them. Deleting one is for good as far as the page goes, so **EXPORT** anything you'd miss first.
 
-No `data` volume, as in the CasaOS app, new installs from the Unraid template, and compose files from before 1.4? The hangar still works, but your ships stay in the browser you drew them in.
+No `data` volume, as in the CasaOS app, new installs from the Unraid template, and compose files from before 1.4? The hangar still works, but your ships stay in the browser you drew them in. The same goes with `READ_ONLY` on, up to 12 per browser: visitors can fly the server's ships and draw their own, but never add, change, or delete one on the server.
 
 ---
 

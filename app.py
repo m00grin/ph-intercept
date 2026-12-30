@@ -449,9 +449,8 @@ class _GzipStaticFiles(StaticFiles):
         return Response(hit[1], headers=headers)
 
 
-# POSTs READ_ONLY still lets through: adding a new ship (never changing one), checking a ship file
-# (writes nothing), and the ADMIN_KEY unlock.
-_READ_ONLY_POST_ALLOWED = ("/api/ships/save", "/api/ships/check", "/api/admin/unlock", "/api/admin/lock")
+# POSTs READ_ONLY still lets through: checking a ship file (writes nothing) and the ADMIN_KEY unlock.
+_READ_ONLY_POST_ALLOWED = ("/api/ships/check", "/api/admin/unlock", "/api/admin/lock")
 
 
 class ResponseHeaderMiddleware:
@@ -794,11 +793,8 @@ def _not_found(what: str) -> JSONResponse:
 
 
 @_hangar_write
-def ships_save(body: dict, request: Request) -> JSONResponse:
-    # Under READ_ONLY a save always lands as a new ship, so nothing already in the hangar
-    # changes; every other hangar write is refused by the middleware.
-    as_new = _admin.view(_admin.is_admin(request.cookies))["read_only"]
-    return JSONResponse({"ship": custom_ships.save(body.get("ship"), as_new=as_new)})
+def ships_save(body: dict, _request: Request) -> JSONResponse:
+    return JSONResponse({"ship": custom_ships.save(body.get("ship"))})
 
 
 @_hangar_write

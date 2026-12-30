@@ -76,7 +76,7 @@
 
   let server = { reachable: false, writable: false, readOnly: !!window.READ_ONLY, limits: null, trash: [], versions: {} };
 
-  // A ship's id changed on the way to the server (READ_ONLY copies, an id already in the trash):
+  // A ship's id changed on the way to the server (an id already in the trash), or an edit became a copy:
   // keep each screen's picked ship pointing at it.
   function followId(oldId, newIdv) {
     for (const k of ['ph_ship', 'ph_p2_ship']) {
@@ -101,8 +101,7 @@
     return keep;
   }
 
-  // Send one record to the server. Under READ_ONLY the server stores it as a new ship, so an
-  // edit to a shared ship comes back as a copy with a new id. Returns the record as it now stands.
+  // Send one record to the server. Returns the record as it now stands.
   async function push(rec) {
     try {
       const { ship } = await api('/api/ships/save', { ship: rec.ship });
@@ -120,7 +119,9 @@
     }
   }
 
-  const canPush = () => server.reachable && server.writable;
+  // Under READ_ONLY ships stay in the browser they were drawn in, until it's unlocked with ADMIN_KEY.
+  const canPush = () => server.reachable && server.writable && !server.readOnly;
+  const MAX_LOCAL = 12;
 
   // Bring the two copies together. The server wins for ships changed only there; ships changed
   // here first (pending) go up when the server can take them.
@@ -210,12 +211,16 @@
     // { ship, where: 'server' | 'browser', error, firstLocal }.
     async save(ship) {
       persist();
-      const id = ship.id || newId();
-      const prev = (await all('ships')).find(r => r.id === id) || null;
+      await put('drafts', { id: ship.id || 'new', ship, updatedAt: Date.now() });   // kept until the save is done
+      await settled();
+      const recs = await all('ships');
+      let id = ship.id || newId(), prev = recs.find(r => r.id === id) || null;
+      if (server.readOnly && prev && prev.onServer) { followId(id, id = newId()); prev = null; }   // a shared ship stays as it is
+      if (!canPush() && !prev && recs.filter(r => !r.onServer && !r.trashedAt).length >= MAX_LOCAL)
+        throw new Error(`this browser holds ${MAX_LOCAL} ships; move one to the trash first`);
       let rec = { id, ship: { ...ship, id }, onServer: !!(prev && prev.onServer), pending: true, error: null,
                   trashedAt: null, updatedAt: Date.now() };
       await put('ships', rec);
-      await settled();
       if (canPush()) rec = await push(rec);
       await del('drafts', ship.id || 'new');
       if (rec.id !== id) await del('drafts', id);
