@@ -13,7 +13,7 @@
   const MARK = { laser: '240,180,76', beam: '255,221,68', seeker: '255,120,200', flare: '110,180,255' };
   const FINE = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const TOOLS = [
-    ['pen', 'PEN', 'P', 'Tap or drag to paint. The same color again rubs it out.' + (FINE ? ' Alt-click picks a color.' : '')],
+    ['pen', 'PEN', 'P', 'Tap or drag to paint. The first square erases.' + (FINE ? ' Alt-click picks a color.' : '')],
     ['fill', 'FILL', 'F', 'Tap to fill an area.' + (FINE ? ' Right-click empties it.' : '')],
     ['gun', 'GUN', 'G', 'Tap the ship to add this gun. Drag a gun to move it.'],
     ['engine', 'ENGINE', 'E', 'Tap the ship to add this engine. Drag an engine to move it.'],
@@ -344,12 +344,12 @@
   }
 
   // One step of a tool at a cell. `first` is the tap itself; drags only paint, with the ink the
-  // tap chose (painting over the paint color rubs out, so one tool does both).
+  // tap chose. Only the eraser (or the right button) empties a cell.
   function apply(p, st, first) {
     if (tool === 'pen') {
       if (first) {
         if (st.pick) { if (filled(S.bmp[p.r][p.c])) { paint = inkOf(S.bmp[p.r][p.c]); paintTools(); } st.ink = null; return; }
-        st.ink = st.take || S.bmp[p.r][p.c] === inkChar(paint) ? '0' : inkChar(paint);
+        st.ink = st.take ? '0' : inkChar(paint);
       }
       if (st.ink != null) put(p.c, p.r, st.ink);
       return;

@@ -800,10 +800,10 @@
   // ── Gunner mode ───────────────────────────────────────────────────
   // The player flies P1's ship. With enemies on screen and no input for GUNNER_IDLE_MS the autopilot takes over,
   // so a screen left alone goes back to defending itself. Quiet spells don't count, and the gun keeps its power.
-  // No score: the gun's power is what a run earns. The player's own hits charge it a level at a time
-  // and each level adds a bigger gun to the mix (single, double, beam, seekers), and an enemy that gets past costs GUNNER_LEAK hits of that charge. Drones help hold the
-  // line but charge nothing. How busy the network is changes the pace, not what a level takes.
-  const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = [240, 220, 200, 180], GUNNER_DRAG_PX = 10, GUNNER_HOLD_MS = 220;
+  // No score: the gun's power is what a run earns. The player's own hits charge it a level at a time, and each level
+  // adds a bigger gun to the mix (single, double, beam, seekers). An enemy that gets past, or that the ship flies into,
+  // costs GUNNER_LEAK hits of that charge. Drones help hold the line but charge nothing. How busy the network is changes the pace, not what a level takes.
+  const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = [230, 222, 214, 206], GUNNER_DRAG_PX = 10, GUNNER_HOLD_MS = 220;   // ms between shots at each level: only a little quicker, since the held melody plays at this pace
   const GUNNER_CHARGE = [6, 10, 14];   // hits to earn each level after the first
   const GUNNER_MIX = [[1], [0.6, 0.4], [0.32, 0.33, 0.35], [0.18, 0.24, 0.28, 0.3]];   // each level's chance of each gun, single first
   const GUNNER_INK = ['#4fffaa', '#00ddff', '#ffdd44', '#ff9a3c'];   // each level's color
@@ -854,8 +854,6 @@
   function _applyGunnerTouch() { canvas.style.touchAction = gunnerMode ? 'none' : ''; }
   _applyGunnerTouch();
 
-  // A finger moves the ship by a little more than it moves, wherever it is on the
-  // screen, so a thumb never has to sit on the ship. At the edges the grip slides, so turning back is instant.
   const _gunnerTopY = () => Math.min(_shipRestY() - 60, H * GUNNER_TOP + safeTop);
   // How far the ship reaches below its middle, with its flames at their longest.
   function _gunnerReach() {
@@ -864,6 +862,8 @@
   }
   // The ship never touches the HUD, flames included. The 20 is for its bob and the gun's recoil.
   const _gunnerBottomY = () => Math.max(_gunnerTopY(), H - hudSH - safeBottom - 20 - _gunnerReach());
+  // A finger moves the ship by a little more than it moves, wherever it is on the
+  // screen, so a thumb never has to sit on the ship. At the edges the grip slides, so turning back is instant.
   function _gunnerSteer(clientX, clientY) {
     const d = gunner.drag, lo = 40, hi = _gunnerW() - 40;
     gunner.goalX += (clientX - d.lastX) * 1.3;
@@ -924,8 +924,9 @@
     if ((tapped || holding) && t - gunner.firedAt >= GUNNER_COOLDOWN[gunner.power - 1]) _gunnerFire(t);
   }
 
-  // Aims from the middle of the ship, wherever its guns are, so every ship lines up the same way. An enemy straight ahead is hit first; otherwise the shot bends to the best one
-  // a little to either side (aim assist: about 5% of the field, more for a thumb).
+  // Aims from the middle of the ship, wherever its guns are, so every ship lines up the same way. An enemy straight
+  // ahead is hit first; otherwise the shot bends to the best one a little to either side (aim assist: about 5% of the
+  // field, more for a thumb).
   function _gunnerFire(t) {
     gunner.firedAt = t;
     const gun = gunner.gun = _gunnerPick();
@@ -940,8 +941,8 @@
       if (off <= assist && cost < best) { best = cost; hit = e; }
     }
     if (!hit) {
-      // Ends well above the screen, clear of ships that are still on their way in.
-      // Every shot heads for the aim line. Small ones take turns between the guns, in the same order hits do (fireAt).
+      // A miss heads for the aim line and ends well above the screen, clear of ships still on their way in. Small
+      // shots take turns between the guns, in the same order hits do (fireAt).
       const f = shipGuns(P1.currentShip).fire, k = P1.lastGun % f.laser.length;
       if (gun === 1) P1.lastGun = (k + 1) % f.laser.length;
       const guns = gun === 1 ? [f.laser[k]] : gun === 2 ? f.laser : f.beam;
@@ -2658,7 +2659,7 @@
 
     // Chain shockwave rings - expanding concussive ring at chain detonation point
     for (const r of chainRings) {
-      const prog = (t - r.born) / r.dur;
+      const prog = Math.max(0, (t - r.born) / r.dur);
       const radius = prog * (r.maxR || 52);
       const a = Math.max(0, (1 - prog) * 0.75);
       ctx.save();

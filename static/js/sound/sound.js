@@ -691,7 +691,7 @@
     // Nebula: the PS1 chip. A hall around everything, every allowed query a soft note over the chord.
     // (Its friendly notes drop faster at first, sustain step 0 held 1.45 s, then a slower release, rate 17, so
     // the runout still ends where it did: -12 dB at 1.0 s instead of 2.05 s, silent at about 5.8 s as before.)
-    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 40000 }, bed: { hold: [8000, 5000], rest: [8000, 5000], restTau: 5000, back: 0.02 }, bedCeil: 300, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 15, softGap: 4000, subLevel: 0.8, fatigue: [30000, 20000], bedVib: 3, homeThird: true, sustainStep: 0, holdMs: 1450,
+    nebula: { name: 'Nebula', hw: 'ps1', startChord: 'home', chordSooner: 60000, fallbackAfter: 600000, bend: { after: 25000, dir: -1, ms: 2200, gap: 40000 }, bed: { hold: [8000, 5000], rest: [8000, 5000], restTau: 5000, back: 0.02 }, calm: { low: [14000, 40000], hold: 0.5, rest: 1.2, restTau: 2500, fatigue: [14000, 20000] }, bedCeil: 300, soft: ['warm', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 12, release: 15, softGap: 4000, subLevel: 0.8, fatigue: [30000, 20000], bedVib: 3, homeThird: true, sustainStep: 0, holdMs: 1450,
               arp: 1, noteEvery: 1, blockedShift: 0,
               mix: { ambienceRoom: 'hall', ambienceWash: 0.45, actionRoom: 'hall', actionWash: 0.22, tilt: -0.5 } },
     // Deep space: the PS2's SPU2. Its two cores chained (the ambience feeds the action chip's reverb), and
@@ -709,8 +709,8 @@
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
     // for the ambience, Corneria's for the action). Quick rising three-note figures; away chords lean a little
     // brighter (Em7b6(11) gives way to D9sus4).
-    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 24000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, bedCeil: 300, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 12, subLevel: 0.8, fatigue: [30000, 20000],
-               arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.7, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
+    crystal: { name: 'Crystal', hw: 'n64', startChord: 'F', chordSooner: 120000, fallbackAfter: 480000, bend: { after: 9000, dir: 1, ms: 700, gap: 24000 }, bed: { hold: [7000, 4000], rest: [7000, 4000], restTau: 4000, back: 0.02, memory: [12000, 40000] }, calm: { low: [14000, 40000], hold: 0.5, rest: 1.2, restTau: 2500, fatigue: [14000, 20000] }, bedCeil: 300, game: 'sf64', n64Rooms: { amb: 2, act: 1 }, soft: ['glass', 'pad', 'glass'], noteShift: 0, bedShift: 0, attack: 9, release: 12, subLevel: 0.8, fatigue: [30000, 20000],
+               arp: 3, noteEvery: 1, blockedShift: 0, noteGain: 0.6, chordSwap: { E: 'D' }, fallback: 'F', restGap: true, bassBreath: true, bedArp: true,
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
                sparkle: { gain: 0.35, lenMs: 260 },
@@ -1206,7 +1206,11 @@
   // it stops it sits out fatigue[1]. No owner's note changes: an owner on a tired note just waits its turn.
   // In a quiet stretch, where the bed is exposed, a voice below E4 doesn't start a whole step from one sounding.
   const FATIGUE_DEFAULT = [45000, 30000];
-  const fatigueOf = () => scape().fatigue || FATIGUE_DEFAULT;
+  // Calm: the first minute, and any quiet stretch, when few friendly notes cover the chord and a held tone is all there is
+  // to hear. A mood with calm settings (Nebula and Crystal; Deep space already breathes this way) lets its chord come and
+  // go sooner then: low: [ms on, ms in all] for the sub and bass, hold and rest: scales on the owners' voices.
+  const calmNow = () => scape().calm && (quietBed || performance.now() - bedStartedAt < 60000) ? scape().calm : null;
+  const fatigueOf = () => (calmNow() || {}).fatigue || scape().fatigue || FATIGUE_DEFAULT;
   const midiOf = hz => Math.round(69 + 12 * Math.log2(hz / 440));
   const noteRuns = new Map(), noteTired = new Map();
   // Quiet: fewer than about 12 allowed queries a minute (a 60 s running count), or none for 20 s.
@@ -1257,8 +1261,8 @@
     return slots.some((o, j) => j !== n && o.key && (o.level > 0.02 || o.target > 0) && rubs(hz, pitchOf(o)));
   }
   const bedOf = () => scape().bed || BED_DEFAULT;
-  const holdOf = x => bedOf().hold[0] + x.hf * bedOf().hold[1];
-  const restOf = x => bedOf().rest[0] + x.rf * bedOf().rest[1];
+  const holdOf = x => (bedOf().hold[0] + x.hf * bedOf().hold[1]) * (calmNow() || { hold: 1 }).hold;
+  const restOf = x => (bedOf().rest[0] + x.rf * bedOf().rest[1]) * (calmNow() || { rest: 1 }).rest;
   function feedBed(owner, inst, semi) {
     let x = energy.get(owner);
     if (!x) {
@@ -1333,13 +1337,13 @@
     // busiest owner's note (40 to 100 Hz), at a low level. It rests and returns with its owner.
     // subLevel sets how much room the felt sines take in each mood's mix (Michael, 2026-12-10: still
     // there on big systems and headphones, a little less of the mix, Deep space most).
-    const subLv = scape().subLevel ?? 1;
+    const subLv = scape().subLevel ?? 1, calm = calmNow();
     if (ranked.length) {
       const [k, x] = ranked[0];
       let hz = noteHz(x, 0);
       while (hz > 100) hz /= 2;
       // The home sub breathes too (40 s on in 60, every mood): a pure sine passed from owner to owner held 86 s.
-      if (chord === 'home' && (now - bedStartedAt) % 60000 < 40000) {
+      if (chord === 'home' && (now - bedStartedAt) % (calm ? calm.low[1] : 60000) < (calm ? calm.low[0] : 40000)) {
         want.set(`${k}#sub`, { x, inst: 'sine', steps: 0, gain: 0.35 * lt.sub * subLv, hz, sub: true });
         if (scape().subOctave && hz / 2 >= 27) want.set(`${k}#sub2`, { x, inst: 'sine', steps: 0, gain: 0.35 * scape().subOctave * subLv, hz: hz / 2, sub: true });
         const third = scape().homeThird && homeThird(ranked, now);
@@ -1355,7 +1359,7 @@
         const x = { e }, root = chordSub(chord);
         // The foundation breathes in every mood at every traffic level (about 50 s on, 25 s out), so the away
         // chord's root isn't one tone held for minutes.
-        const breathOut = (now - chordSince) % 75000 >= 50000;
+        const breathOut = (now - chordSince) % (calm ? calm.low[1] : 75000) >= (calm ? calm.low[0] : 50000);
         if (!breathOut) want.set(`chord#sub@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * lt.sub * subLv, hz: root, sub: true });
         if (!breathOut && scape().subOctave && root / 2 >= 27) want.set(`chord#sub2@${chord}`, { x, inst: 'sine', steps: 0, gain: 0.45 * scape().subOctave * subLv, hz: root / 2, sub: true });
         // The bass pad breathes: on for about 60 s, out for about 30 (the sub holds the root meanwhile),
@@ -1363,7 +1367,7 @@
         const bassKey = `chord#bass@${chord}`, others = slots.filter(sl => sl.key && sl.key !== bassKey && !sl.resting && sl.target > 0 && sl.level > 0.02 && sl.hz >= 100).length;
         // bassBreath: true is about 60 s on in 90; a mood can set its own [on, cycle] (Deep space breathes sooner:
         // its low E sat under the whole first minute, Michael: "what it sits on so often is just.. not cool").
-        const bb = scape().bassBreath, [bOn, bCyc] = Array.isArray(bb) ? bb : [60000, 90000];
+        const bb = calm ? calm.low : scape().bassBreath, [bOn, bCyc] = Array.isArray(bb) ? bb : [60000, 90000];
         // (A mood with its own [on, cycle] breathes even over a thin chord: Deep space's bass held on through it.)
         if (!breathOut && (!bb || (now - chordSince) % bCyc < bOn || (others < 2 && !Array.isArray(bb)))) want.set(`chord#bass@${chord}`, { x, inst: lt.bass || lt.low, steps: 0, gain: 0.75, hz: root * 2, sub: true });
       }
@@ -1566,7 +1570,7 @@
     for (const sl of slots) {
       const moodVoice = /#(sub|bass|root|color)@/.test(sl.key || '');
       // Friendlies switched off: a quick fade (0.9 dB steps, about 1.2 s to silence, still no ticks).
-      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : bedOf().rise ?? 2500) : sl.quick ? 1000 : sl.tiredOut ? 2500 : sl.breathOut ? 4000 : moodVoice ? 7000 : sl.resting ? bedOf().restTau : bedOf().fall ?? 10000;
+      const tau = !mix.friendlies ? 300 : sl.target > sl.level ? (nowMs < bedQuickUntil ? 600 : moodVoice ? 7000 : bedOf().rise ?? 2500) : sl.quick ? 1000 : sl.tiredOut ? 2500 : sl.breathOut ? 4000 : moodVoice ? 7000 : sl.resting ? (calmNow() || bedOf()).restTau : bedOf().fall ?? 10000;
       let next = sl.level + (sl.target - sl.level) * (1 - Math.exp(-dt / tau));
       if (sl.level <= 0) next = sl.target > 0 ? 0.002 : 0;
       else next = Math.max(sl.level / maxStep, Math.min(sl.level * maxStep, next));
@@ -1733,19 +1737,19 @@
   const HIT_MS = 90, SEEK_MS = 330;   // a seeker volley answers when it lands
   const GUN_GAIN = { nebula: 0.85, deep: 0.86, crystal: 0.9 };
   // The low ping's riff for each chord, as steps of the domains' scale: its root and the notes that settle on it.
-  const GUN_RIFF = { home: [0, 3, 0, 1], F: [0, 1, 0, 3], D: [2, 0, 2, 3], E: [-2, -1, -2, 2] }; // A E A C, A C A E, D A D E, E G E D
+  const GUN_RIFF = { home: [0, 3, 0, 1], F: [1, 4, 5, 4], D: [2, 0, 2, 3], E: [-2, -1, -2, 2] }; // A E A C, C G A G, D A D E, E G E D
   // Hold the trigger and the riff turns into a melody. After RUN_MS the gun's coil takes over and wanders through the
   // chord's own notes, its range opening up as it goes; by HOT_MS it's at its fullest. No two holds take the same path, but
   // it isn't a dice roll either: it keeps going the way it was heading, and often repeats the phrase it just played, as it
   // was or moved along the chord, which is what makes it a tune.
   const RUN_MS = 6000, HOT_MS = 26000;
-  const GUN_TONES = { home: [0, 1, 3], F: [0, 1, 3], D: [0, 2, 3], E: [-2, -1, 2] }; // steps of the scale, repeating every octave (5)
+  const GUN_TONES = { home: [0, 1, 3], F: [0, 1, 4], D: [0, 2, 3], E: [-2, -1, 2] }; // steps of the scale, repeating every octave (5)
   // lo and span: where it plays and how wide (at first, at its fullest). turn, leap, pass: the odds of turning around, of
   // skipping a chord note, and of stepping through a note between them. phrase and echo: how long a phrase is, and the odds
   // of hearing it again. rest: shots it lets go by.
   const GUN_FLAVOR = {
     nebula: { lo: 0, span: [4, 8], turn: 0.25, leap: 0.2, pass: 0.18, phrase: 4, echo: 0.5, rest: 0.06, vol: 950 },  // a rolling tune; later a second note between shots
-    deep: { lo: -5, span: [2, 11], turn: 0.4, leap: 0.25, pass: 0, phrase: 3, echo: 0.6, rest: 0.66, vol: 1500 },  // slow, dark calls at the bottom of the room that open up in steps (deepLayers)
+    deep: { lo: -5, span: [2, 11], turn: 0.4, leap: 0.25, pass: 0, phrase: 3, echo: 0.6, rest: 0.66, vol: 1650 },  // slow, dark calls at the bottom of the room that open up in steps (deepLayers)
     crystal: { lo: 3, span: [4, 9], turn: 0.15, leap: 0.35, pass: 0.1, phrase: 6, echo: 0.4, rest: 0.1, vol: 950 },  // quick runs up high; later they fall in threes
   };
   const mel = { at: null, twice: false, dir: 1, phrase: [], replay: [] };
@@ -1774,8 +1778,13 @@
     }
     return step;
   }
-  // Deep space's gun is mostly low end, which small speakers barely play, so the parts above it (kick, ping) come up.
-  const GUN_MID = { deep: 1.7 };
+  // The body of a shot in each scape. sub: [octave over the chord's bass, ms, level], thump: [the same], kick: [speed, level].
+  // Nebula's is a solid mechanical kick, Deep space's a long low push with the metal kept behind it, Crystal's a light tap under its glass.
+  const GUN_BODY = {
+    nebula: { sub: [2, 200, 2700], thump: [2, 260, 2000], kick: [0.9, 900] },
+    deep: { sub: [1, 380, 1900], thump: [2, 420, 1800], kick: [0.9, 850] },
+    crystal: { sub: [2, 150, 2500], thump: [4, 150, 1400], kick: [2, 450] },
+  };
   let gunStep = 0;
   const pitched = (inst, step, o) => smp(inst, scaleHz(step) / fxNat(inst), { ...o, fixed: true });
   // power (1 to 4) is what the player has earned: each level hits a little harder, and the top two add a blast of air.
@@ -1883,13 +1892,15 @@
   }
   function gunBody(x, g, ship, power, held, gap) {
     const lvl = g * (0.95 + 0.07 * power) * mix.shots * (GUN_GAIN[mix.scape] || 1);
-    sub({ x, oct: 2, lenMs: 200, vol: 2700 * lvl * jitterLevel(), decay: 11 });
-    play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * 2 * jitterTune(), x, lenMs: 260, vol: 2000 * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
-    const mid = GUN_MID[mix.scape] || 1;
-    smp('clunk', onBass('clunk', 0.9), { x, vol: 900 * lvl * mid });
+    const b = GUN_BODY[mix.scape] || GUN_BODY.nebula;
+    sub({ x, oct: b.sub[0], lenMs: b.sub[1], vol: b.sub[2] * lvl * jitterLevel(), decay: 11 });
+    play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * b.thump[0] * jitterTune(), x, lenMs: b.thump[1], vol: b.thump[2] * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+    smp('clunk', onBass('clunk', b.kick[0]), { x, vol: b.kick[1] * lvl });
     if (power > 2) smp('hiss', 2.4, { x, vol: 420 * lvl, fixed: true });
     if (held >= RUN_MS) {
       const f = GUN_FLAVOR[mix.scape] || GUN_FLAVOR.nebula, full = held >= HOT_MS, open = Math.min(1, (held - RUN_MS) / (HOT_MS - RUN_MS));
+      // Deep space's pulse keeps going under the calls, softly, on the first note of the chord's riff.
+      if (mix.scape === 'deep') pitched('coil', (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[0] + 5, { x, lenMs: 380, vol: 1050 * lvl * (1 - 0.35 * open) * jitterLevel() });
       if (Math.random() < f.rest * (mix.scape === 'deep' ? 1 - 0.25 * open : 1)) return;
       const note = (step, scale, delayMs) => pitched('coil', step, { x, lenMs: mix.scape === 'deep' ? 1700 : 0, vol: 1.2 * f.vol * lvl * scale * jitterLevel(), delayMs });
       const first = melody(f, held);
@@ -1901,8 +1912,22 @@
       return;
     }
     mel.at = null; mel.phrase = []; mel.replay = [];
-    play({ core: ACT, inst: 'ping_' + ship, hz: scaleHz((GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[gunStep++ & 3]) * jitterTune(), x, lenMs: 420,
-      vol: 800 * lvl * mid * jitterLevel(), reverb: true, prio: 2, tilt: true, noBurst: true, ...HOLD });
+    const beat = gunStep++ & 3, step = (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[beat];
+    if (mix.scape === 'deep') {
+      // A slow pulse from the bottom of the hull, with its octave to carry it on small speakers; the last note of each round comes back from the far side.
+      pitched('coil', step, { x, lenMs: 700, vol: 1650 * lvl * jitterLevel() });
+      pitched('coil', step + 5, { x, lenMs: 450, vol: 900 * lvl * jitterLevel() });
+      if (beat === 3) pitched('coil', step, { x: 1 - x, lenMs: 1300, vol: 600 * lvl, delayMs: 430 });
+      return;
+    }
+    if (mix.scape === 'crystal') {
+      // Struck glass, and a smaller piece of it ringing up to an octave higher between shots.
+      pitched('coil', step + 5, { x, vol: 1150 * lvl * jitterLevel() });
+      pitched('coil', step + (step < 5 ? 10 : 5), { x: 1 - x, vol: 400 * lvl * jitterLevel(), delayMs: gap / 2 });
+      return;
+    }
+    play({ core: ACT, inst: 'ping_' + ship, hz: scaleHz(step) * jitterTune(), x, lenMs: 420,
+      vol: 800 * lvl * jitterLevel(), reverb: true, prio: 2, tilt: true, noBurst: true, ...HOLD });
   }
   function shot(domain, xFrac, info) {
     if (!on || !mix.enemies || !allow('shot', 8)) return;
