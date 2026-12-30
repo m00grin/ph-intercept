@@ -824,6 +824,7 @@
   const GUNNER_FLAME_UP_MS = 130, GUNNER_FLAME_DOWN_MS = 320, GUNNER_FLAME_GROW = 1.1;   // the engine flames grow faster than they settle
   const GUNNER_SHOW_MS = 5000, GUNNER_EVENT_MS = 3000, GUNNER_SWITCH_MS = 2000;   // how long the key hint, a level or a hit, and an autopilot switch stay up
   const gunner = {
+    lost: null,   // the beam breaking up when a streak ends
     sats: [], flew: [], savedAt: -Infinity, lights: 0,   // the satellites, each one a save; the ones on their way out
     beamOn: 0, satsAt: 0, beamRank: 0, beamLean: 0, beamLock: 0, enemyAt: -Infinity, drawnAt: 0,
     flown: false, firstAt: -Infinity, hintEnd: -Infinity, title: 0, bars: 0, note: 0, noteText: '', noteInk: '',   // the top of the screen: what's faded in, and how far
@@ -856,7 +857,7 @@
   function _setGunnerMode(on) {
     gunnerMode = on;
     _gunnerRelease();
-    gunner.power = 1; gunner.charge = gunner.streak = 0; gunner.sats.length = 0;
+    gunner.power = 1; gunner.charge = gunner.streak = 0; gunner.sats.length = 0; gunner.lost = null;
     for (const e of P1.entities) e.aim = 0;
     gunner.inputAt = gunner.hintAt = gunner.endedAt = gunner.hurtAt = gunner.upAt = gunner.streakAt = gunner.flyAt = gunner.firstAt = -Infinity;
     gunner.flown = false; gunner.title = gunner.bars = gunner.note = 0; gunner.noteText = '';
@@ -998,7 +999,7 @@
     const n = ++gunner.streak, tier = n >= 50 && n % 50 === 0 ? 3 : GUNNER_STREAKS.findIndex(s => s[0] === n) + 1;
     if (tier) {
       const ink = GUNNER_INK[tier];
-      if (gunner.sats.length < 3) gunner.sats.push({ off: gunner.sats.length ? gunner.sats[gunner.sats.length - 1].off : 0 });
+      while (gunner.sats.length < tier) gunner.sats.push({ off: gunner.sats.length ? gunner.sats[gunner.sats.length - 1].off : 0 });
       gunner.streakAt = t; gunner.streakText = `${GUNNER_STREAKS[tier - 1][1]}  ${n} STRAIGHT`; gunner.streakInk = ink;
       for (let i = 0; i < tier; i++) chainRings.push({ x: P1.shipX, y: P1.shipY, born: t, dur: 520 + 160 * i, maxR: 70 + 45 * i, col1: ink, colS: ink });
       window.PhSound.fx('gunStreak', { x: P1.shipX / W, n: tier, delayMs: gunner.upAt === t ? 320 : 0 });
@@ -1011,7 +1012,14 @@
     if (t - gunner.savedAt < GUNNER_GRACE_MS) return;
     const sat = gunner.sats.pop();
     if (sat) { gunner.savedAt = t; gunner.flew.push({ a: t * GUNNER_SPIN + sat.off, born: t }); }
-    else gunner.streak = 0;
+    else {
+      if (_gunnerRank()) {
+        gunner.lost = { at: t, ink: GUNNER_INK[_gunnerRank()], lean: gunner.beamLean, len: P1.shipY * GUNNER_BEAM[_gunnerRank()] };
+        gunner.beamOn = 0;
+        window.PhSound.fx('gunLost', { x: P1.shipX / W });
+      }
+      gunner.streak = 0;
+    }
   }
 
   // An enemy reaching the bottom while the player flies. It only counts if they had a fair shot at it.
@@ -1060,12 +1068,12 @@
     if (w > maxW) ctx.font = `${Math.max(6, Math.floor(baseSize * maxW / w))}px "Press Start 2P", monospace`;
   }
   const _coarsePointer = window.matchMedia ? window.matchMedia('(pointer: coarse)') : { matches: false };
-  // A streak earns two things. Each level brings a satellite (up to three), and each one saves the streak once
-  // (_gunnerSlip). And it brings an aim beam, for as long as the streak lasts.
+  // A streak earns two things. Each level fills up its satellites (one, two, then three, whatever was lost on
+  // the way), and each one saves the streak once (_gunnerSlip). And it brings an aim beam, for as long as the streak lasts.
   const _gunnerRank = () => gunner.streak >= 50 ? 3 : GUNNER_STREAKS.filter(s => gunner.streak >= s[0]).length;
   // The beam: a faint line from the nose, reaching further with each level. It leans to the enemy the next shot would
-  // hit, and fades out when there's nothing to shoot. The second level also marks that enemy with the game's reticle, and
-  // the third marks the neighbors the biggest guns could catch with it.
+  // hit, and fades out when there's nothing to shoot. The second level also hints at that enemy with a faint reticle, and
+  // the third locks on in full, with the neighbors the biggest guns could catch marked too.
   const GUNNER_BEAM = [0, 0.5, 0.75, 1], GUNNER_QUIET_MS = 1200;
   // How far above its middle a ship's nose is: the first filled square down its centre line. A ship open there starts at its top.
   const _noses = new WeakMap();
@@ -1076,7 +1084,27 @@
     }
     return _noses.get(bmp) * shipEggScale;
   }
+  // A streak ending: the beam flickers and comes apart, its pieces drifting off, while a thin ring closes on the ship.
+  function _drawGunnerLost(t) {
+    const u = (t - gunner.lost.at) / 750, { ink, lean, len } = gunner.lost;
+    if (u >= 1) { gunner.lost = null; return; }
+    if (u < 0) return;
+    const x = P1.shipX, y = P1.shipY - _shipNose(_SHIP_CONFIGS[P1.currentShip].bmp), n = 9, piece = len / n;
+    ctx.save();
+    if (twoPlayerMode !== 'off') { ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip(); }
+    ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+    const flicker = u < 0.25 && Math.floor(u * 24) % 2 ? 0.35 : 1;
+    for (let i = 0; i < n; i++) {
+      const at = i * piece, away = (i % 2 ? 1 : -1) * (6 + i * 2) * u * u, drop = 26 * u * u, tilt = (i % 2 ? 1 : -1) * 5 * u;
+      ctx.globalAlpha = 0.5 * (1 - u) * (1 - u) * flicker * (1 - i / n * 0.6);
+      ctx.beginPath(); ctx.moveTo(x + lean * at + away - tilt, y - at + drop); ctx.lineTo(x + lean * (at + piece * 0.7) + away + tilt, y - at - piece * 0.7 + drop); ctx.stroke();
+    }
+    ctx.globalAlpha = 0.45 * Math.sin(Math.PI * u); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x, P1.shipY, 78 - 50 * u, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
   function _drawGunnerBeam(t) {
+    if (gunner.lost) _drawGunnerLost(t);
     const dt = Math.min(100, t - gunner.drawnAt); gunner.drawnAt = t;
     const rank = gunner.flying ? _gunnerRank() : 0;
     if (rank) gunner.beamRank = rank;
@@ -1086,7 +1114,7 @@
     gunner.beamOn += (want - gunner.beamOn) * (1 - Math.exp(-dt / (want ? 200 : 450)));
     const near = rank === 3 && hit ? _gunnerNear(hit, open, gunner.power) : [];
     for (const e of P1.entities) {
-      const mark = rank < 2 ? 0 : e === hit ? 0.55 : near.includes(e) ? 0.25 : 0;
+      const mark = rank < 2 ? 0 : e === hit ? (rank === 3 ? 0.95 : 0.2) : near.includes(e) ? 0.35 : 0;
       if (!mark && !e.aim) continue;
       if (mark && !e.aim) e.aimAt = t;
       e.aim = (e.aim || 0) + (mark - (e.aim || 0)) * (1 - Math.exp(-dt / 90));
