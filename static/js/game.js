@@ -829,7 +829,7 @@
   const GUNNER_FLAME_UP_MS = 130, GUNNER_FLAME_DOWN_MS = 320, GUNNER_FLAME_GROW = 1.1;   // the engine flames grow faster than they settle
   const GUNNER_SHOW_MS = 5000, GUNNER_EVENT_MS = 3000, GUNNER_SWITCH_MS = 2000;   // how long the key hint, a level or a hit, and an autopilot switch stay up
   const gunner = {
-    lost: null,   // the beam breaking up when a streak ends
+    lostAt: -Infinity, lost: null,   // the beam breaking up when a streak ends
     sats: [], flew: [], savedAt: -Infinity, lights: 0,   // the satellites, each one a save; the ones on their way out
     beamOn: 0, satsAt: 0, beamRank: 0, beamLean: 0, beamLock: 0, beamLen: 0, beamTip: 0, enemyAt: -Infinity, drawnAt: 0,
     flown: false, firstAt: -Infinity, hintEnd: -Infinity, title: 0, bars: 0, note: 0, noteText: '', noteInk: '',   // the top of the screen: what's faded in, and how far
@@ -862,7 +862,7 @@
   function _setGunnerMode(on) {
     gunnerMode = on;
     _gunnerRelease();
-    gunner.power = 1; gunner.charge = gunner.streak = 0; gunner.sats.length = 0; gunner.lost = null;
+    gunner.power = 1; gunner.charge = gunner.streak = 0; gunner.sats.length = 0; gunner.lost = null; gunner.lostAt = -Infinity;
     for (const e of P1.entities) e.aim = 0;
     gunner.inputAt = gunner.hintAt = gunner.endedAt = gunner.hurtAt = gunner.upAt = gunner.streakAt = gunner.flyAt = gunner.firstAt = -Infinity;
     gunner.flown = false; gunner.title = gunner.bars = gunner.note = 0; gunner.noteText = '';
@@ -1022,6 +1022,7 @@
       if (_gunnerRank()) {
         gunner.lost = { at: t, ink: GUNNER_INK[_gunnerRank()], lean: gunner.beamLean, len: P1.shipY * GUNNER_BEAM[_gunnerRank()] };
         gunner.beamOn = 0;
+        if (gunner.hurtAt === t) gunner.hurtText += '  STREAK LOST'; else gunner.lostAt = t;   // a crash says both on its one line
         window.PhSound.fx('gunLost', { x: P1.shipX / W });
       }
       gunner.streak = 0;
@@ -1202,7 +1203,8 @@
     const eventAt = Math.max(gunner.upAt, gunner.hurtAt, gunner.streakAt), event = gunner.flying && t - eventAt < GUNNER_EVENT_MS;
     const switchAt = Math.max(gunner.flyAt, gunner.endedAt);
     let text = '', ink = 'rgba(175,200,238,0.65)';
-    if (event && eventAt >= switchAt) {
+    if (gunner.flying && t - gunner.lostAt < GUNNER_SWITCH_MS && gunner.lostAt > Math.max(eventAt, switchAt)) text = 'STREAK LOST';
+    else if (event && eventAt >= switchAt) {
       if (eventAt === gunner.hurtAt) { text = gunner.hurtText; ink = 'rgba(255,90,80,0.95)'; }
       else if (eventAt === gunner.streakAt) { text = gunner.streakText; ink = gunner.streakInk; }
       else { text = ['', '', 'DOUBLE SHOT', 'BEAM', shipGuns(P1.currentShip).fire.seeker.length ? 'SEEKERS' : 'FULL POWER'][gunner.power]; ink = GUNNER_INK[gunner.power - 1]; }
