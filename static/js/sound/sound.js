@@ -737,6 +737,7 @@
                // Sparkle: baddies and shots carry a quiet copy an octave up with a short tail, a glassy edge the
                // PlayStation moods don't have (Michael, 2026-12-03: livelier, brighter, more its own).
                sparkle: { gain: 0.35, lenMs: 260 },
+               enemyGain: 0.84, // its enemies' notes 1.5 dB down (Michael, 2026-12-30: a tiny bit too loud)
                // Light: a lighter bed and ring-out than the PlayStation moods (Michael, 2026-12-03: Crystal's drone
                // too dark and droney). The felt sub at this share, the away bass and colour voices in glass instead of
                // pad, and friendlies never more than an octave down.
@@ -1069,7 +1070,7 @@
       if (recentBlocked.length > 8) recentBlocked.shift();
       // A blocked note is at least 150 ms with a ~20 ms attack: a short note, never a pop.
       const adsr1 = (1 << 15) | ((9 + v.fl.attack) << 10) | (10 << 4) | 6, adsr2 = (1 << 15) | (1 << 14) | (16 << 8) | (1 << 5) | 13;
-      const note = { core: ACT, inst: v.inst, hz: v.hz, x: xFrac, lenMs: v.lenMs, vol: 2650 * mix.blocked, reverb: true, adsr1, adsr2, prio: 1, tilt: true };
+      const note = { core: ACT, inst: v.inst, hz: v.hz, x: xFrac, lenMs: v.lenMs, vol: 2650 * mix.blocked * (scape().enemyGain || 1), reverb: true, adsr1, adsr2, prio: 1, tilt: true };
       play(note); sparkle(note);
     } else {
       // An allowed query feeds the ambience chord, then plays as a soft note on top of it: its
