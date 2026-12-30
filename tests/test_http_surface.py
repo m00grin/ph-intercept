@@ -288,3 +288,20 @@ def test_the_deepest_request_that_fits_is_a_plain_400(tmp_path):
         for path in ("/api/ships/check", "/api/ships/save", "/api/pihole/toggle"):
             assert c.post(path, content=b"[" * (64 * 1024), headers={"Content-Type": "application/json"}).status_code == 400
         assert c.get("/api/2p/status").status_code == 200
+
+
+def test_each_side_names_its_ad_blocker_and_the_page_its_version(tmp_path):
+    from core.version import VERSION
+    app = build(tmp_path)
+    from core.providers import Slot
+
+    async def read(_client):
+        return {"queries": 1}
+    one, two = (type("Named", (Slot,), {"provider": name})(n) for n, name in ((1, "pihole"), (2, "adguard")))
+    with TestClient(app.app) as c, patch.multiple(app, _P1=one, _P2=two, get_stats=read, get_p2_stats=read,
+                                                  TWO_PLAYER_LOCAL_CONFIGURED=True, _http_client2=object()):
+        assert c.get("/api/pihole/stats").json()["provider"] == "pihole"
+        assert c.get("/api/pihole2/stats").json()["provider"] == "adguard"
+        page = c.get("/").text
+        assert 'window.P2_PROVIDER = "adguard"' in page and f'window.APP_VERSION = "{VERSION}"' in page
+        app._http_client2 = None
