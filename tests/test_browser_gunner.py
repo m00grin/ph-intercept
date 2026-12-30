@@ -337,10 +337,10 @@ def test_a_shot_takes_exactly_what_the_reticles_mark(page: Page, errors):
 def test_satellites_wind_down_with_the_engines(page: Page, errors):
     play(page)
     page.keyboard.press("KeyD")
-    turn = """quiet => new Promise(ok => { __t.clear(); __t.gunner.sats.push({ off: 0 }); let from = 0, was, sum = 0;
+    turn = """quiet => new Promise(ok => { __t.clear(); __t.gunner.sats.push({ off: 0 }); let from = 0, was, at, sum = 0, time = 0;   // the game counts 100 ms of a frame at most
       const s = t => { const g = __t.gunner; g.inputAt = performance.now(); __t.P1.entities.length = 0; __t.P1.lastEnemyAt = quiet ? -1e9 : performance.now(); __t.P1.idleBlend = quiet ? 1 : 0;
-        if (!from) from = t; else { let d = g.spin - was; if (d < 0) d += Math.PI * 2; sum += d; }
-        was = g.spin; if (t - from < 1500) requestAnimationFrame(s); else ok(sum / (t - from)); }; requestAnimationFrame(s); })"""
+        if (!from) from = t; else { let d = g.spin - was; if (d < 0) d += Math.PI * 2; sum += d; time += Math.min(100, t - at); }
+        was = g.spin; at = t; if (t - from < 1500) requestAnimationFrame(s); else ok(sum / time); }; requestAnimationFrame(s); })"""
     awake, quiet = page.evaluate(turn, False), page.evaluate(turn, True)
     assert awake > 0 and 0.25 < quiet / awake < 0.42, (awake, quiet)
     assert not errors
