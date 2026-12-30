@@ -805,8 +805,8 @@
   const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = [240, 220, 200, 180], GUNNER_DRAG_PX = 10, GUNNER_HOLD_MS = 220;
   const GUNNER_CHARGE = [6, 10, 14];   // hits to earn each level after the first
   const GUNNER_HIT_MS = 1500;          // a swarm slipping by together costs one level, not all of them
-  const GUNNER_SPEED_MIN = 0.35, GUNNER_SPEED = 1.15, GUNNER_RAMP_MS = 650;   // px per ms: a tap nudges, a held key builds up to full speed
-  const GUNNER_THRUST_MS = 90, GUNNER_COAST_MS = 100, GUNNER_CHASE_MS = 70;   // how fast it gets going, drifts to rest, and follows a drag
+  const GUNNER_SPEED_MIN = 0.5, GUNNER_SPEED = 1.15, GUNNER_RAMP_MS = 500;   // px per ms: a tap nudges, a held key builds up to full speed
+  const GUNNER_THRUST_MS = 55, GUNNER_COAST_MS = 85, GUNNER_CHASE_MS = 110;   // how fast it gets going, drifts to rest, and follows a drag
   const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'fire' };
   const gunner = {
     flying: false, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, firedAt: -Infinity, power: 1, charge: 0, hurtAt: -Infinity, upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
@@ -867,20 +867,17 @@
     if (!gunner.flying) { if (wasFlying && !windowOpen) gunner.endedAt = t; return; }
     if (!wasFlying) { gunner.x = P1.shipX; gunner.vx = 0; gunner.dir = 0; }
     // The longer a key is held the faster the ship goes; turning starts over, and letting go lets it drift to rest.
-    if (gunner.steering) {
-      gunner.dir = 0;
-      const was = gunner.x;
-      gunner.x += (gunner.goalX - gunner.x) * (1 - Math.exp(-dt / GUNNER_CHASE_MS));
-      if (dt > 0) gunner.vx = Math.max(-GUNNER_SPEED, Math.min(GUNNER_SPEED, (gunner.x - was) / dt));
-    } else {
-      const dir = _gunnerHeld('right') - _gunnerHeld('left');
-      gunner.heldMs = dir === gunner.dir ? gunner.heldMs + dt : 0;
-      gunner.dir = dir;
-      const want = dir * (GUNNER_SPEED_MIN + (GUNNER_SPEED - GUNNER_SPEED_MIN) * Math.min(1, gunner.heldMs / GUNNER_RAMP_MS)), tau = want ? GUNNER_THRUST_MS : GUNNER_COAST_MS;
-      const k = Math.exp(-dt / tau);
-      gunner.x += want * dt + (gunner.vx - want) * tau * (1 - k);
-      gunner.vx = want + (gunner.vx - want) * k;
-    }
+    // A drag flies the same way: the ship heads for the pointer with its own weight and top speed.
+    const dir = gunner.steering ? 0 : _gunnerHeld('right') - _gunnerHeld('left');
+    gunner.heldMs = dir === gunner.dir ? gunner.heldMs + dt : 0;
+    gunner.dir = dir;
+    const want = gunner.steering
+      ? Math.max(-GUNNER_SPEED, Math.min(GUNNER_SPEED, (gunner.goalX - gunner.x) / GUNNER_CHASE_MS))
+      : dir * (GUNNER_SPEED_MIN + (GUNNER_SPEED - GUNNER_SPEED_MIN) * Math.min(1, gunner.heldMs / GUNNER_RAMP_MS));
+    const tau = gunner.steering || dir ? GUNNER_THRUST_MS : GUNNER_COAST_MS;
+    const k = Math.exp(-dt / tau);
+    gunner.x += want * dt + (gunner.vx - want) * tau * (1 - k);
+    gunner.vx = want + (gunner.vx - want) * k;
     const x = Math.max(40, Math.min(_gunnerW() - 40, gunner.x));
     if (x !== gunner.x) { gunner.x = x; gunner.vx = 0; }
     if ((tapped || gunner.steering || _gunnerHeld('fire')) && t - gunner.firedAt >= GUNNER_COOLDOWN[gunner.power - 1]) _gunnerFire(t);
@@ -2604,9 +2601,10 @@
     // Ship and drone positions
     const passiveBob = shipPowerState === 'up' ? 2.5 * Math.sin(t * 0.00055) + 1 * Math.sin(t * 0.00093) : 0;
     const cx = Math.round(P1.shipX);
-    // Gunner mode: the gun kicks the ship back, harder with more power.
+    // Gunner mode: the gun kicks the ship back, harder with more power. The kick fades out with speed,
+    // or steady fire on the move reads as the ship juddering.
     const kick = gunner.flying ? Math.max(0, 1 - (t - gunner.firedAt) / 130) : 0;
-    const cy = Math.round(P1.shipY + passiveBob + kick * kick * (5 + 2 * gunner.power));
+    const cy = Math.round(P1.shipY + passiveBob + kick * kick * (5 + 2 * gunner.power) * Math.max(0, 1 - Math.abs(gunner.vx) / 0.6));
 
     // Triple-click size egg: bouncy grow/shrink with squash-and-stretch. _eggSX/_eggSY are
     // the per-axis scale and _eggRot a decaying tilt; all identity when settled at 1x.
