@@ -77,27 +77,31 @@
   const gen = [new Int32Array(24), new Int32Array(24)];
 
   // ── Instruments, generated here and encoded to SPU-ADPCM ───────────────
+  // Long loops (Deep space's 8 s ensembles): each partial as a rotating phasor, re-anchored to the exact sine every
+  // 1024 samples, instead of a Math.sin per partial per sample (about 20x faster; the difference is below 1e-9 of
+  // full scale, far under the 16-bit step). A few partials at a time, with a turn for the page between them.
+  function partial(tmp, h, a) {
+    const len = tmp.length, w = TAU * h / len, cw = Math.cos(w), sw = Math.sin(w);
+    let c = 1, sn = 0;
+    for (let k = 0; k < len; k++) {
+      if ((k & 1023) === 0) { c = Math.cos(w * k); sn = Math.sin(w * k); }
+      tmp[k] += a * sn;
+      const c2 = c * cw - sn * sw; sn = sn * cw + c * sw; c = c2;
+    }
+  }
   function additive(len, harmonics) {
     const tmp = new Float64Array(len); let peak = 0;
-    if (len > 4096) {
-      // Long loops (Deep space's 8 s ensembles): each partial as a rotating phasor, re-anchored to the exact
-      // sine every 1024 samples, instead of a Math.sin per partial per sample (about 20x faster; the
-      // difference is below 1e-9 of full scale, far under the 16-bit step).
-      for (const [h, a] of harmonics) {
-        const w = TAU * h / len, cw = Math.cos(w), sw = Math.sin(w);
-        let c = 1, sn = 0;
-        for (let k = 0; k < len; k++) {
-          if ((k & 1023) === 0) { c = Math.cos(w * k); sn = Math.sin(w * k); }
-          tmp[k] += a * sn;
-          const c2 = c * cw - sn * sw; sn = sn * cw + c * sw; c = c2;
-        }
-      }
-      for (let k = 0; k < len; k++) peak = Math.max(peak, Math.abs(tmp[k]));
-    }
-    else for (let k = 0; k < len; k++) {
+    for (let k = 0; k < len; k++) {
       let v = 0; for (const [h, a] of harmonics) v += a * Math.sin(TAU * h * k / len);
       tmp[k] = v; peak = Math.max(peak, Math.abs(v));
     }
+    return Int16Array.from(tmp, v => Math.round(v / peak * 26000));
+  }
+  async function additiveLong(len, harmonics) {
+    const tmp = new Float64Array(len); let peak = 0, t = performance.now();
+    for (const [h, a] of harmonics) { partial(tmp, h, a); if (performance.now() - t > 4) { await yieldTask(); t = performance.now(); } }
+    for (let k = 0; k < len; k++) peak = Math.max(peak, Math.abs(tmp[k]));
+    if (performance.now() - t > 0) await yieldTask();
     return Int16Array.from(tmp, v => Math.round(v / peak * 26000));
   }
   const harm = (n, f) => Array.from({ length: n }, (_, i) => [i + 1, f(i + 1)]).filter(([, a]) => a !== 0);
@@ -521,7 +525,7 @@
   function deepEnsemble(name, BREATH, enc) {
     const L = 28 * Math.round(8 * RATE / 28), N = Math.round(214 * L / RATE);
     const h = SOFT_RECIPES[name].flatMap(([k, g]) => { const m = BREATH[k - 1] || 2; return [[k * N - m, g * 0.45], [k * N, g], [k * N + m, g * 0.45]]; });
-    return { data: (enc || window.PhSpu.encodeAdpcm)(additive(L, h), { loop: true }), hz: RATE * N / L };
+    return { data: additiveLong(L, h).then(pcm => enc(pcm, { loop: true })), hz: RATE * N / L };
   }
   // Gives the page a turn so a frame can draw, without the 1 s clamp hidden tabs put on chained timers.
   const yieldChan = new MessageChannel(), yieldWaiters = [];
@@ -535,10 +539,11 @@
     let done = false; const go = () => { if (!done) { done = true; turn(); } };
     requestAnimationFrame(() => setTimeout(go, 0)); setTimeout(go, 100);
   });
-  // The long ensembles encode in a background worker (same encoder, same files); its result is awaited between
-  // frames. Where there's no worker (or it fails) they encode here, as before.
+  // Every sample is compressed in a background worker (same encoders, same files); its result is awaited between
+  // frames. Where there's no worker (or it fails) that happens here, as before.
   let encWorker = null, encSeq = 0; const encWaits = new Map();
-  function encOffThread(src, opts) {
+  function encOffThread(src, opts, n64 = false) {
+    const here = () => (n64 ? window.PhN64.encodeVadpcm(src, opts) : window.PhSpu.encodeAdpcm(src, opts));
     try {
       if (!encWorker) {
         encWorker = new Worker(url('encode-worker.js'));
@@ -546,8 +551,8 @@
         encWorker.onerror = () => { for (const w of encWaits.values()) w.fail(); encWaits.clear(); encWorker = null; };
       }
       const id = ++encSeq, f32 = Float64Array.from(src);
-      return new Promise(ok => { encWaits.set(id, { ok, fail: () => ok(window.PhSpu.encodeAdpcm(src, opts)) }); encWorker.postMessage({ id, src: f32, opts }, [f32.buffer]); });
-    } catch { return window.PhSpu.encodeAdpcm(src, opts); }
+      return new Promise(ok => { encWaits.set(id, { ok, fail: () => ok(here()) }); encWorker.postMessage({ id, src: f32, opts, n64 }, [f32.buffer]); });
+    } catch { return here(); }
   }
   // Each instrument as a recipe (a function), so a new chip can build them a few at a time between frames.
   function instruments(enc) {
@@ -785,7 +790,7 @@
   let chainOn = false;
   // Each scape's sub bass, below about 75 Hz, comes down this much (spu-worklet.js), and the whole mix takes a little of
   // that room back: the same for every scape, so they stay matched (Michael, 2026-12-30).
-  const BASS_DB = { nebula: -2, deep: -3, crystal: -2 }, BASS_BACK_DB = 0.5;
+  const BASS_DB = { nebula: -2, deep: -3, crystal: -3.2 }, BASS_BACK_DB = 0.5;
   // Per-scape level trim on the master: Deep space's chain made it 1.7 dB louder, and every-query friendlies at
   // gain 1 another 2.4 LU (-22.3 vs -24.7 LUFS on the recorded traffic), so it plays at its earlier loudness.
   const CHAIN_TRIM_DB = { deep: -4.1 };
@@ -1682,7 +1687,7 @@
       if (engine === 'n64') await loadScript(url('n64-core.js'));
       const keep = () => ({ engineNow, RATE, CYCLE }), put = v => { engineNow = v.engineNow; RATE = v.RATE; CYCLE = v.CYCLE; };
       const was = keep(); put({ engineNow: engine, RATE: rate, CYCLE });
-      const recipes = instruments(engine === 'n64' ? (src, o) => window.PhN64.encodeVadpcm(src, { ...o, rate: RATE }) : window.PhSpu.encodeAdpcm);
+      const recipes = instruments(engine === 'n64' ? (src, o) => encOffThread(src, { ...o, rate: RATE }, true) : (src, o) => encOffThread(src, o));
       const mine = keep(); put(was);
       const set = {}; let t = performance.now();
       for (const [k, make] of Object.entries(recipes)) {
