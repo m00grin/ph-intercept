@@ -130,6 +130,8 @@
   ];
   let readLevel      = 0;
   let gunnerMode     = false;   // the player flies the ship
+  // Not on phones and tablets for now: a finger has to stay down to steer, so the gun never stops firing.
+  const GUNNER_OFFERED = !(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   (function _loadDisplaySettings() {
     try {
       const s = JSON.parse(localStorage.getItem('ph_display'));
@@ -139,7 +141,7 @@
         if (s.client     != null) showClient      = !!s.client;
         if (s.autohide   != null) hudAutoHide     = !!s.autohide;
         if (s.crt        != null) crtEnabled      = !!s.crt;
-        if (s.gunner     != null) gunnerMode      = !!s.gunner;
+        if (s.gunner     != null) gunnerMode      = !!s.gunner && GUNNER_OFFERED;
         if (Number.isInteger(s.read)) readLevel   = Math.max(0, Math.min(READ_LEVELS.length - 1, s.read));
       }
     } catch {}
@@ -3581,7 +3583,7 @@
       twoPlayerMode: twoPlayerMode, shipPowerState: shipPowerState,
       showDomain: showDomain, showClient: showClient, showFriendlies: showFriendlies,
       crtEnabled: crtEnabled, hudAutoHide: hudAutoHide,
-      readLevel: readLevel, readLevels: READ_LEVELS.length, gunnerMode: gunnerMode,
+      readLevel: readLevel, readLevels: READ_LEVELS.length, gunnerMode: gunnerMode, gunnerOffered: GUNNER_OFFERED,
       bgMode: bgMode, bgPreset: bgPreset, bgMenuOpen: bgMenuOpen, bgSkyOpen: bgSkyOpen,
       settingsMenuOpen: settingsMenuOpen, _p2ShipVisible: _p2ShipVisible,
       missingnoGlitchAt: missingnoGlitchAt, _lastPtrType: _lastPtrType,

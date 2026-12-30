@@ -356,7 +356,7 @@
           { key: 'crt',        label: 'CRT FILTER',  state: S.crtEnabled },
           { key: 'autohide',   label: 'AUTO-HIDE',   state: S.hudAutoHide },
           { key: 'gunner',     label: 'GUNNER MODE', state: S.gunnerMode },
-        ].filter(it => !(it.key === 'client' && window.HIDE_CLIENT) && !(it.key === 'domain' && window.HIDE_DOMAIN));
+        ].filter(it => !(it.key === 'gunner' && !S.gunnerOffered) && !(it.key === 'client' && window.HIDE_CLIENT) && !(it.key === 'domain' && window.HIDE_DOMAIN));
         const smw = 186;
         let smItemH = 28, smPad = 10, smDivH = 10, smLinkRowH = 38;
         // Bottom row: a logo button per player, then SETTINGS on the right. When two logos leave
