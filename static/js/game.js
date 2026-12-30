@@ -1088,9 +1088,10 @@
   }
 
   function _drawGunner() {
-    if (!gunnerMode || !active || shipPowerState !== 'up') return;
+    if (!gunnerMode || !active) return;
     const t = performance.now(), maxW = _gunnerW() - 24, midX = _gunnerW() / 2;
-    _drawGunnerLights(t);
+    _drawGunnerLights(t);   // before the check below, so they fade when blocking is turned off
+    if (shipPowerState !== 'up') return;
     const line = (text, size, y, color) => { _fitLabelFont(text, maxW, size); ctx.fillStyle = color; ctx.fillText(text, midX, y); };
     if (gunner.hintAt === -Infinity) gunner.hintAt = t + 6000;   // long enough to outlast the intro
     // Once the autopilot has it: say so for a few seconds, then leave the screen clean.
