@@ -1751,7 +1751,7 @@
   const GUN_FLAVOR = {
     nebula: { lo: 0, span: [4, 8], turn: 0.25, leap: 0.2, pass: 0.18, phrase: 4, echo: 0.5, rest: 0.06, vol: 950 },  // a rolling tune; later a second note between shots
     deep: { lo: 0, span: [5, 8], turn: 0.3, leap: 0.25, pass: 0.2, phrase: 4, echo: 0.6, rest: 0.1, vol: 1700 },  // a slow, dark tune, a note every other shot, over a low pulse; it opens up in steps (deepLayers)
-    crystal: { lo: 3, span: [4, 9], turn: 0.15, leap: 0.35, pass: 0.1, phrase: 6, echo: 0.4, rest: 0.1, vol: 950 },  // quick runs up high; later they fall in threes
+    crystal: { lo: 3, span: [4, 9], turn: 0.15, leap: 0.35, pass: 0.1, phrase: 4, echo: 0.5, rest: 0.1, grows: true, vol: 950 },  // a few plain glass notes that grow into quick runs; later they fall in threes
   };
   const mel = { at: null, twice: false, dir: 1, phrase: [], replay: [] };
   function melody(f, held) {
@@ -1767,10 +1767,11 @@
     } else if (mel.at == null) step = notes[Math.floor(Math.random() * Math.min(3, notes.length))];
     else {
       const i = near(mel.at);
+      const grown = f.grows ? open : 1;   // a tune that grows starts on plain steps along the chord
       if (Math.random() < f.turn) mel.dir = -mel.dir;
       if (i + mel.dir < 0 || i + mel.dir >= notes.length) mel.dir = -mel.dir;
-      const to = notes[Math.max(0, Math.min(notes.length - 1, i + mel.dir * (Math.random() < f.leap ? 2 : 1)))];
-      step = Math.abs(to - mel.at) > 1 && Math.random() < f.pass ? mel.at + mel.dir : to;
+      const to = notes[Math.max(0, Math.min(notes.length - 1, i + mel.dir * (Math.random() < f.leap * grown ? 2 : 1)))];
+      step = Math.abs(to - mel.at) > 1 && Math.random() < f.pass * grown ? mel.at + mel.dir : to;
     }
     mel.twice = step === mel.at; mel.at = step; mel.phrase.push(step);
     if (mel.phrase.length >= f.phrase) {
@@ -1787,18 +1788,18 @@
     crystal: { sub: [2, 150, 2500], thump: [4, 150, 1400], kick: [2, 450] },
   };
   // What the top two levels add on top, each scape in its own rhythm (beat: 0 to 3, over and over). Nebula's is a crisp puff
-  // of air on every shot, Deep space's a low horn on the chord's root every fourth, Crystal's a scatter of ice off the beat.
+  // of air on every shot, Deep space's a low horn on the chord's root every fourth, Crystal's a scatter of ice off the beat, once a round at first.
   const GUN_AIR = {
     nebula: (x, g) => smp('hiss', 2.4, { x, vol: 420 * g, fixed: true }),
 deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN_TONES[startChordOf()])[0], { x: 1 - x, lenMs: 1100, vol: 620 * g }); },
-    crystal: (x, g, beat) => { if (beat & 1) smp('shimmer', beat === 1 ? 2.2 : 2.9, { x: x + (beat - 2) * 0.12, vol: 480 * g }); },
+    crystal: (x, g, beat, held) => { if (beat === 3 || (beat === 1 && held > HOT_MS / 2)) smp('shimmer', beat === 1 ? 2.2 : 2.9, { x: x + (beat - 2) * 0.12, vol: 480 * g }); },
   };
   let gunStep = 0, shotBeat = 0;
   const pitched = (inst, step, o) => smp(inst, scaleHz(step) / fxNat(inst), { ...o, fixed: true });
   // power (1 to 4) is what the player has earned: each level hits a little harder, and the top two add a blast of air.
   // The answer to a hit: the hull bursts, then one of the scape's own endings, never the same one twice running. Nebula's
   // are a wreck coming apart, Deep space's slow and heavy, Crystal's breaking glass.
-  const CALL = 0.58, REPLY = { nebula: 0.26, deep: 0.42, crystal: 0.25 }, BESIDE = { nebula: 0.18, deep: 0.28, crystal: 0.17 };   // the gun; the answer; an extra ship caught beside the target
+  const CALL = 0.58, REPLY = { nebula: 0.26, deep: 0.55, crystal: 0.25 }, BESIDE = { nebula: 0.18, deep: 0.36, crystal: 0.17 };   // the gun; the answer; an extra ship caught beside the target
   const ENDINGS = {
     nebula: { speed: [0.7, 1.05], vol: 2600, ends: [
       () => {},
@@ -1909,12 +1910,12 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     sub({ x, oct: b.sub[0], lenMs: b.sub[1], vol: b.sub[2] * lvl * drum * jitterLevel(), decay: 11 });
     if (!deep || !beat) play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * b.thump[0] * jitterTune(), x, lenMs: b.thump[1], vol: b.thump[2] * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
     smp('clunk', onBass('clunk', b.kick[0]), { x, vol: b.kick[1] * lvl * drum });
-    if (power > 2) GUN_AIR[mix.scape in GUN_AIR ? mix.scape : 'nebula'](x, lvl, beat);
+    if (power > 2) GUN_AIR[mix.scape in GUN_AIR ? mix.scape : 'nebula'](x, lvl, beat, held);
     if (held >= RUN_MS) {
       const f = GUN_FLAVOR[mix.scape] || GUN_FLAVOR.nebula, full = held >= HOT_MS, open = Math.min(1, (held - RUN_MS) / (HOT_MS - RUN_MS));
       // Deep space takes its time: the tune moves on every other shot, and a low pulse on the riff fills the ones between.
       if (deep && beat & 1) { pitched('coil', (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[(gunStep++ >> 1) & 3], { x: 1 - x, lenMs: 420, vol: 850 * lvl * jitterLevel() }); return; }
-      if (Math.random() < f.rest) return;
+      if (Math.random() < f.rest + (f.grows ? 0.3 * (1 - open) : 0)) return;
       const note = (step, scale, delayMs) => pitched('coil', step, { x, lenMs: mix.scape === 'deep' ? 1700 : 0, vol: 1.2 * f.vol * lvl * scale * jitterLevel(), delayMs });
       const first = melody(f, held);
       note(first, deep ? 1.1 - 0.25 * open : full ? 0.8 : 1, 0);
@@ -1934,9 +1935,9 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
       return;
     }
     if (mix.scape === 'crystal') {
-      // Struck glass, and a smaller piece of it ringing up to an octave higher between shots.
+      // Struck glass, one plain note a shot. After a few seconds the last note of each round rings on, up to an octave higher.
       pitched('coil', step + 5, { x, vol: 1150 * lvl * jitterLevel() });
-      pitched('coil', step + (step < 5 ? 10 : 5), { x: 1 - x, vol: 400 * lvl * jitterLevel(), delayMs: gap / 2 });
+      if (turn === 3 && held > 3000) pitched('coil', step + (step < 5 ? 10 : 5), { x: 1 - x, vol: 400 * lvl * jitterLevel(), delayMs: gap / 2 });
       return;
     }
     play({ core: ACT, inst: 'ping_' + ship, hz: scaleHz(step) * jitterTune(), x, lenMs: 420,
