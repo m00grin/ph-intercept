@@ -726,7 +726,7 @@
     // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
     // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
     // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
-    deep: { name: 'Deep space', hw: 'ps2', startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], bedCeil: 300, noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 15, softGap: 6000, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
+    deep: { name: 'Deep space', hw: 'ps2', shotGain: 1.19, startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], bedCeil: 300, noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 15, softGap: 6000, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
             arp: 1, noteEvery: 1, blockedShift: -12, fallback: 'E',
             mix: { ambienceRoom: 'space_echo', ambienceWash: 0.58, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
@@ -1762,8 +1762,10 @@
   const jitterTune = () => Math.pow(2, ((Math.random() - 0.5) * 16) / 1200);
   const jitterLevel = () => Math.pow(10, ((Math.random() - 0.5) * 1.4) / 20);
   const stepHz = (v, steps) => { const i = v.idx + steps; return 220 * Math.pow(2, (12 * Math.floor(i / 5) + PENTA[i % 5]) / 12) * v.tune; };
+  // How loud shots are in this scape: Deep space's sit 1.5 dB up (Michael, 2026-12-30: a tiny bit too soft).
+  const shotsVol = () => mix.shots * (scape().shotGain || 1);
   function launchBolt(v, lenMs, getX, x0, scale, oct) {
-    play({ core: ACT, inst: 'bolt', hz: v.hz * (oct || 1) * jitterTune(), x: x0, lenMs, vol: 800 * (scale || 1) * mix.shots * jitterLevel(), noBurst: true,
+    play({ core: ACT, inst: 'bolt', hz: v.hz * (oct || 1) * jitterTune(), x: x0, lenMs, vol: 800 * (scale || 1) * shotsVol() * jitterLevel(), noBurst: true,
            reverb: true, prio: 2, tilt: true, follow: getX, ...HOLD });
   }
   // Gunner mode: a shot the player fired has a body under its ping, so the trigger feels like it moves something.
@@ -1937,11 +1939,11 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
   }
   let deepSide = 0, deepTurn = 0;
   function gunBody(x, g, ship, power, held, gap) {
-    const lvl = g * (0.95 + 0.07 * power) * mix.shots * (GUN_GAIN[mix.scape] || 1);
+    const lvl = g * (0.95 + 0.07 * power) * shotsVol() * (GUN_GAIN[mix.scape] || 1);
     const b = GUN_BODY[mix.scape] || GUN_BODY.nebula, deep = mix.scape === 'deep', beat = shotBeat++ & 3;
     // Deep space's drum is in slow time: a full hit every fourth shot, and only a soft push under the ones between.
     const drum = deep && beat ? 0.4 : 1;
-    sub({ x, oct: b.sub[0], lenMs: b.sub[1], vol: b.sub[2] * lvl * drum * jitterLevel(), decay: 11 });
+    sub({ x, oct: b.sub[0], lenMs: b.sub[1], vol: b.sub[2] * lvl / (scape().shotGain || 1) * drum * jitterLevel(), decay: 11 });
     if (!deep || !beat) play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * b.thump[0] * jitterTune(), x, lenMs: b.thump[1], vol: b.thump[2] * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
     smp('clunk', onBass('clunk', b.kick[0]), { x, vol: b.kick[1] * lvl * drum });
     if (power > 2) GUN_AIR[mix.scape in GUN_AIR ? mix.scape : 'nebula'](x, lvl, beat, held);
@@ -1999,7 +2001,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     const shipTune = Math.pow(2, recFor(ship).cents / 1200), part = o.gunner ? REPLY[mix.scape] : o.beside ? BESIDE[mix.scape] : 1;
     const fire = (delay, hz, x, scale) => {
       const note = { core: ACT, inst, hz: hz * shipTune * jitterTune(), x, lenMs: 750, delayMs: delay + (part < 1 ? HIT_MS : 0),
-        vol: 1200 * mix.shots * scale * part * jitterLevel(), reverb: true, prio: 2, tilt: true, ...HOLD };
+        vol: 1200 * shotsVol() * scale * part * jitterLevel(), reverb: true, prio: 2, tilt: true, ...HOLD };
       play(note); sparkle(note);
     };
     // Upgraded threats' shots sit a little lower (Michael, 2026-12-18): the double's two notes 14 ms apart summed
@@ -2032,7 +2034,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     // A homing missile lands up to 150 ms off its estimated flight time, so the dart lets go on the real
     // impact (the game marks the missile exploded); the scheduled release is only the backstop.
     const n = play({ core: ACT, inst: 'dart', hz: v.hz * (gun === 2 ? 1 : 0.5) * jitterTune(), x: m.x / W, lenMs: Math.min(1550, (m.dur || 300) + 150),
-           vol: 1130 * mix.shots * jitterLevel(), reverb: true, prio: 2, tilt: true, follow: () => m.x / W, // 950 -> 1130, +1.5 dB (Michael: the whoosh in flight)
+           vol: 1130 * shotsVol() * jitterLevel(), reverb: true, prio: 2, tilt: true, follow: () => m.x / W, // 950 -> 1130, +1.5 dB (Michael: the whoosh in flight)
            adsr1: 0x00FF, adsr2: 0x1FC0 | (1 << 5) | 12 });
     if (n >= 0) {
       const g = gen[ACT][n], born = performance.now();
@@ -2045,7 +2047,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     }
     // The drone answers too: a soft ping on the intruder's own note at launch (quieter than the main
     // gun's), under the fuzzy dart, so the call and response holds when a drone takes the shot.
-    play({ core: ACT, inst: 'ping_protector', hz: v.hz * jitterTune(), x: m.x / W, lenMs: 750, vol: 1200 * 0.45 * mix.shots * jitterLevel(),
+    play({ core: ACT, inst: 'ping_protector', hz: v.hz * jitterTune(), x: m.x / W, lenMs: 750, vol: 1200 * 0.45 * shotsVol() * jitterLevel(),
            reverb: true, prio: 2, tilt: true, noBurst: true, follow: () => m.x / W, ...HOLD });
   }
   // A drone deploying or docking: quiet, in the home key (drone 2 a fifth above drone 1), panned live.
@@ -2053,7 +2055,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     if (!on || !mix.enemies || !getX) return;
     const x0 = getX(), hz = 220 * (which === 2 ? 1.5 : 1);
     play({ core: ACT, inst: event === 'dock' ? 'dock' : 'deploy', hz, x: x0, lenMs: event === 'dock' ? 800 : 700,
-           vol: 850 * mix.shots * jitterLevel(), reverb: true, prio: 1, follow: getX, ...HOLD });
+           vol: 850 * shotsVol() * jitterLevel(), reverb: true, prio: 1, follow: getX, ...HOLD });
   }
   // mine: the player's own hit, answering after the gun (1), or a ship caught beside it (2). landed: a seeker volley just
   // arrived, so the answer is due now.
