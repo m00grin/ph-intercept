@@ -23,7 +23,9 @@ def errors(page: Page):
 
 def open_hangar(page: Page):
     page.goto(BASE + "/")
-    page.wait_for_function("() => window.Ships && window.Ships.openEditor")
+    # The game takes the keyboard once, as the splash ends; nobody can open the hangar before that.
+    page.wait_for_function("() => window.Ships && window.Ships.openEditor && !document.getElementById('splash-canvas')"
+                           " && document.getElementById('pihole-canvas').hasAttribute('tabindex')", timeout=15000)
     page.evaluate("() => window.Ships.openEditor({})")
     page.wait_for_selector("#hangar-overlay.open #hangar-win")
     page.wait_for_function("() => document.querySelectorAll('#hangar-win .hg-swatch').length > 20")

@@ -251,8 +251,9 @@ def run_l2(s: Step) -> int:
         # The sound tests play for real, so they only run on an audio server picked for them: a silent
         # one, say, or PULSE_SERVER=default for the speakers.
         silent = "PULSE_SERVER" not in os.environ
+        sound = ["tests/test_browser_sound.py", "tests/test_browser_everything.py"]
         if silent:
-            files = [f for f in files if f not in ("tests/test_browser_sound.py", "tests/test_browser_everything.py")]
+            files = [f for f in files if f not in sound]
         # Measured 2026-12-01 on 16 cores / 31 GB: about 0.55 GB per worker, waiting on page timers rather
         # than CPU. WebKit is slowest and timed out 5 of its tests at 16 workers (all pass alone), so it
         # gets its own pass at 4 (a test that waits for 60 real frames in 5 s failed at 6 and 8).
@@ -260,8 +261,12 @@ def run_l2(s: Step) -> int:
         # warning is ignored.
         quiet = ["-W", "ignore:Session-scoped fixtures defined as instance methods:pytest.PytestRemovedIn10Warning"]
         base = [PY, "-m", "pytest", "-p", "no:cacheprovider", "-q", "-o", "addopts=--timeout=30", *quiet, *files]
-        rc_fast = s.sh([*base, "--browser", "chromium", "--browser", "firefox", "-n", "16"], timeout=1800)
+        rc_fast = s.sh([*[x for x in base if x not in sound], "--browser", "chromium", "--browser", "firefox", "-n", "16"], timeout=1800)
         fast = s.tail()
+        if not silent:   # they keep time with real playback, which a busy machine can't
+            rc_fast = s.sh([PY, "-m", "pytest", "-p", "no:cacheprovider", "-q", "-o", "addopts=--timeout=30", *quiet, *sound,
+                            "--browser", "chromium", "--browser", "firefox", "-n", "4"], timeout=1800) or rc_fast
+            fast += " + sound: " + s.tail()
         # Files whose WebKit tests count real frames (60 in 5 s): they pass alone every time but not
         # next to other WebKit workers, so they run by themselves after the parallel pass.
         alone = ["tests/test_browser_output_safety.py"]
