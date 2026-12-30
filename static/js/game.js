@@ -673,9 +673,9 @@
     }
     if (!ent.preSounded) window.PhSound.shot(ent.domain, ent.x / W, {
       kind: tier >= 3 ? (seekerFire ? 'seeker' : 'beam') : tier === 2 ? 'double' : 'single',
-      ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: seekerFire ? P.lasers.filter(l => l.style === 'seeker' && l.target === ent) : null, gunner: also ? 0 : mine,
+      ship: P.currentShip, side: P === P2 ? 2 : 1, W, bolts: seekerFire ? P.lasers.filter(l => l.style === 'seeker' && l.target === ent) : null, ...(mine && !also ? _gunnerShot() : null),
     });
-    else if (mine && !also) window.PhSound.shot('', ent.x / W, { ship: P.currentShip, gunner: mine, body: true });   // its ping already went out
+    else if (mine && !also) window.PhSound.shot('', ent.x / W, { ship: P.currentShip, ..._gunnerShot(), body: true });   // its ping already went out
     if (mine) for (let i = lasersBefore; i < P.lasers.length; i++) P.lasers[i].mine = true;
   }
 
@@ -797,31 +797,35 @@
   }, 250);
 
   // ── Gunner mode ───────────────────────────────────────────────────
-  // The player flies P1's ship. With no input for GUNNER_IDLE_MS the autopilot takes over and the
-  // run ends, so a screen left alone goes back to defending itself.
+  // The player flies P1's ship. With enemies on screen and no input for GUNNER_IDLE_MS the autopilot takes over,
+  // so a screen left alone goes back to defending itself. Quiet spells don't count, and the gun keeps its power.
   // No score: the gun's power is what a run earns. The player's own hits charge it a level at a time
-  // (single, double, beam, seekers), and an enemy that gets past knocks it back one. Drones help hold the
+  // (single, double, beam, seekers), and an enemy that gets past costs GUNNER_LEAK hits of that charge. Drones help hold the
   // line but charge nothing. How busy the network is changes the pace, not what a level takes.
   const GUNNER_IDLE_MS = 10000, GUNNER_COOLDOWN = [240, 220, 200, 180], GUNNER_DRAG_PX = 10, GUNNER_HOLD_MS = 220;
   const GUNNER_CHARGE = [6, 10, 14];   // hits to earn each level after the first
-  const GUNNER_HIT_MS = 1500;          // a swarm slipping by together costs one level, not all of them
+  const GUNNER_INK = ['#4fffaa', '#00ddff', '#ffdd44', '#ff9a3c'];   // each level's color
+  const GUNNER_LEAK = 5, GUNNER_SPARE = 10;   // what one getting past costs, in hits; and how many the top level can bank against it
+  const GUNNER_HIT_MS = 1500;          // a swarm slipping by together costs once, not once each
   const GUNNER_SPEED_MIN = 0.5, GUNNER_SPEED = 1.15, GUNNER_RAMP_MS = 500;   // px per ms: a tap nudges, a held key builds up to full speed
   const GUNNER_RISE = 0.6, GUNNER_UP_PX = 140, GUNNER_DOWN_PX = 60;   // up and down is slower, and stays near the ship's usual height
+  // Hits in a row without a miss. The computer calls each of these once per streak, then every 50 more.
+  const GUNNER_STREAKS = [[10, 'TARGET LOCK'], [25, 'DEADEYE'], [50, 'ACE']];
   const GUNNER_THRUST_MS = 55, GUNNER_COAST_MS = 85, GUNNER_CHASE_MS = 110;   // how fast it gets going, drifts to rest, and follows a drag
   const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'fire' };
   const gunner = {
-    flying: false, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, y: 0, vy: 0, dirY: 0, heldMsY: 0, firedAt: -Infinity, power: 1, charge: 0, hurtAt: -Infinity, upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
+    flying: false, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, y: 0, vy: 0, dirY: 0, heldMsY: 0, firedAt: -Infinity, power: 1, charge: 0, streak: 0, streakAt: -Infinity, streakText: '', holdAt: 0, hurtAt: -Infinity, upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
     keys: new Set(), tapped: false,   // tapped: a fire key went down since the last frame
     drag: null, steering: false, goalX: 0, goalY: 0, swallowClick: false,
   };
   const _gunnerHeld = action => [...gunner.keys].some(code => GUNNER_KEYS[code] === action);
   const _gunnerWindowOpen = () => [window.Scan, window.PhSettings, window.PhHangar].some(w => w && w.isOpen());
+  // What the sound needs to know about a shot: the gun's power, how long the trigger has been held, and the time to the next one.
+  const _gunnerShot = () => ({ gunner: gunner.power, held: gunner.holdAt ? performance.now() - gunner.holdAt : 0, gap: GUNNER_COOLDOWN[gunner.power - 1] });
   const _gunnerW = () => twoPlayerMode !== 'off' ? W / 2 : W;
 
   function _gunnerInput() {
-    const now = performance.now();
-    if (now - gunner.inputAt >= GUNNER_IDLE_MS) { gunner.power = 1; gunner.charge = 0; gunner.hurtAt = gunner.upAt = -Infinity; }
-    gunner.inputAt = now;
+    gunner.inputAt = performance.now();
   }
   function _gunnerRelease() {
     gunner.keys.clear(); gunner.tapped = false;
@@ -830,7 +834,8 @@
   function _setGunnerMode(on) {
     gunnerMode = on;
     _gunnerRelease();
-    gunner.inputAt = gunner.hintAt = gunner.endedAt = -Infinity;
+    gunner.power = 1; gunner.charge = gunner.streak = 0;
+    gunner.inputAt = gunner.hintAt = gunner.endedAt = gunner.hurtAt = gunner.upAt = gunner.streakAt = -Infinity;
     if (on) _gunnerInput();
     _applyGunnerTouch();
   }
@@ -875,11 +880,12 @@
     }
     if (gunner.drag && !gunner.steering && t - gunner.drag.at > GUNNER_HOLD_MS) _gunnerGrab();
     if (gunner.keys.size || gunner.steering) gunner.inputAt = t;
+    else if (gunner.flying && !P1.entities.some(e => e.type === 'blocked' && e.y >= 0)) gunner.inputAt += dt;   // nothing to shoot: the clock waits
     const wasFlying = gunner.flying;
     gunner.flying = gunnerMode && !windowOpen && shipPowerState === 'up' && P1.warpState === 'none' && t - gunner.inputAt < GUNNER_IDLE_MS;
     const tapped = gunner.tapped;
     gunner.tapped = false;
-    if (!gunner.flying) { if (wasFlying && !windowOpen) gunner.endedAt = t; return; }
+    if (!gunner.flying) { gunner.holdAt = 0; if (wasFlying && !windowOpen) gunner.endedAt = t; return; }
     if (!wasFlying) { gunner.x = P1.shipX; gunner.vx = 0; gunner.dir = 0; gunner.y = P1.shipY; gunner.vy = 0; gunner.dirY = 0; }
     // The longer a key is held the faster the ship goes; turning starts over, and letting go lets it drift to rest.
     // A drag flies the same way: the ship heads for the pointer with its own weight and top speed.
@@ -894,7 +900,9 @@
     if (y !== gunner.y) { gunner.y = y; gunner.vy = 0; }
     const x = Math.max(40, Math.min(_gunnerW() - 40, gunner.x));
     if (x !== gunner.x) { gunner.x = x; gunner.vx = 0; }
-    if ((tapped || gunner.steering || _gunnerHeld('fire')) && t - gunner.firedAt >= GUNNER_COOLDOWN[gunner.power - 1]) _gunnerFire(t);
+    const holding = gunner.steering || _gunnerHeld('fire');
+    gunner.holdAt = holding ? gunner.holdAt || t : 0;
+    if ((tapped || holding) && t - gunner.firedAt >= GUNNER_COOLDOWN[gunner.power - 1]) _gunnerFire(t);
   }
 
   // Fires up from the nose. An enemy straight ahead is hit first; otherwise the shot bends to the best one
@@ -916,7 +924,8 @@
       const f = shipGuns(P1.currentShip).fire;
       const guns = gunner.power === 1 ? [f.seeker[0] ?? f.beam[0]] : gunner.power === 2 ? f.laser : f.beam;   // [0]: the gun the aim is taken from
       for (const gun of guns) P1.lasers.push({ gun, tier: Math.min(gunner.power, 3), straight: true, mine: true, x1: tip.nx, y1: -200, born: t });
-      window.PhSound.shot('', tip.nx / W, { ship: P1.currentShip, gunner: gunner.power, miss: true });
+      window.PhSound.shot('', tip.nx / W, { ship: P1.currentShip, ..._gunnerShot(), miss: true });
+      gunner.streak = 0;
       return;
     }
     // The two top levels also catch the hit's nearest neighbors.
@@ -924,9 +933,17 @@
       .sort((p, q) => Math.hypot(p.x - hit.x, p.y - hit.y) - Math.hypot(q.x - hit.x, q.y - hit.y)).slice(0, Math.max(0, gunner.power - 2));
     fireAt(P1, hit, gunner.power);
     for (const e of near) fireAt(P1, e, gunner.power, true);
-    if (gunner.power <= GUNNER_CHARGE.length && ++gunner.charge >= GUNNER_CHARGE[gunner.power - 1]) {
+    if (gunner.power > GUNNER_CHARGE.length) gunner.charge = Math.min(GUNNER_SPARE, gunner.charge + 1);
+    else if (++gunner.charge >= GUNNER_CHARGE[gunner.power - 1]) {
       gunner.power++; gunner.charge = 0; gunner.upAt = t;
       window.PhSound.fx('gunUp', { x: P1.shipX / W, n: gunner.power });
+    }
+    const n = ++gunner.streak, tier = n >= 50 && n % 50 === 0 ? 3 : GUNNER_STREAKS.findIndex(s => s[0] === n) + 1;
+    if (tier) {
+      const ink = GUNNER_INK[tier];
+      gunner.streakAt = t; gunner.streakText = `${GUNNER_STREAKS[tier - 1][1]}  ${n} STRAIGHT`; gunner.streakInk = ink;
+      for (let i = 0; i < tier; i++) chainRings.push({ x: P1.shipX, y: P1.shipY, born: t, dur: 520 + 160 * i, maxR: 70 + 45 * i, col1: ink, colS: ink });
+      window.PhSound.fx('gunStreak', { x: P1.shipX / W, n: tier, delayMs: gunner.upAt === t ? 320 : 0 });
     }
   }
 
@@ -938,7 +955,11 @@
     e.leaked = true;
     if (t - gunner.hurtAt < GUNNER_HIT_MS) return;
     gunner.hurtAt = t; gunner.upAt = -Infinity;
-    gunner.power = Math.max(1, gunner.power - 1); gunner.charge = 0;
+    gunner.charge -= GUNNER_LEAK;
+    if (gunner.charge < 0) {
+      if (gunner.power > 1) { gunner.power--; gunner.charge += GUNNER_CHARGE[gunner.power - 1]; }
+      else gunner.charge = 0;
+    }
     shakeAt = t; shakeDur = 380; shakeAmp = 9;
     window.PhSound.fx('gunHurt', { x: P1.shipX / W });
   }
@@ -962,7 +983,7 @@
     const hint = _lastPtrType === 'touch' || _coarsePointer.matches ? 'HOLD AND DRAG TO FLY' : 'ARROWS OR WASD: MOVE   SPACE: FIRE';
     if (gunner.flying) {
       // Gun power: one bar per level, the next one filling as it charges.
-      const INK = ['#4fffaa', '#00ddff', '#ffdd44', '#ff9a3c'], bw = 34, gap = 6, bh = 7, y = 24 + safeTop, x0 = midX - (bw * 4 + gap * 3) / 2;
+      const INK = GUNNER_INK, bw = 34, gap = 6, bh = 7, y = 24 + safeTop, x0 = midX - (bw * 4 + gap * 3) / 2;
       const hurt = t - gunner.hurtAt < 1600, up = t - gunner.upAt < 1600;
       for (let i = 0; i < 4; i++) {
         const x = Math.round(x0 + i * (bw + gap)), fill = i < gunner.power ? 1 : i === gunner.power ? gunner.charge / GUNNER_CHARGE[i - 1] : 0;
@@ -971,6 +992,7 @@
         ctx.globalAlpha = i < gunner.power ? 0.95 : 0.5; ctx.fillRect(x, y, Math.round(bw * fill), bh); ctx.globalAlpha = 1;
       }
       if (hurt) line('ONE GOT PAST YOU', 9, 50 + safeTop, 'rgba(255,90,80,0.95)');
+      else if (t - gunner.streakAt < 2200) line(gunner.streakText, 9, 50 + safeTop, gunner.streakInk);
       else if (up) line(['', '', 'DOUBLE SHOT', 'BEAM', shipGuns(P1.currentShip).fire.seeker.length ? 'SEEKERS' : 'FULL POWER'][gunner.power], 9, 50 + safeTop, INK[gunner.power - 1]);
       else if (gunner.power === 1 && gunner.charge === 0) line(hint, 9, 50 + safeTop, 'rgba(175,200,238,0.65)');
     } else {

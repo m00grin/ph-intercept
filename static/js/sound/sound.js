@@ -265,9 +265,12 @@
   // grain clouds baked into each sample, never in pitch. On PS1 and PS2 they're made at half the chip's rate and play
   // at half speed (half the sample RAM; nothing in them needs the top octave); on the N64 at its own rate.
   const fxRate = () => (RATE > 30000 ? 2 : 1);
-  const FXLEN = { jetup: 0.7, jetdown: 0.85, charge: 0.9, shimmer: 0.7, hiss: 0.5, clunk: 0.4, powerdn: 0.9 };
-  const FXNAT = { jetup: 440, jetdown: 440, charge: 110, shimmer: 440, hiss: 440, clunk: 220, powerdn: 110 };
-  function fxBuf(name) { const d = fxRate(), sr = RATE / d; return { d, sr, T: FXLEN[name], n: Math.round(sr * FXLEN[name]), out: new Float64Array(Math.round(sr * FXLEN[name])) }; }
+  const FXLEN = { jetup: 0.7, jetdown: 0.85, charge: 0.9, shimmer: 0.7, hiss: 0.5, clunk: 0.4, powerdn: 0.9, coil: 0.3, lock: 0.5, horn: 0.75 };
+  const FXNAT = { jetup: 440, jetdown: 440, charge: 110, shimmer: 440, hiss: 440, clunk: 220, powerdn: 110, coil: 440, lock: 440, horn: 220 };
+  // The gunner's three stop at 3.1 kHz, so on PS1 and PS2 a quarter of the chip's rate is plenty, and they fit in what the PS1 has left.
+  const GUN_FX = new Set(['coil', 'lock', 'horn']);
+  const fxDiv = name => fxRate() * (GUN_FX.has(name) && fxRate() > 1 ? 2 : 1);
+  function fxBuf(name) { const d = fxDiv(name), sr = RATE / d; return { d, sr, T: FXLEN[name], n: Math.round(sr * FXLEN[name]), out: new Float64Array(Math.round(sr * FXLEN[name])) }; }
   const fxDone = (b, peak, hp) => normalize(endFade(b.out, 0.08 / b.d), peak, (hp || 25) * b.d);
   const smooth = u => { u = Math.max(0, Math.min(1, u)); return u * u * (3 - 2 * u); };
   // Each chip builds its own: Nebula's PS1 warm and round, its jets in the middle of the band with a 4-bit edge;
@@ -370,6 +373,40 @@
       out[k] = (v * 0.55 + 0.9 * Math.sin(TAU * sph) * Math.exp(-t * 18)) * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.004)));
     }
     return fxDone(b, 26000, 36);
+  }
+
+  // Gunner mode's own three. A gun coil running hot: a bright pluck whose upper harmonics die first, with a glassy
+  // overtone on the front of it.
+  function coil() {
+    const b = fxBuf('coil'), { sr, n, out } = b, top = fxc().hi / 4800;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr; let v = 0.3 * top * Math.sin(TAU * 440 * 3.5 * t) * Math.exp(-t * 45);
+      for (let h = 1; h <= 7; h++) v += Math.sin(TAU * 440 * h * t) / Math.pow(h, 1.1) * Math.exp(-t * (7 + 6 * (h - 1) / top));
+      out[k] = v * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.006)));
+    }
+    return fxDone(b, 24000, 60);
+  }
+  // A targeting computer locking on: two short pulses, then the tone holds and rings away. The pulses are a gate with
+  // soft edges; the pitch never moves.
+  function lock() {
+    const b = fxBuf('lock'), { sr, n, out } = b; let g = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, open = t < 0.06 || (t > 0.1 && t < 0.16) || t > 0.2;
+      g += ((open ? 1 : 0) - g) * (1 - Math.exp(-1 / (sr * 0.004)));
+      const v = Math.sin(TAU * 440 * t) + 0.28 * Math.sin(TAU * 880 * t) + 0.14 * Math.sin(TAU * 1320 * t);
+      out[k] = v * g * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.008))) * (t > 0.2 ? Math.exp(-(t - 0.2) * 9) : 0.8);
+    }
+    return fxDone(b, 24000, 60);
+  }
+  // A salute: a soft brass swell, its harmonics opening as it rises and closing as it falls away.
+  function horn() {
+    const b = fxBuf('horn'), { sr, n, out } = b, top = fxc().hi / 4800;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, e = smooth(t / 0.14) * Math.exp(-Math.max(0, t - 0.14) * 4.5), open = (0.8 + 4 * e) * top; let v = 0;
+      for (let h = 1; h <= 14; h++) v += Math.sin(TAU * 220 * h * t) / Math.sqrt(h) * Math.exp(-(h - 1) / open);
+      out[k] = v * e;
+    }
+    return fxDone(b, 24000, 40);
   }
 
   // Grit: a short grain of band-passed noise (about 1.1 kHz, fairly narrow) with a soft rise and fall, a
@@ -489,6 +526,9 @@
       shimmer: () => ({ data: enc(shimmer()), hz: FXNAT.shimmer * fxRate() }),
       hiss: () => ({ data: enc(hiss()), hz: FXNAT.hiss * fxRate() }),
       clunk: () => ({ data: enc(clunk()), hz: FXNAT.clunk * fxRate() }),
+      coil: () => ({ data: enc(coil()), hz: FXNAT.coil * fxDiv('coil') }),
+      lock: () => ({ data: enc(lock()), hz: FXNAT.lock * fxDiv('lock') }),
+      horn: () => ({ data: enc(horn()), hz: FXNAT.horn * fxDiv('horn') }),
       boom0: () => ({ data: enc(thump(11)), hz: 220 }),
       boom1: () => ({ data: enc(thump(23)), hz: 220 }),
       boom2: () => ({ data: enc(thump(37)), hz: 220 }),
@@ -1627,24 +1667,36 @@
   // Gunner mode: a shot the player fired has a body under its ping, so the trigger feels like it moves something.
   // A sub hit on the chord's bass, a short thump, a mechanical kick, and a low ping on the scale. A hit gets all of it under the
   // target's own note; a miss is the same gun at a lower level, with no target to name.
-  const GUN_GAIN = { nebula: 0.85, deep: 0.72, crystal: 0.9 };
+  const GUN_GAIN = { nebula: 0.85, deep: 0.86, crystal: 0.9 };
   // The low ping's riff for each chord, as steps of the domains' scale: its root and the notes that settle on it.
   const GUN_RIFF = { home: [0, 3, 0, 1], F: [0, 1, 0, 3], D: [2, 0, 2, 3], E: [-2, -1, -2, 2] }; // A E A C, A C A E, D A D E, E G E D
-  let gunStep = 0;
+  // Hold the trigger and the riff takes off: after RUN_MS the gun's coil sings, climbing through the chord's own notes
+  // over an octave and a half and back; after HOT_MS a second note falls between the shots.
+  const GUN_RUN = { home: [0, 1, 3, 5, 6, 8, 6, 3], F: [1, 3, 5, 6, 8, 6, 5, 3], D: [0, 2, 3, 5, 7, 8, 5, 3], E: [-1, 2, 3, 4, 7, 4, 3, 2] };
+  const RUN_MS = 2500, HOT_MS = 6000;
+  let gunStep = 0, runStep = 0;
+  const pitched = (inst, step, o) => smp(inst, scaleHz(step) / FXNAT[inst], { ...o, fixed: true });
   // power (1 to 4) is what the player has earned: each level hits a little harder, and the top two add a blast of air.
-  function gunBody(x, g, ship, power) {
+  function gunBody(x, g, ship, power, held, gap) {
     const lvl = g * (0.95 + 0.07 * power) * mix.shots * (GUN_GAIN[mix.scape] || 1);
     sub({ x, oct: 2, lenMs: 200, vol: 2700 * lvl * jitterLevel(), decay: 11 });
     play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * 2 * jitterTune(), x, lenMs: 260, vol: 2000 * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
     smp('clunk', onBass('clunk', 0.9), { x, vol: 900 * lvl });
     if (power > 2) smp('hiss', 2.4, { x, vol: 420 * lvl, fixed: true });
+    if (held >= RUN_MS) {
+      const run = GUN_RUN[chord] || GUN_RUN[startChordOf()], hot = held >= HOT_MS, vol = (hot ? 780 : 950) * lvl;
+      pitched('coil', run[runStep++ & 7], { x, vol: vol * jitterLevel() });
+      if (hot) pitched('coil', run[runStep++ & 7], { x, vol: vol * 0.8 * jitterLevel(), delayMs: gap / 2 });
+      return;
+    }
+    runStep = 0;
     play({ core: ACT, inst: 'ping_' + ship, hz: scaleHz((GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[gunStep++ & 3]) * jitterTune(), x, lenMs: 420,
       vol: 800 * lvl * jitterLevel(), reverb: true, prio: 2, tilt: true, noBurst: true, ...HOLD });
   }
   function shot(domain, xFrac, info) {
     if (!on || !mix.enemies || !allow('shot', 8)) return;
     const o = info || {}, ship = bank[ACT]['ping_' + o.ship] ? o.ship : 'protector', inst = 'ping_' + ship;
-    if (o.gunner) gunBody(xFrac, o.miss ? 0.7 : 1, ship, o.gunner);
+    if (o.gunner) gunBody(xFrac, o.miss ? 0.7 : 1, ship, o.gunner, o.held || 0, o.gap || 200);
     if (o.miss || o.body) return;
     tapEv({ kind: 'shot', domain, shot: o.kind || 'single' });
     const v = familyVoice(domain, true, o.side || 1);
@@ -1929,6 +1981,14 @@
         (GUN_RIFF[chord] || GUN_RIFF.home).slice(0, 2).concat(5).forEach((st, k) => tone({ hz: scaleHz(st + 5), x, delayMs: 40 + k * 70, lenMs: 90, vol: 2800, ...adsr(1, 9, v.ring) }));
         smp('clunk', onBass('clunk', 1.2), { x, vol: 2200, delayMs: 230 });
         break;
+      case 'gunStreak': {
+        // Gunner mode, hits in a row without a miss: the targeting computer locks on. Longer streaks add a brass salute
+        // on the chord: two notes, then three with the low end under them.
+        const run = GUN_RUN[chord] || GUN_RUN.home, at = o.delayMs || 0;
+        pitched('lock', run[3], { x, vol: 3600, delayMs: at });
+        if (o.n > 1) run.slice(0, o.n).forEach((st, k) => pitched('horn', st, { x: x + (k - 1) * 0.12, vol: 2700, delayMs: at + 200 + k * 110 }));
+        if (o.n > 2) sub({ x, oct: 1, lenMs: 420, vol: 3000, decay: 13, delayMs: at + 420 });
+        break; }
       case 'gunHurt':
         // Gunner mode, one got past: the hull takes the hit, and the gun drops a level.
         sub({ x, oct: 1, lenMs: 320, vol: 4200, decay: 12 });
