@@ -93,7 +93,6 @@
 .hg-grid { display: block; touch-action: none; cursor: crosshair; }
 .hg-grid:focus { outline: none; }
 .hg-grid:focus-visible { outline: 1px solid rgba(50, 215, 120, 0.6); outline-offset: 3px; }
-.hg-hint { min-height: 1.5em; font-size: 11px; color: rgba(175, 200, 238, 0.45); text-align: center; }
 
 /* ── Right: how it flies, and saving ──────────────────────────────── */
 .hg-panel {

@@ -11,14 +11,7 @@
   const CANVAS = { cols: 23, rows: 31 };           // the space to draw in; bigger ships get more
   const PALETTE = window.Ships.PALETTE;            // index 1 to 24 -> "r,g,b"
   const MARK = { laser: '240,180,76', beam: '255,221,68', seeker: '255,120,200', flare: '110,180,255' };
-  const FINE = matchMedia('(hover: hover) and (pointer: fine)').matches;
-  const TOOLS = [
-    ['pen', 'PEN', 'P', 'Tap or drag to paint. The first square erases.' + (FINE ? ' Alt-click picks a color.' : '')],
-    ['fill', 'FILL', 'F', 'Tap to fill an area.' + (FINE ? ' Right-click empties it.' : '')],
-    ['gun', 'GUN', 'G', 'Tap the ship to add this gun. Drag a gun to move it.'],
-    ['engine', 'ENGINE', 'E', 'Tap the ship to add this engine. Drag an engine to move it.'],
-  ];
-  const ERASE_HINT = 'Tap or drag to erase.', ERASE_FILL_HINT = 'Tap to empty an area.';
+  const TOOLS = [['pen', 'PEN', 'P'], ['fill', 'FILL', 'F'], ['gun', 'GUN', 'G'], ['engine', 'ENGINE', 'E']];
   const GUN_KINDS = [
     ['laser', 'LASER', 'Fires at every threat.'],
     ['beam', 'BEAM', 'Saves itself for big threats.'],
@@ -104,7 +97,7 @@
   let switching = false;                           // a ship is opening: input waits, so it can't land on the old one
 
   // ── Elements ───────────────────────────────────────────────────────
-  let overlay, win, listEl, newBtn, toolBtns = {}, optsEl, swatchEl, hintEl, mirrorBtn, undoBtn, stage, grid, g,
+  let overlay, win, listEl, newBtn, toolBtns = {}, optsEl, swatchEl, mirrorBtn, undoBtn, stage, grid, g,
       preview, pv, nameIn, linesIn, statusEl, saveBtn, flyBtn, copyBtn, trashBtn, exportBtn, importBtn, fileIn;
 
   function build() {
@@ -150,8 +143,7 @@
     grid.setAttribute('aria-label', 'Drawing. Arrow keys move the cursor, Space uses the tool, Shift+Space takes away, Delete removes the picked gun or engine.');
     g = grid.getContext('2d');
     stage.append(grid);
-    hintEl = h('div', 'hg-hint hg-note');
-    main.append(tools, optsEl, swatchEl, stage, hintEl);
+    main.append(tools, optsEl, swatchEl, stage);
 
     // Right: how it flies, its name, and saving. MORE holds what most people never need.
     const panel = h('div', 'hg-panel');
@@ -244,11 +236,6 @@
     const radios = [...swatchEl.children];
     if (!radios.some(b => b.tabIndex === 0)) radios[0].tabIndex = 0;
     if (hadFocus) radios.find(b => b.tabIndex === 0).focus();
-    let hint = TOOLS.find(x => x[0] === tool)[3];
-    if (paint === 0 && tool === 'pen') hint = ERASE_HINT;
-    if (paint === 0 && tool === 'fill') hint = ERASE_FILL_HINT;
-    if (tool === 'gun') hint = GUN_KINDS.find(k => k[0] === gunKind)[2] + ' ' + hint;
-    hintEl.textContent = hint;
   }
   function paintOptions(gun, eng) {
     const kinds = tool === 'gun' ? GUN_KINDS.map(([v, text, what]) => [text, v === gunKind, () => setGunKind(v), what])
@@ -348,7 +335,6 @@
   function apply(p, st, first) {
     if (tool === 'pen') {
       if (first) {
-        if (st.pick) { if (filled(S.bmp[p.r][p.c])) { paint = inkOf(S.bmp[p.r][p.c]); paintTools(); } st.ink = null; return; }
         st.ink = st.take ? '0' : inkChar(paint);
       }
       if (st.ink != null) put(p.c, p.r, st.ink);
@@ -469,7 +455,7 @@
       const p = cellAt(e); if (!p) return;
       e.preventDefault(); grid.focus({ preventScroll: true }); kc = p;
       grid.setPointerCapture(e.pointerId);
-      stroke = { snap: clone(S), last: p, take: e.button === 2, pick: e.altKey };
+      stroke = { snap: clone(S), last: p, take: e.button === 2 };
       apply(p, stroke, true); afterStroke(false);
     });
     grid.addEventListener('pointermove', e => {
