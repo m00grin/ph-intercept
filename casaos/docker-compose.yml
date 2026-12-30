@@ -150,7 +150,7 @@ x-casaos:
   version: "2.0.0"
   update_at: "2026-12-30"
   release_notes:
-    en_US: "Added: Sound; The hangar; Gunner mode; Arwing; ADMIN_KEY; Settings window; Tests in the repo. Changed: Scans; Ship selector on short screens."
+    en_US: "Added: Sound; The hangar; Gunner mode; Arwing; ADMIN_KEY; Settings window; Tests in the repo. Changed: Scans; Ship selector on short screens; Dependency bump."
   website: https://hub.docker.com/r/m00grin/ph-intercept
   repo: https://github.com/m00grin/ph-intercept
   support: https://github.com/m00grin/ph-intercept/issues
