@@ -22,6 +22,7 @@ All notable changes to ph-intercept are documented here.
 
 - **Scans** -- the reply time is your upstream server's alone, and the share answered from cache has its own line.
 - **Ship selector on short screens** -- it shrinks to fit, so every ship can be picked on a phone held sideways.
+- **Dependency bump** -- `anyio` 4.16.0 -> 4.17.0.
 
 ---
 
