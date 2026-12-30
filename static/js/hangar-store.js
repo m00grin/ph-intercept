@@ -121,7 +121,7 @@
 
   // Under READ_ONLY ships stay in the browser they were drawn in, until it's unlocked with ADMIN_KEY.
   const canPush = () => server.reachable && server.writable && !server.readOnly;
-  const MAX_LOCAL = 12;
+  const MAX_SHIPS = 12;   // the server's own limit, for ships it never sees
 
   // Bring the two copies together. The server wins for ships changed only there; ships changed
   // here first (pending) go up when the server can take them.
@@ -216,8 +216,7 @@
       const recs = await all('ships');
       let id = ship.id || newId(), prev = recs.find(r => r.id === id) || null;
       if (server.readOnly && prev && prev.onServer) { followId(id, id = newId()); prev = null; }   // a shared ship stays as it is
-      if (!canPush() && !prev && recs.filter(r => !r.onServer && !r.trashedAt).length >= MAX_LOCAL)
-        throw new Error(`this browser holds ${MAX_LOCAL} ships; move one to the trash first`);
+      if (!canPush() && !prev && recs.filter(r => !r.trashedAt && !r.error).length >= MAX_SHIPS) throw new Error(`the hangar is full (${MAX_SHIPS} ships)`);
       let rec = { id, ship: { ...ship, id }, onServer: !!(prev && prev.onServer), pending: true, error: null,
                   trashedAt: null, updatedAt: Date.now() };
       await put('ships', rec);

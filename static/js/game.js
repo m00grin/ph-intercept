@@ -246,7 +246,7 @@
       shipQuoteLastShown: null,
       shipMenuOpen: false,
       shipMenuHovered: false,
-      shipMenuItems: [], shipMenuPage: 0,
+      shipMenuItems: [],
       shipMenuHitbox: { x: 0, y: 0, w: 0, h: 0 },
       shipMenuPopupBox: null,
       shieldMenuOpen: false,
@@ -4512,7 +4512,6 @@
       for (const item of P2.shipMenuItems) {
         if (_inBox(mx, my, item.hitbox)) {
           if (Ships.isEditor(item.ship)) { P2.shipMenuOpen = false; _openHangar(P2, P1); return; }
-          if (Ships.isMore(item.ship)) { P2.shipMenuPage++; return; }
           if (!item.active && !item.locked) initWarpOut(P2, item.ship);
           if (item.locked && !item.taken && performance.now() >= missingnoGlitchCooldown) { missingnoGlitchAt = performance.now(); missingnoGlitchCooldown = missingnoGlitchAt + 2200; }
           return;
@@ -4540,7 +4539,6 @@
       for (const item of P1.shipMenuItems) {
         if (_inBox(mx, my, item.hitbox)) {
           if (Ships.isEditor(item.ship)) { P1.shipMenuOpen = false; _openHangar(P1, P2); return; }
-          if (Ships.isMore(item.ship)) { P1.shipMenuPage++; return; }
           if (!item.active && !item.locked) initWarpOut(P1, item.ship);
           if (item.locked && !item.taken && performance.now() >= missingnoGlitchCooldown) { missingnoGlitchAt = performance.now(); missingnoGlitchCooldown = missingnoGlitchAt + 2200; }
           return;

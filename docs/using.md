@@ -56,7 +56,7 @@ Eight ships are selectable from the HUD: **Protector** (NSEA Protector, default)
 
 Ships are saved on the server, up to 12, so every screen that opens ph-intercept can fly them. They live in the `data` volume (`/app/data/hangar.json`), so back that up if you'd miss them. Deleting one is for good as far as the page goes, so **EXPORT** anything you'd miss first.
 
-No `data` volume, as in the CasaOS app, new installs from the Unraid template, and compose files from before 1.4? The hangar still works, but your ships stay in the browser you drew them in. The same goes with `READ_ONLY` on, up to 12 per browser: visitors can fly the server's ships and draw their own, but never add, change, or delete one on the server.
+No `data` volume, as in the CasaOS app, new installs from the Unraid template, and compose files from before 1.4? The hangar still works, but your ships stay in the browser you drew them in. The same goes with `READ_ONLY` on: visitors can fly the server's ships and draw their own, but never add, change, or delete one on the server.
 
 ---
 

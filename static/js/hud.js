@@ -725,9 +725,8 @@
         const _sCols  = Ships.colors();
         const _sGlows = Ships.glows();
         const _compact = S.W < 660;
-        const { cols: _cols, rows: _rows, list: _ships } = Ships.pickerPage(Ships.pickerList(), _compact, S.W, SY, C.P1.shipMenuPage);
-        const _slotW = _compact ? 85 : 90;
-        const _slotH = _compact ? 70 : 82;
+        const _ships = Ships.pickerList();
+        const { cols: _cols, rows: _rows, slotW: _slotW, slotH: _slotH, k: _k } = Ships.pickerGrid(_ships.length, _compact, S.W, SY);
         const _mPad = 10;
         const _mw = _cols * _slotW + _mPad * 2;
         const _mh = _rows * _slotH + _mPad * 2;
@@ -751,8 +750,8 @@
           const _isLocked = s === 'inbound';
           const _isTaken = _isP2 && !_isActive && s === C.P2.currentShip;
           const hb = { x: _sX, y: _sY, w: _slotW, h: _slotH };
-          const _shipCY = _sY + _slotH / 2 - 8;
-          const _labelY = _sY + _slotH - 11;
+          const _shipCY = _sY + _slotH / 2 - 8 * _k;
+          const _labelY = _sY + _slotH - 11 * _k;
           const hov = !_anyHov && !_isActive && !_isLocked && !_isTaken && S.mouseX >= hb.x && S.mouseX < hb.x + hb.w && S.mouseY >= hb.y && S.mouseY < hb.y + hb.h;
           if (hov) _anyHov = true;
           if (hov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(hb.x, hb.y, hb.w, hb.h); }
@@ -777,13 +776,13 @@
               }
             }
           } else {
-            const _fit = Ships.pickerFit(s, _slotW, _slotH);
-            ctx.translate(_sCX, _shipCY); ctx.scale(_fit, _fit);
-            drawBmp(ctx, _sBmps[s], 0, 0, _sCols[s], hov ? _sGlows[s] : null, 2);
+            const _fit = Ships.pickerFit(s, _slotW, _slotH, _k);
+            if (_fit !== 1) { ctx.translate(_sCX, _shipCY); ctx.scale(_fit, _fit); ctx.translate(-_sCX, -_shipCY); }
+            drawBmp(ctx, _sBmps[s], _sCX, _shipCY, _sCols[s], hov ? _sGlows[s] : null, 2);
           }
           ctx.restore();
           ctx.textAlign = 'center';
-          ctx.font = '8px "Press Start 2P", monospace';
+          ctx.font = `${8 * _k}px "Press Start 2P", monospace`;
           // Flash the label when glitching (toggle every 400ms)
           const _labelVisible = !_glitching || Math.floor((S.t - S.missingnoGlitchAt) / 400) % 2 === 1;
           if (_labelVisible) {
@@ -793,7 +792,7 @@
           return { ship: s, hitbox: hb, active: _isActive, locked: _isLocked || _isTaken, taken: _isTaken };
         });
       } else {
-        C.P1.shipMenuItems = []; C.P1.shipMenuPage = 0;
+        C.P1.shipMenuItems = [];
         C.P1.shipMenuPopupBox = null;
       }
 
@@ -979,13 +978,12 @@
 
         // P2 ship selector popup
         if (C.P2.shipMenuOpen && _canSelectP2Ship && OPT_W > 0) {
-            const _p2sBmps  = Ships.bmps();
+          const _p2sBmps  = Ships.bmps();
           const _p2sCols  = Ships.colors();
           const _p2sGlows = Ships.glows();
           const _p2compact = S.W < 660;
-          const { cols: _p2cols, rows: _p2rows, list: _p2ships } = Ships.pickerPage(Ships.pickerList(), _p2compact, S.W, SY, C.P2.shipMenuPage);
-          const _p2slotW = _p2compact ? 85 : 90;
-          const _p2slotH = _p2compact ? 70 : 82;
+          const _p2ships = Ships.pickerList();
+          const { cols: _p2cols, rows: _p2rows, slotW: _p2slotW, slotH: _p2slotH, k: _p2k } = Ships.pickerGrid(_p2ships.length, _p2compact, S.W, SY);
           const _p2mPad = 10;
           const _p2mw = _p2cols * _p2slotW + _p2mPad * 2;
           const _p2mh = _p2rows * _p2slotH + _p2mPad * 2;
@@ -1008,8 +1006,8 @@
             const _p2isLocked = s === 'inbound';
             const _p2isTaken = !_p2isActive && s === C.P1.currentShip;
             const hb = { x: _p2sX, y: _p2sY, w: _p2slotW, h: _p2slotH };
-            const _p2shipCY = _p2sY + _p2slotH / 2 - 8;
-            const _p2labelY = _p2sY + _p2slotH - 11;
+            const _p2shipCY = _p2sY + _p2slotH / 2 - 8 * _p2k;
+            const _p2labelY = _p2sY + _p2slotH - 11 * _p2k;
             const hov = !_p2anyHov && !_p2isActive && !_p2isLocked && !_p2isTaken && S.mouseX >= hb.x && S.mouseX < hb.x + hb.w && S.mouseY >= hb.y && S.mouseY < hb.y + hb.h;
             if (hov) _p2anyHov = true;
             if (hov) { ctx.fillStyle = 'rgba(140,160,175,0.08)'; ctx.fillRect(hb.x, hb.y, hb.w, hb.h); }
@@ -1029,13 +1027,13 @@
                 if (_seed - Math.floor(_seed) > 0.30) ctx.fillRect(_gOx + c * _gPx, _gOy + r * _gPx, _gPx - 1, _gPx - 1);
               }
             } else {
-              const _p2fit = Ships.pickerFit(s, _p2slotW, _p2slotH);
-              ctx.translate(_p2sCX, _p2shipCY); ctx.scale(_p2fit, _p2fit);
-              drawBmp(ctx, _p2sBmps[s], 0, 0, _p2sCols[s], hov ? _p2sGlows[s] : null, 2);
+              const _p2fit = Ships.pickerFit(s, _p2slotW, _p2slotH, _p2k);
+              if (_p2fit !== 1) { ctx.translate(_p2sCX, _p2shipCY); ctx.scale(_p2fit, _p2fit); ctx.translate(-_p2sCX, -_p2shipCY); }
+              drawBmp(ctx, _p2sBmps[s], _p2sCX, _p2shipCY, _p2sCols[s], hov ? _p2sGlows[s] : null, 2);
             }
             ctx.restore();
             ctx.textAlign = 'center';
-            ctx.font = '8px "Press Start 2P", monospace';
+            ctx.font = `${8 * _p2k}px "Press Start 2P", monospace`;
             const _p2labelVisible = !_p2glitching || Math.floor((S.t - S.missingnoGlitchAt) / 400) % 2 === 1;
             if (_p2labelVisible) {
               ctx.fillStyle = (_p2isLocked || _p2isTaken) ? 'rgba(130,135,145,0.55)' : _p2isActive ? 'rgba(80,80,80,0.50)' : hov ? 'rgba(215,225,248,0.95)' : 'rgba(175,200,238,0.65)';
@@ -1044,7 +1042,7 @@
             return { ship: s, hitbox: hb, active: _p2isActive, locked: _p2isLocked || _p2isTaken, taken: _p2isTaken };
           });
         } else {
-          C.P2.shipMenuItems = []; C.P2.shipMenuPopupBox = null; C.P2.shipMenuPage = 0;
+          C.P2.shipMenuItems = []; C.P2.shipMenuPopupBox = null;
         }
       } // end _isP2 HUD row
 

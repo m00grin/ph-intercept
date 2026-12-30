@@ -850,7 +850,7 @@
     if (MODE_MSG[mode]) setStatus(...MODE_MSG[mode]);
     else if (readOnly && !statusEl.textContent) setStatus('READ_ONLY is on, so ships you save stay in this browser.', 'warn');
     cancelAnimationFrame(raf); raf = requestAnimationFrame(renderPreview);
-    win.focus({ preventScroll: true });
+    if (!win.contains(document.activeElement)) win.focus({ preventScroll: true });   // never away from a name being typed
   }
   function close() {
     if (!isOpen()) return;
