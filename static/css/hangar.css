@@ -42,13 +42,17 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 70px;   /* fixed, so the first ship (or its scrollbar) never moves the drawing */
+  height: 70px;   /* fixed, so the first ship never moves the drawing */
   padding: 0 8px 0 16px;
   border-bottom: 1px solid rgba(140, 160, 175, 0.18);
   min-width: 0;
 }
 .hg-title { color: rgba(215, 225, 248, 0.95); flex: none; }
-.hg-list { flex: 0 1 auto; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: thin; }
+.hg-list { flex: 1 1 0; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }   /* takes all the room, so NEW never moves */
+.hg-list::-webkit-scrollbar { display: none; }
+.hg-list.more-l { mask-image: linear-gradient(to right, transparent, #000 28px); }
+.hg-list.more-r { mask-image: linear-gradient(to left, transparent, #000 28px); }
+.hg-list.more-l.more-r { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .hg-ship {
   flex: none;
   display: flex;
@@ -176,6 +180,8 @@
 
 /* One row of colors (paint, gun shots, or engines). */
 .hg-swatches { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; min-height: 22px; }
+.hg-swatch:first-child { margin-right: 6px; }   /* the tool's own cell, set apart from the colors */
+.hg-fire { margin-left: 6px; }
 .hg-swatch { width: 18px; height: 18px; padding: 0; border: 1px solid rgba(0, 0, 0, 0.6); cursor: pointer; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
 .hg-swatch:hover { outline: 1px solid rgba(215, 225, 248, 0.6); outline-offset: 1px; }
 .hg-swatch.on { outline: 2px solid rgba(50, 215, 120, 0.95); outline-offset: 1px; }
@@ -187,8 +193,8 @@
 /* What a tap adds (gun type, engine size). Always there, so the drawing never moves between tools. */
 .hg-opts { display: flex; align-items: center; gap: 4px; height: 22px; }
 .hg-opts .hg-k { margin-right: 4px; white-space: nowrap; }
-.hg-dot { display: inline-block; width: 5px; height: 6px; margin-left: 2px; }
-.hg-dot:first-of-type { margin-left: 5px; }
+.hg-blue { background: linear-gradient(to bottom, rgb(225, 240, 255), rgb(90, 150, 255) 45%, rgb(30, 60, 190)); }
+.hg-fire { background: linear-gradient(to bottom, rgb(255, 245, 190), rgb(255, 160, 40) 45%, rgb(200, 40, 20)); }
 /* Eraser: the usual checkerboard for "nothing here", struck through. */
 .hg-eraser {
   background:

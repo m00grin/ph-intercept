@@ -115,6 +115,9 @@
     // Top: your ships.
     const top = h('div', 'hg-top');
     listEl = h('div', 'hg-list'); listEl.setAttribute('role', 'group'); listEl.setAttribute('aria-label', 'Your ships');
+    // More ships than fit: the wheel moves along the strip, and an edge with more behind it fades out.
+    listEl.addEventListener('wheel', e => { if (listEl.scrollWidth > listEl.clientWidth && !e.deltaX) { listEl.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+    listEl.addEventListener('scroll', fadeEdges);
     newBtn = btn('+ NEW', 'hg-new', () => { writeDraft(); load(blank(), false); setStatus(''); }, 'Start a new ship');
     const x = h('button', 'hg-close', '✕'); x.type = 'button'; x.setAttribute('aria-label', 'Close hangar');
     x.addEventListener('click', close);
@@ -164,7 +167,7 @@
     linesIn = h('textarea', 'hg-lines'); linesIn.rows = 3; linesIn.placeholder = 'What it says when you click it. One per line.';
     linesIn.setAttribute('aria-label', 'What the ship says when clicked, one line each');
     linesIn.addEventListener('input', () => { S.quotes = linesIn.value.split('\n'); touch(false); });
-    copyBtn = btn('COPY', null, copyShip, 'Start a new ship from this one');
+    copyBtn = btn('DUPLICATE', null, copyShip, 'Start a new ship from this one');
     trashBtn = btn('TRASH', 'danger', () => { const by = flownBy(S.id); if (by) setStatus(WHY_KEPT[by], 'warn'); else twoTap(trashBtn, 'SURE?', trash); });
     const moreBtns = h('div', 'hg-actions'); moreBtns.append(copyBtn, trashBtn);
     exportBtn = btn('EXPORT', null, exportShip, 'Save this ship as a file to share');
@@ -212,34 +215,31 @@
     const at = document.activeElement, optFocus = optsEl.contains(at) ? at.textContent : null, hadFocus = swatchEl.contains(at);
     paintOptions(gun, eng);
     if (optFocus) ([...optsEl.querySelectorAll('button')].find(b => b.textContent === optFocus && !b.disabled) || grid).focus();
-    let cur, words = [], set;
-    if (tool === 'gun') { cur = gunColor; words = [[null, 'BY THREAT']]; set = setGunColor; }
-    else if (tool === 'engine') { cur = engineColor; words = [[null, 'BLUE'], ['fire', 'FIRE']]; set = setEngineColor; }
-    else { cur = paint; set = i => { paint = i; paintTools(); drawGrid(); }; }
+    // The palette sits in the same place for every tool. The first cell is the tool's own: the eraser, shots that
+    // match the threat, or the stock blue flame. Fire comes after the last color.
+    let cur, set, first, last = null;
+    if (tool === 'gun') { cur = gunColor; set = setGunColor; first = [null, 'hg-threat', 'By threat: green for small, blue for medium, yellow for big']; }
+    else if (tool === 'engine') { cur = engineColor; set = setEngineColor; first = [null, 'hg-blue', 'Blue flame']; last = ['fire', 'hg-fire', 'Fire']; }
+    else { cur = paint; set = i => { paint = i; paintTools(); drawGrid(); }; first = [0, 'hg-eraser', 'Eraser (X)']; }
     swatchEl.setAttribute('aria-label', tool === 'gun' ? 'Shot color' : tool === 'engine' ? 'Flame color' : 'Color');
     swatchEl.replaceChildren();
     const radio = (b, on, v) => {
       b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
       b.addEventListener('click', () => set(v)); swatchEl.append(b);
     };
-    for (const [v, text] of words) {
-      const b = btn(text, 'hg-word' + (v === cur ? ' on' : ''));
-      if (tool === 'gun') {
-        b.title = 'Shots match the threat: green for small, blue for medium, yellow for big';
-        for (const rgb of TIER_INK.slice(1)) { const d = h('i', 'hg-dot'); d.style.background = `rgb(${rgb})`; b.append(d); }
-      }
+    const special = ([v, cls, text]) => {
+      const b = h('button', 'hg-swatch ' + cls + (v === cur ? ' on' : '')); b.type = 'button';
+      b.title = text; b.setAttribute('aria-label', text.replace(' (X)', ''));
+      if (cls === 'hg-threat') { const [x, y, z] = TIER_INK.slice(1).map(c => `rgb(${c})`); b.style.background = `linear-gradient(to right, ${x} 33%, ${y} 33% 67%, ${z} 67%)`; }
       radio(b, v === cur, v);
-    }
-    if (tool === 'pen' || tool === 'fill') {
-      const b = h('button', 'hg-swatch hg-eraser' + (cur === 0 ? ' on' : '')); b.type = 'button';
-      b.title = 'Eraser (X)'; b.setAttribute('aria-label', 'Eraser');
-      radio(b, cur === 0, 0);
-    }
+    };
+    special(first);
     for (let i = 1; i < PALETTE.length; i++) {
       const b = h('button', 'hg-swatch' + (i === cur ? ' on' : '')); b.type = 'button';
       b.style.background = `rgb(${PALETTE[i]})`; b.setAttribute('aria-label', colorName(PALETTE[i]) + ', color ' + i);
       radio(b, i === cur, i);
     }
+    if (last) special(last);
     // One tab stop for the row: the checked color.
     const radios = [...swatchEl.children];
     if (!radios.some(b => b.tabIndex === 0)) radios[0].tabIndex = 0;
@@ -558,11 +558,7 @@
     if (!S || !preview.width) return;
     const W = preview.clientWidth, H = preview.clientHeight;
     pv.clearRect(0, 0, W, H);
-    if (!flying) {
-      pv.font = '12px "IBM Plex Mono", monospace'; pv.fillStyle = 'rgba(175,200,238,0.35)'; pv.textAlign = 'center';
-      pv.fillText('It flies here.', W / 2, H / 2); pv.textAlign = 'left';
-      return;
-    }
+    if (!flying) return;   // nothing drawn yet
     const bob = Math.sin(t / 700) * 2;
     const cx = Math.round(W / 2), cy = Math.round(Math.min(H / 2 + 24, H - 44 - flying.bmp.length * PX / 2) + bob);
     const k = Math.floor(t / PHASE_MS), age = t - k * PHASE_MS, [label, tier] = PHASES[k % PHASES.length];
@@ -637,10 +633,16 @@
   }
   // Who is flying a ship right now: 'you', 'other', or null.
   const flownBy = id => (opener.flying && opener.flying('custom:' + id) ? 'you' : opener.taken && opener.taken('custom:' + id) ? 'other' : null);
+  function fadeEdges() {
+    listEl.classList.toggle('more-l', listEl.scrollLeft > 1);
+    listEl.classList.toggle('more-r', listEl.scrollLeft + listEl.clientWidth < listEl.scrollWidth - 1);
+  }
+  let shownId = null;   // the ship the strip last moved to
   function paintList() {
+    const at = listEl.scrollLeft;
     const items = [...saved.map(o => ({ o, tag: o.error ? 'NOT SAVED' : o.local ? 'BROWSER' : '' })),
-                   ...drafts.filter(o => o.id !== S.id).map(o => ({ o, tag: 'DRAFT' }))];
-    if (!isSaved(S.id) && (dirty || S.name || S.bmp.some(r => r.some(filled)))) items.push({ o: toServer(S), tag: 'NEW' });
+                   ...drafts.map(o => (o.id === S.id ? { o: toServer(S), tag: 'NEW' } : { o, tag: 'DRAFT' }))];
+    if (!isSaved(S.id) && !drafts.some(o => o.id === S.id) && (dirty || S.name || S.bmp.some(r => r.some(filled)))) items.push({ o: toServer(S), tag: 'NEW' });
     listEl.replaceChildren(...items.map(({ o, tag }) => {
       const me = o.id === S.id;
       const b = h('button', 'hg-ship' + (me ? ' on' : '')); b.type = 'button';
@@ -653,6 +655,16 @@
       b.addEventListener('click', () => { if (!me) openShip(o.id); });
       return b;
     }));
+    listEl.scrollLeft = at;
+    const cur = listEl.querySelector('.on');
+    if (cur && S.id !== shownId) {
+      // Just enough to bring the open ship clear of the faded edges.
+      const l = cur.offsetLeft - listEl.offsetLeft, r = l + cur.offsetWidth;
+      if (l - 24 < listEl.scrollLeft) listEl.scrollLeft = l - 24;
+      else if (r + 24 > listEl.scrollLeft + listEl.clientWidth) listEl.scrollLeft = r + 24 - listEl.clientWidth;
+      shownId = S.id;
+    }
+    fadeEdges();
     newBtn.disabled = saved.length >= LIMITS.ships;
     newBtn.title = newBtn.disabled ? `The hangar holds ${LIMITS.ships} ships` : 'Start a new ship';
   }
@@ -682,7 +694,11 @@
   let draftTimer = null;
   function writeDraft() {
     clearTimeout(draftTimer); draftTimer = null;
-    if (S && dirty) HangarStore.putDraft(S.id, toServer(S)).catch(() => {});
+    if (!S || !dirty) return;
+    const o = toServer(S);
+    HangarStore.putDraft(S.id, o).catch(() => {});
+    // A ship that was never saved stays on the strip as a draft when another one is opened.
+    if (!isSaved(S.id)) { const i = drafts.findIndex(d => d.id === S.id); if (i < 0) drafts.push(o); else drafts[i] = o; }
   }
   // Back to exactly the saved ship (undo all the way, say): nothing unsaved, no draft.
   function sameAsSaved() {
@@ -768,11 +784,19 @@
     close();
     if (opener.fly) opener.fly(key);
   }
+  // The next free number after a name: FALCON, FALCON 2, FALCON 3. Long names lose letters to make room for it.
+  function nextName(name) {
+    const used = new Set([S.name, ...saved.map(o => o.name), ...drafts.map(o => o.name)]), m = name.match(/^(.*?) (\d+)$/), base = m ? m[1] : name;
+    for (let n = m ? +m[2] + 1 : 2; ; n++) {
+      const tail = ' ' + n, next = (base.slice(0, LIMITS.name - tail.length).trimEnd() + tail).trim();
+      if (!used.has(next)) return next;
+    }
+  }
   function copyShip() {
     writeDraft();
-    const c = clone(S); c.id = HangarStore.newId(); c.name = (S.name.slice(0, LIMITS.name - 2) + ' 2').trim();
+    const c = clone(S); c.id = HangarStore.newId(); c.name = nextName(S.name);
     load(c, true); touch();
-    setStatus('A copy. Save to keep it.', 'ok');
+    setStatus('Duplicated. It\'s a draft until you save it.', 'ok');
   }
   // Sharing: a ship as a small file, and back. A file only gets in after the server has run it
   // through every check a save does (HangarStore.check); it lands as a new, unsaved ship.
