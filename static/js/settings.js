@@ -4,7 +4,7 @@
 // It also owns sound's on/off. The sound engine (sound.js and the chip files it loads) is only
 // downloaded once someone turns sound on; until then window.PhSound is the no-op stub below.
 (function () {
-  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, fx() {}, ui() {}, setMenuSounds() {}, ahead() { return 0; } };
+  window.PhSound = { ship() {}, shot() {}, boom() {}, missile() {}, drone() {}, engine() {}, fx() {}, ui() {}, setMenuSounds() {}, ahead() { return 0; } };
 
   const SOUND_SRC = '/static/js/sound/sound.js?v=' + encodeURIComponent((document.currentScript && document.currentScript.dataset.soundV) || '1');
   const SCAPES = [
