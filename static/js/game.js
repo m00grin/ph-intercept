@@ -811,7 +811,7 @@
   const GUNNER_INK = ['#4fffaa', '#00ddff', '#ffdd44', '#ff9a3c'];   // each level's color
   const GUNNER_LEAK = 5, GUNNER_SPARE = 10;   // what one getting past costs, in hits; and how many the top level can bank against it
   const GUNNER_HIT_MS = 1500;          // a swarm slipping by together costs once, not once each
-  const GUNNER_SPEED_MIN = 0.5, GUNNER_SPEED = 1.15, GUNNER_RAMP_MS = 500;   // px per ms: a tap nudges, a held key builds up to full speed
+  const GUNNER_SPEED_MIN = 0.5, GUNNER_SPEED = 1.3, GUNNER_RAMP_MS = 500;   // px per ms: a tap nudges, a held key builds up to full speed
   const GUNNER_RISE = 0.8, GUNNER_TOP = 0.2;   // up and down is a little slower, and the ship stays below the top fifth, where enemies come in
   // Hits in a row without a miss. The computer calls each of these once per streak, then every 50 more.
   const GUNNER_STREAKS = [[10, 'TARGET LOCK'], [25, 'DEADEYE'], [50, 'ACE']];
@@ -821,6 +821,7 @@
   const GUNNER_FLAME_UP_MS = 130, GUNNER_FLAME_DOWN_MS = 320, GUNNER_FLAME_GROW = 1.1;   // the engine flames grow faster than they settle
   const GUNNER_SHOW_MS = 5000, GUNNER_FADE_MS = 1000;   // how long the power bar and the key hint stay up
   const gunner = {
+    lights: 0, lightsAt: 0, beamLean: 0, beamLock: 0, lostAt: -Infinity, lostRank: 0,   // the streak's lights around the ship
     flying: false, parked: false, flyAt: -Infinity,   // parked: a window is open, and the autopilot covers from where the player left the ship
     boost: 0, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, y: 0, vy: 0, dirY: 0, heldMsY: 0, firedAt: -Infinity, power: 1, gun: 1, charge: 0, streak: 0, streakAt: -Infinity, streakText: '', holdAt: 0, hurtAt: -Infinity, hurtText: '', upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
     keys: new Set(), tapped: false,   // tapped: a fire key went down since the last frame
@@ -941,9 +942,7 @@
   // Aims from the middle of the ship, wherever its guns are, so every ship lines up the same way. An enemy straight
   // ahead is hit first; otherwise the shot bends to the best one a little to either side (aim assist: about 5% of the
   // field, more for a thumb).
-  function _gunnerFire(t) {
-    gunner.firedAt = t;
-    const gun = gunner.gun = _gunnerPick();
+  function _gunnerAim() {
     const aimX = P1.shipX, aimY = P1.shipY;
     const assist = Math.max(26, Math.min(48, _gunnerW() * 0.05)) * (gunner.steering ? 1.3 : 1);
     const open = P1.entities.filter(e => e.type === 'blocked' && e.state !== 'shot' && e.state !== 'seeker-incoming' && e.y >= 0 && e.y <= aimY);
@@ -954,6 +953,11 @@
       const cost = off * 12 + (aimY - e.y);
       if (off <= assist && cost < best) { best = cost; hit = e; }
     }
+    return { hit, open };
+  }
+  function _gunnerFire(t) {
+    gunner.firedAt = t;
+    const gun = gunner.gun = _gunnerPick(), aimX = P1.shipX, { hit, open } = _gunnerAim();
     if (!hit) {
       // A miss heads for the aim line and ends well above the screen, clear of ships still on their way in. Small
       // shots take turns between the guns, in the same order hits do (fireAt).
@@ -962,6 +966,7 @@
       const guns = gun === 1 ? [f.laser[k]] : gun === 2 ? f.laser : f.beam;
       for (const g of guns) P1.lasers.push({ gun: g, tier: Math.min(gun, 3), mine: true, x1: aimX, y1: -200, born: t });
       window.PhSound.shot('', aimX / W, { ship: P1.currentShip, ..._gunnerShot(), miss: true });
+      if (_gunnerRank()) { gunner.lostAt = t; gunner.lostRank = _gunnerRank(); }
       gunner.streak = 0;
       return;
     }
@@ -1029,9 +1034,63 @@
     if (w > maxW) ctx.font = `${Math.max(6, Math.floor(baseSize * maxW / w))}px "Press Start 2P", monospace`;
   }
   const _coarsePointer = window.matchMedia ? window.matchMedia('(pointer: coarse)') : { matches: false };
+  // What a streak earns: one, two, or three small lights that circle the ship, in the streak's color, until a shot misses.
+  // Then they fly off and fade. They dim away while the autopilot has the ship, and come back with the player.
+  const _gunnerRank = () => gunner.streak >= 50 ? 3 : GUNNER_STREAKS.filter(s => gunner.streak >= s[0]).length;
+  // And a faint beam from the nose, reaching further with each one. It leans to the enemy the next shot would hit and
+  // brightens on it; with nothing in reach it points straight ahead.
+  const GUNNER_BEAM = [0, 0.4, 0.7, 1];
+  // How far above its middle a ship's nose is: the first filled square down its centre line. A ship open there starts at its top.
+  const _noses = new WeakMap();
+  function _shipNose(bmp) {
+    if (!_noses.has(bmp)) {
+      const mid = bmpW(bmp) / 2, cols = [Math.floor(mid - 0.5), Math.ceil(mid - 0.5)], row = bmp.findIndex(r => cols.some(c => r[c]));
+      _noses.set(bmp, (bmpH(bmp) / 2 - Math.max(0, row)) * PX);
+    }
+    return _noses.get(bmp) * shipEggScale;
+  }
+  function _drawGunnerBeam() {
+    const rank = _gunnerRank();
+    if (!gunner.flying || !rank || gunner.lights < 0.02) { gunner.beamLock = gunner.beamLean = 0; return; }
+    const { hit } = _gunnerAim(), x = P1.shipX, y = P1.shipY - _shipNose(_SHIP_CONFIGS[P1.currentShip].bmp);
+    const lean = hit ? (hit.x - x) / Math.max(40, y - hit.y) : 0;
+    gunner.beamLean += (lean - gunner.beamLean) * 0.3;
+    gunner.beamLock += ((hit ? 1 : 0) - gunner.beamLock) * 0.2;
+    const len = Math.min(hit ? Math.max(0, y - hit.y) : y, y * GUNNER_BEAM[rank]), tipX = x + gunner.beamLean * len, tipY = y - len;
+    const fade = ctx.createLinearGradient(x, y, tipX, tipY), full = hit && y * GUNNER_BEAM[rank] >= y - hit.y;   // full: it reaches the enemy, so it doesn't fade out on the way
+    fade.addColorStop(0, GUNNER_INK[rank]); fade.addColorStop(1, GUNNER_INK[rank] + (full ? 'a0' : '00'));
+    ctx.save();
+    if (twoPlayerMode !== 'off') { ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip(); }
+    ctx.strokeStyle = fade;
+    for (const [width, a] of [[7, 0.07], [1.5, 0.2]]) {
+      ctx.globalAlpha = gunner.lights * a * (1 + 0.9 * gunner.beamLock); ctx.lineWidth = width;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tipX, tipY); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  function _drawGunnerLights(t) {
+    const dt = Math.min(100, t - gunner.lightsAt); gunner.lightsAt = t;
+    const lost = (t - gunner.lostAt) / 600, rank = _gunnerRank() || (lost < 1 ? gunner.lostRank : 0);
+    const want = gunner.flying && rank ? 1 : 0;
+    gunner.lights += (want - gunner.lights) * (1 - Math.exp(-dt / 180));
+    if (!rank || gunner.lights < 0.02) return;
+    const bmp = _SHIP_CONFIGS[P1.currentShip].bmp, out = _gunnerRank() ? 0 : lost;
+    const far = Math.max(bmpW(bmp), bmpH(bmp)) * PX / 2 * shipEggScale + 9 + 60 * out;
+    ctx.save();
+    if (twoPlayerMode !== 'off') { ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip(); }
+    ctx.fillStyle = GUNNER_INK[rank];
+    for (let i = 0; i < rank; i++) for (let tail = 3; tail >= 0; tail--) {
+      const a = t * 0.0016 + Math.PI * 2 * i / rank - tail * 0.09, size = tail ? 2 : 3;
+      ctx.globalAlpha = gunner.lights * (1 - out) * (tail ? 0.32 - tail * 0.08 : 0.85);
+      ctx.fillRect(Math.round(P1.shipX + Math.cos(a) * far - size / 2), Math.round(P1.shipY + Math.sin(a) * far - size / 2), size, size);
+    }
+    ctx.restore();
+  }
+
   function _drawGunner() {
     if (!gunnerMode || !active || shipPowerState !== 'up') return;
     const t = performance.now(), maxW = _gunnerW() - 24, midX = _gunnerW() / 2;
+    _drawGunnerLights(t);
     const line = (text, size, y, color) => { _fitLabelFont(text, maxW, size); ctx.fillStyle = color; ctx.fillText(text, midX, y); };
     if (gunner.hintAt === -Infinity) gunner.hintAt = t + 6000;   // long enough to outlast the intro
     // Once the autopilot has it: say so for a few seconds, then leave the screen clean.
@@ -2748,6 +2807,7 @@
       shipEggScale = _mag;
     }
 
+    _drawGunnerBeam();
     // Laser lines - before ship so hull covers the origin end
     if (twoPlayerMode !== 'off') { ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip(); }
     for (const l of P1.lasers) {
