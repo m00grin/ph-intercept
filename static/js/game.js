@@ -818,6 +818,7 @@
   const GUNNER_STREAKS = [[10, 'TARGET LOCK'], [25, 'DEADEYE'], [50, 'ACE']];
   const GUNNER_THRUST_MS = 55, GUNNER_COAST_MS = 85, GUNNER_CHASE_MS = 110;   // how fast it gets going, drifts to rest, and follows a drag
   const GUNNER_GRACE_MS = 700, GUNNER_SPIN = 0.0016;   // after a save; and how fast the satellites circle
+  const GUNNER_LOW_POWER = 0.67;   // how much of its speed the ship gives up in a quiet stretch
   const GUNNER_EDGE_MS = 65;   // how gently it meets the edges of its space
   const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'fire' };
   const GUNNER_FLAME_UP_MS = 130, GUNNER_FLAME_DOWN_MS = 320, GUNNER_FLAME_GROW = 1.1;   // the engine flames grow faster than they settle
@@ -898,12 +899,12 @@
   }
 
   // One axis of flight for one frame: the new position and speed. `scale` slows the axis down.
-  function _gunnerThrust(pos, v, dir, heldMs, goal, scale, dt) {
+  function _gunnerThrust(pos, v, dir, heldMs, goal, scale, dt, drive = 1) {
     const top = GUNNER_SPEED * scale, min = GUNNER_SPEED_MIN * scale;
     const want = gunner.steering
       ? Math.max(-top, Math.min(top, (goal - pos) / GUNNER_CHASE_MS))
       : dir * (min + (top - min) * Math.min(1, heldMs / GUNNER_RAMP_MS));
-    const tau = gunner.steering || dir ? GUNNER_THRUST_MS : GUNNER_COAST_MS, k = Math.exp(-dt / tau);
+    const tau = gunner.steering || dir ? GUNNER_THRUST_MS / drive : GUNNER_COAST_MS, k = Math.exp(-dt / tau);
     return [pos + want * dt + (v - want) * tau * (1 - k), want + (v - want) * k];
   }
 
@@ -941,9 +942,9 @@
     gunner.heldMsY = dirY === gunner.dirY ? gunner.heldMsY + dt : 0;
     gunner.dir = dir; gunner.dirY = dirY;
     const fromX = gunner.x, fromY = gunner.y;
-    const drive = 1 - 0.5 * P1.idleBlend;   // half speed while the engines are down to a glow in a quiet stretch, back when they are
-    [gunner.x, gunner.vx] = _gunnerThrust(gunner.x, gunner.vx, dir, gunner.heldMs, gunner.goalX, drive, dt);
-    [gunner.y, gunner.vy] = _gunnerThrust(gunner.y, gunner.vy, dirY, gunner.heldMsY, gunner.goalY, GUNNER_RISE * drive, dt);
+    const drive = 1 - GUNNER_LOW_POWER * P1.idleBlend;   // low power while the engines are down to a glow in a quiet stretch: a third of the speed, and slower to get going
+    [gunner.x, gunner.vx] = _gunnerThrust(gunner.x, gunner.vx, dir, gunner.heldMs, gunner.goalX, drive, dt, drive);
+    [gunner.y, gunner.vy] = _gunnerThrust(gunner.y, gunner.vy, dirY, gunner.heldMsY, gunner.goalY, GUNNER_RISE * drive, dt, drive);
     // Taking over below the limit (a tall ship on a short screen) eases up to it instead of jumping.
     const [edgeY, edgeVy] = _gunnerEdge(fromY, gunner.y, gunner.vy, _gunnerTopY(), _gunnerBottomY(), dt), easeY = Math.min(gunner.y, P1.shipY - 0.4 * dt);
     [gunner.y, gunner.vy] = easeY > edgeY ? [easeY, 0] : [edgeY, edgeVy];
