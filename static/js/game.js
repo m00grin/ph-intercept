@@ -816,6 +816,7 @@
   // Hits in a row without a miss. The computer calls each of these once per streak, then every 50 more.
   const GUNNER_STREAKS = [[10, 'TARGET LOCK'], [25, 'DEADEYE'], [50, 'ACE']];
   const GUNNER_THRUST_MS = 55, GUNNER_COAST_MS = 85, GUNNER_CHASE_MS = 110;   // how fast it gets going, drifts to rest, and follows a drag
+  const GUNNER_EDGE_MS = 65;   // how gently it meets the edges of its space
   const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'fire' };
   const GUNNER_FLAME_UP_MS = 130, GUNNER_FLAME_DOWN_MS = 320, GUNNER_FLAME_GROW = 1.1;   // the engine flames grow faster than they settle
   const GUNNER_SHOW_MS = 5000, GUNNER_FADE_MS = 1000;   // how long the power bar and the key hint stay up
@@ -892,6 +893,15 @@
     return [pos + want * dt + (v - want) * tau * (1 - k), want + (v - want) * k];
   }
 
+  // The edges of its space are soft: the closer the ship gets to one, the slower it may close in, so it settles there
+  // instead of stopping dead. Turning away is never held back.
+  // Gives back the place and the speed; an edge that moved in past the ship (a smaller window) sets it down there, still.
+  function _gunnerEdge(from, to, v, lo, hi, dt) {
+    const k = Math.exp(-dt / GUNNER_EDGE_MS), at = Math.max(lo, Math.min(hi, from));
+    const pos = Math.max(lo + (at - lo) * k, Math.min(hi - (hi - at) * k, to));
+    return [pos, pos === to ? v : dt > 0 ? (pos - at) / dt : 0];
+  }
+
   function _tickGunner(t, dt) {
     const windowOpen = _gunnerWindowOpen();
     if (windowOpen) {
@@ -916,13 +926,13 @@
     gunner.heldMs = dir === gunner.dir ? gunner.heldMs + dt : 0;
     gunner.heldMsY = dirY === gunner.dirY ? gunner.heldMsY + dt : 0;
     gunner.dir = dir; gunner.dirY = dirY;
+    const fromX = gunner.x, fromY = gunner.y;
     [gunner.x, gunner.vx] = _gunnerThrust(gunner.x, gunner.vx, dir, gunner.heldMs, gunner.goalX, 1, dt);
     [gunner.y, gunner.vy] = _gunnerThrust(gunner.y, gunner.vy, dirY, gunner.heldMsY, gunner.goalY, GUNNER_RISE, dt);
     // Taking over below the limit (a tall ship on a short screen) eases up to it instead of jumping.
-    const y = Math.max(_gunnerTopY(), Math.min(_gunnerBottomY(), gunner.y), Math.min(gunner.y, P1.shipY - 0.4 * dt));
-    if (y !== gunner.y) { gunner.y = y; gunner.vy = 0; }
-    const x = Math.max(40, Math.min(_gunnerMaxX(), gunner.x));
-    if (x !== gunner.x) { gunner.x = x; gunner.vx = 0; }
+    const [edgeY, edgeVy] = _gunnerEdge(fromY, gunner.y, gunner.vy, _gunnerTopY(), _gunnerBottomY(), dt), easeY = Math.min(gunner.y, P1.shipY - 0.4 * dt);
+    [gunner.y, gunner.vy] = easeY > edgeY ? [easeY, 0] : [edgeY, edgeVy];
+    [gunner.x, gunner.vx] = _gunnerEdge(fromX, gunner.x, gunner.vx, 40, _gunnerMaxX(), dt);
     const holding = gunner.steering || _gunnerHeld('fire');
     gunner.holdAt = holding ? gunner.holdAt || t : 0;
     if ((tapped || holding) && t - gunner.firedAt >= GUNNER_COOLDOWN[gunner.power - 1]) _gunnerFire(t);
