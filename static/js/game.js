@@ -1278,15 +1278,21 @@
       // so a welding lerp of 1 would snap P1 to the bay. Glide instead, matching the
       // P2 ship's handling; single-player still welds since the carrier arrives with it.
       goalX = _activeBayX; goalXLerp = P1.carrierState === 'present' ? (twoPlayerMode === 'off' ? 1 : 0.003) : 0.002;
+      // Gunner mode can send it off from anywhere, so it may still be on its way when the carrier has arrived.
+      if (gunnerMode && goalXLerp === 1 && Math.abs(goalX - P1.shipX) > 1.5) goalXLerp = 0.006;
     } else if (P1.launchAt > 0 && t - P1.launchAt < LAUNCH_BOOST_DUR) {
       goalX = _activeBayX; goalXLerp = 0.0015;
+    } else if (gunnerMode && shipPowerState === 'powerdown') {
+      goalX = P1.shipX; goalXLerp = 1;   // the engines die where the player left it; the carrier comes next
     } else if (gunner.flying) {
       goalX = gunner.x; goalXLerp = 1;   // gunner.x already carries the ship's momentum
     } else {
       goalX = gunner.parked ? gunner.x : targeted ? _freeCX + Math.max(-80, Math.min(80, targeted.x - _freeCX)) : _freeCX + passiveDrift + idleDrift;
       goalXLerp = 0.0038;
     }
-    P1.shipX += (goalX - P1.shipX) * Math.min(1, goalXLerp * dt);
+    // Leaving for the carrier from far off: it gathers speed instead of darting away.
+    const _setOff = gunnerMode && P1.carrierState === 'arriving' && shipPowerState === 'down' ? Math.min(1, (t - P1.carrierArrivingAt) / 800) : 1;
+    P1.shipX += (goalX - P1.shipX) * Math.min(1, goalXLerp * _setOff * dt);
 
     // Ship Y retreat - rise when enemies descend, settle back during gaps
     const _carrierDockY = P1.carrierRestY + (_shipBayIdx >= 0 ? CARRIER_BAY_DY[_shipBayIdx] : 0);
@@ -1304,7 +1310,7 @@
       goalYLerp = 0.0008;
     }
     if (gunner.flying) P1.shipY = gunner.y;   // the player holds the height too
-    else if (!gunner.parked) P1.shipY += (goalY - P1.shipY) * Math.min(1, goalYLerp * dt);
+    else if (!gunner.parked && !(gunnerMode && shipPowerState === 'powerdown')) P1.shipY += (goalY - P1.shipY) * Math.min(1, goalYLerp * _setOff * dt);
 
     // Support drone state machine - flanks the ship elevated and to one side, fires missiles
     const droneHoverX = P1.shipX + drone.side * 110;
