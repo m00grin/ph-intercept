@@ -341,12 +341,12 @@
 
   // ── One synthesizer (the page runs two: ambience and action) ────────────
   class Synth {
-    constructor(outRate) {
-      this.rate = outRate;
+    constructor(outRate, ears) {
+      this.rate = outRate; this.ears = ears ? new globalThis.PhSpu.Ears(outRate) : null;
       this.voices = Array.from({ length: NUM_VOICES }, () => {
         const v = new Voice();
         Object.assign(v, { smp: null, layer: null, frame: 0, dec: new Int16Array(16), prev: new Int16Array(16), dpos: 16,
-          w0: 0, w1: 0, w2: 0, w3: 0, acc: 0, gL: 0, gR: 0, wL: 0, wR: 0, dL: 0, dR: 0, dwL: 0, dwR: 0, ramp: 0 });
+          gap: 0, gapTo: 0, gapAt: 0, gapMoving: false, w0: 0, w1: 0, w2: 0, w3: 0, acc: 0, gL: 0, gR: 0, wL: 0, wR: 0, dL: 0, dR: 0, dwL: 0, dwR: 0, ramp: 0 });
         return v;
       });
       this.samples = new Map(); this.eon = 0; this.evol = 0; this.attr = 0;
@@ -358,14 +358,14 @@
       const [game, idx] = String(key).split('|'), g = GAMES[game];
       this.verb = g && idx !== 'off' && g.settings[+idx] ? new EadVerb(g.settings[+idx]) : null;
     }
-    sleepReset() { if (this.verb) this.verb.clear(); }
+    sleepReset() { if (this.ears) this.ears.clear(); if (this.verb) this.verb.clear(); }
     write16(addr, value) {
       const v = value & 0xFFFF, off = addr - REG_BASE;
       if (off >= 0 && off < 0x180) {
         const vo = this.voices[off >> 4];
         switch (off & 0xF) {
-          case 0x0: vo.volL.write(v); break;
-          case 0x2: vo.volR.write(v); break;
+          case 0x0: vo.volL.write(v); if (this.ears) this.ears.place(vo); break;
+          case 0x2: vo.volR.write(v); if (this.ears) this.ears.place(vo); break;
           case 0x4: vo.pitch = v; break;
           case 0x6: vo.ssa = v; break;
           case 0x8: vo.adsr1 = v; break;
@@ -390,6 +390,7 @@
         const vo = this.voices[n];
         vo.smp = this.samples.get(vo.ssa * 8) || null;
         vo.layer = null; vo.frame = 0; vo.prev.fill(0); vo.dpos = 16; vo.w0 = vo.w1 = vo.w2 = vo.w3 = 0; vo.acc = 0;
+        if (this.ears) this.ears.start(vo);
         vo.gL = vo.gR = vo.wL = vo.wR = 0; vo.ramp = 0;
         vo.env.level = 0; vo.enterAttack();
         if (!vo.smp) { vo.phase = 0; vo.env.level = 0; }
@@ -415,7 +416,7 @@
       let dryL = 0, dryR = 0, auxL = 0, auxR = 0;
       // The page's wash level is the driver's reverb amount, 0 to 127.
       const wetK = Math.min(127, Math.max(0, Math.round(Math.abs(this.evol) / 0x7FFF * 127)));
-      const verb = this.verb;
+      const verb = this.verb, ears = this.ears, eL = ears && ears.L, eR = ears && ears.R, ep = ears ? ears.p : 0;
       for (let n = 0; n < NUM_VOICES; n++) {
         const vo = this.voices[n];
         if (vo.phase === 0 && vo.env.level === 0) continue;
@@ -450,8 +451,14 @@
           vo.ramp = 8;
         }
         vo.gL += vo.dL; vo.gR += vo.dR; vo.wL += vo.dwL; vo.wR += vo.dwR; vo.ramp--;
-        dryL += s * vo.gL; dryR += s * vo.gR; auxL += s * vo.wL; auxR += s * vo.wR;
+        const g = vo.gapAt, dl = s * vo.gL, dr = s * vo.gR;
+        if (vo.gapMoving) ears.slide(vo, dl, dr);
+        else if (g === 0) { dryL += dl; dryR += dr; }
+        else if (g > 0) { eL[(ep + g) & 63] += dl; dryR += dr; }
+        else { dryL += dl; eR[(ep - g) & 63] += dr; }
+        auxL += s * vo.wL; auxR += s * vo.wR;
       }
+      if (ears) { dryL += eL[ep]; dryR += eR[ep]; eL[ep] = 0; eR[ep] = 0; ears.p = (ep + 1) & 63; }
       let wL = 0, wR = 0;
       if (this.verb) { this.verb.step(auxL, auxR, this.eo); wL = this.eo[0]; wR = this.eo[1]; }
       const on = (this.attr & 0xC000) === 0xC000;

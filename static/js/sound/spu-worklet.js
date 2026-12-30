@@ -55,7 +55,7 @@
       // Deep space's PS2 is one SPU2: both cores share a single 2 MB sound RAM. The PS1 scapes run two
       // separate PS1 chips with 512 KB each.
       const mem = engine === 'ps2' ? globalThis.PhSpu.spu2Memory(true) : null;
-      this.cores = Array.from({ length: n }, (_, c) => engine === 'n64' ? new globalThis.PhN64.Synth(chipRate) : new SPU(mem ? { precise: true, spu2: mem, core: c } : { precise: true }));
+      this.cores = Array.from({ length: n }, (_, c) => engine === 'n64' ? new globalThis.PhN64.Synth(chipRate, true) : new SPU(mem ? { precise: true, ears: chipRate, spu2: mem, core: c } : { precise: true, ears: chipRate }));
       this.o = [0, 0];
       this.ratio = chipRate / sampleRate;   // chip samples per output sample
       if (this.ratio !== 1) {
@@ -83,6 +83,14 @@
           this.hp.push({ b0: (1 - cw) / 2 / a0, b1: (1 - cw) / a0, b2: (1 - cw) / 2 / a0, a1: -2 * cw / a0, a2: (1 - al) / a0 });
         }
       }
+      // A low shelf: the sub bass comes down a little (bass, in dB, below about 75 Hz), so it's still there on good speakers
+      // and headphones but doesn't use up the level the rest could have.
+      const bass = (options.processorOptions && options.processorOptions.bass) || 0;
+      if (bass) {
+        const A = Math.pow(10, bass / 40), w0 = 2 * Math.PI * 75 / chipRate, cw = Math.cos(w0), q = 2 * Math.sqrt(A) * Math.sin(w0) / Math.SQRT2, a0 = (A + 1) + (A - 1) * cw + q;
+        this.hp.push({ b0: A * ((A + 1) - (A - 1) * cw + q) / a0, b1: 2 * A * ((A - 1) - (A + 1) * cw) / a0, b2: A * ((A + 1) - (A - 1) * cw - q) / a0, a1: -2 * ((A - 1) + (A + 1) * cw) / a0, a2: ((A + 1) + (A - 1) * cw - q) / a0 });
+      }
+      this.setEars(!(options.processorOptions && options.processorOptions.mono));
       this.hpL = this.hp.map(() => [0, 0, 0, 0]); this.hpR = this.hp.map(() => [0, 0, 0, 0]);
       this.statusEvery = Math.round(sampleRate / 50);
       this.sinceStatus = 0;
@@ -99,7 +107,7 @@
       this.clock = globalThis.performance && performance.now ? () => performance.now() : () => Date.now();
       this.busy = 0;
       this.chain = -0; this.chainTarget = -0; // -0: doubles from the start (see extWetL in spu-core.js) this.chainK = 1 - Math.exp(-1 / (0.05 * chipRate));
-      this.port.postMessage({ op: 'hello', version: 20 }); // must match WORKLET_VERSION in sound.js
+      this.port.postMessage({ op: 'hello', version: 21 }); // must match WORKLET_VERSION in sound.js
     }
 
     handle(m) {
@@ -120,6 +128,7 @@
           const ad = new Set(m.addrs || []), c = m.core || 0;
           this.queue = this.queue.filter(q => !((m.chain && q.chain != null) || (q.core === c && ((m.reverb && q.reverb) || (ad.size && q.list && q.list.every(([a]) => ad.has(a)))))));
         }
+        else if (m.op === 'ears') this.setEars(!!m.on);
         else if (m.op === 'reverb') {
           // A room swap can be timed (the page fades the reverb out first, then swaps it while silent).
           if (m.delay > 0) this.queue.push({ at: this.chipSamples + Math.round(m.delay * this.chipRate / 1000), core: m.core || 0, reverb: m.key });
@@ -169,6 +178,9 @@
       }
       return x;
     }
+
+    // The time gap between the ears, off when both sides play through one speaker (it would only comb there).
+    setEars(on) { for (const c of this.cores) if (c.ears) c.ears.set(on, c.voices); }
 
     wake(c) { if (this.asleep[c]) { this.asleep[c] = 0; this.quiet[c] = 0; } }
 

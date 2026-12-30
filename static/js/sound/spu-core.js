@@ -94,6 +94,37 @@
     }
   }
 
+  // The gap between the ears. A sound off to one side reaches the far ear a little later, up to 0.6 ms, and that gap is
+  // most of how you place it. Each voice's place is read back from its own two volumes, and its dry sound is written ahead
+  // into the far ear's line by that many samples, so a voice costs next to nothing and the reverb is left as it was. A still sound
+  // sits on a whole sample (nothing is filtered); a moving one slides there, never faster than SLEW (under 4 cents).
+  const EAR_MS = 0.6, EAR_SLEW = 0.002, EAR_EDGE = 0.66; // EDGE: a hard-panned voice's angle from the centre (sound.js, EAR_FLOOR)
+  class Ears {
+    constructor(rate) { this.full = rate * EAR_MS / 1000; this.max = 0; this.L = new Float64Array(64); this.R = new Float64Array(64); this.p = 0; }
+    // Where a voice's gap should be, in samples: positive delays the left ear, negative the right.
+    place(vo) {
+      const l = Math.abs(vo.volL.level), r = Math.abs(vo.volR.level);
+      vo.gapTo = l + r === 0 ? 0 : Math.round(Math.max(-1, Math.min(1, (Math.atan2(r, l) - Math.PI / 4) / EAR_EDGE)) * this.max);
+      if (vo.gap === vo.gapTo) this.start(vo); else vo.gapMoving = true;
+    }
+    // A new note starts where it belongs. gapAt is the settled gap, a whole number, which is all a still sound needs.
+    start(vo) { vo.gap = vo.gapTo; vo.gapAt = vo.gapTo | 0; vo.gapMoving = false; }
+    set(on, voices) { this.max = on ? this.full : 0; for (const vo of voices) this.place(vo); }
+    // A moving sound: one step toward its place, then both ears.
+    slide(vo, l, r) {
+      const d = vo.gapTo - vo.gap;
+      if (Math.abs(d) <= EAR_SLEW) this.start(vo); else vo.gap += d > 0 ? EAR_SLEW : -EAR_SLEW;
+      const g = vo.gap;
+      this.late(this.L, g > 0 ? g : 0, l); this.late(this.R, g < 0 ? -g : 0, r);
+    }
+    // Writes v into a line, g samples from now.
+    late(line, g, v) {
+      const i = g | 0, f = g - i, at = (this.p + i) & 63;
+      line[at] += v * (1 - f); if (f) line[(at + 1) & 63] += v * f;
+    }
+    clear() { this.L.fill(0); this.R.fill(0); }
+  }
+
   // A voice's left or right volume: direct (bit 15 clear) or a sweep envelope.
   class VolumeChannel {
     constructor() { this.reg = 0; this.env = new Envelope(); this.sweeping = false; }
@@ -114,6 +145,7 @@
   class Voice {
     constructor() {
       this.volL = new VolumeChannel(); this.volR = new VolumeChannel();
+      this.gap = 0; this.gapTo = 0; this.gapAt = 0; this.gapMoving = false;
       this.pitch = 0;
       this.ssa = 0;              // start address register (8-byte units)
       this.lsa = 0;              // loop (repeat) address register (8-byte units)
@@ -169,6 +201,7 @@
     // cores share that memory, and each has its own voices, registers, and reverb work area.
     constructor(opts) {
       this.precise = !!(opts && opts.precise);
+      this.ears = opts && opts.ears ? new Ears(opts.ears) : null; // opts.ears: the chip's rate, to time the two ears apart (precise only)
       const mem = opts && opts.spu2;
       this.spu2 = !!mem;
       this.ramSize = mem ? mem.size : RAM_SIZE;
@@ -220,6 +253,7 @@
     // Called when the host puts this chip to sleep: clear the reverb's memory so it wakes from true silence.
     // Only this core's own work area: on the SPU2 the other core's reverb lives in the same memory.
     sleepReset() {
+      if (this.ears) this.ears.clear();
       if (this.revBuf) this.revBuf.fill(0, this.esa * 4, this.revEnd >> 1);
       else this.ram16.fill(0, this.spu2 ? this.esa * 4 : 0x40000 - (0xF6C0 >> 1), this.revEnd >> 1);
       this.firInL.fill(0); this.firInR.fill(0); this.firOutL.fill(0); this.firOutR.fill(0); this.revL = this.revR = 0;
@@ -240,8 +274,8 @@
       if (off >= 0 && off < 0x180) {
         const n = off >> 4, r = off & 0xF, vo = this.voices[n];
         switch (r) {
-          case 0x0: vo.volL.write(v); break;
-          case 0x2: vo.volR.write(v); break;
+          case 0x0: vo.volL.write(v); if (this.ears) this.ears.place(vo); break;
+          case 0x2: vo.volR.write(v); if (this.ears) this.ears.place(vo); break;
           case 0x4: vo.pitch = v; break;
           case 0x6: vo.ssa = v; break;
           case 0x8: vo.adsr1 = v; break;
@@ -300,8 +334,8 @@
       if (r < 0x180) {
         const vo = this.voices[r >> 4];
         switch (r & 0xF) {
-          case 0x0: vo.volL.write(v); break;
-          case 0x2: vo.volR.write(v); break;
+          case 0x0: vo.volL.write(v); if (this.ears) this.ears.place(vo); break;
+          case 0x2: vo.volR.write(v); if (this.ears) this.ears.place(vo); break;
           case 0x4: vo.pitch = v; break;
           case 0x6: vo.adsr1 = v; break;
           case 0x8: vo.adsr2 = v; break;
@@ -387,6 +421,7 @@
         vo.old = 0; vo.older = 0;
         vo.buf.fill(0);
         vo.env.level = 0;
+        if (this.ears) this.ears.start(vo);
         vo.enterAttack();
         this.endx &= ~(1 << n);
         this.decodeBlock(vo);
@@ -554,7 +589,7 @@
       const precise = true;
       this.tickNoise();
       const noise = s16(this.noiseLevel);
-      const non = this.non, eon = this.eon, eonR = this.eonR, dryLm = this.dryLm, dryRm = this.dryRm, pmon = this.pmon, voices = this.voices;
+      const non = this.non, eon = this.eon, eonR = this.eonR, dryLm = this.dryLm, dryRm = this.dryRm, pmon = this.pmon, voices = this.voices, ears = this.ears, eL = ears && ears.L, eR = ears && ears.R, ep = ears ? ears.p : 0;
       let dryL = 0, dryR = 0, wetL = 0, wetR = 0;
       let prevOut = 0;
       for (let n = 0; n < NUM_VOICES; n++) {
@@ -574,8 +609,11 @@
         const l = outx * vl.env.level / 32768;
         const r = outx * vr.env.level / 32768;
         const bit = 1 << n;
-        if (dryLm & bit) dryL += l;
-        if (dryRm & bit) dryR += r;
+        const dl = dryLm & bit ? l : 0, dr = dryRm & bit ? r : 0, g = vo.gapAt;
+        if (vo.gapMoving) ears.slide(vo, dl, dr);
+        else if (g === 0) { dryL += dl; dryR += dr; }
+        else if (g > 0) { eL[(ep + g) & 63] += dl; dryR += dr; }
+        else { dryL += dl; eR[(ep - g) & 63] += dr; }
         if (eon & bit) wetL += l;
         if (eonR & bit) wetR += r;
 
@@ -593,6 +631,8 @@
         vo.outx = outx;
         prevOut = outx;
       }
+
+      if (ears) { dryL += eL[ep]; dryR += eR[ep]; eL[ep] = 0; eR[ep] = 0; ears.p = (ep + 1) & 63; }
 
       // On a PS2 (SPU2) another core's output can join this core's reverb input (core 0 into core 1);
       // the host sets extWetL/R per sample. Zero on a PS1, which leaves every sample unchanged.
@@ -808,5 +848,5 @@
     return Math.max(0, Math.min(0x3FFF, p));
   }
 
-  globalThis.PhSpu = { SPU, Voice, encodeAdpcm, pitchFor, RAM_SIZE, NUM_VOICES, REG_BASE, PHASE_OFF, spu2Memory, SPU2_RAM, SPU2_SAMPLES, SPU2_REV_END, SPU2_ADDR };
+  globalThis.PhSpu = { Ears, SPU, Voice, encodeAdpcm, pitchFor, RAM_SIZE, NUM_VOICES, REG_BASE, PHASE_OFF, spu2Memory, SPU2_RAM, SPU2_SAMPLES, SPU2_REV_END, SPU2_ADDR };
 })();

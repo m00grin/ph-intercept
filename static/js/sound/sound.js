@@ -10,7 +10,7 @@
   const ASSET_V = (document.currentScript && document.currentScript.src && new URL(document.currentScript.src).searchParams.get('v')) || '1';
   const url = f => BASE + f + '?v=' + encodeURIComponent(ASSET_V);
   // The worklet reports its version at start; a mismatch means a stale cached file.
-  const WORKLET_VERSION = 20;
+  const WORKLET_VERSION = 21;
   let workletVersion = 0;
   const TAU = Math.PI * 2;
   let RATE = 44100; // the chip clock, set at start: 44100 (PS1) or 48000 (PS2)
@@ -783,6 +783,9 @@
   // takes the same amount back off in float, so the output level is unchanged.
   const STAGE = 2;
   let chainOn = false;
+  // Each scape's sub bass, below about 75 Hz, comes down this much (spu-worklet.js), and the whole mix takes a little of
+  // that room back: the same for every scape, so they stay matched (Michael, 2026-12-30).
+  const BASS_DB = { nebula: -2, deep: -3, crystal: -2 }, BASS_BACK_DB = 0.5;
   // Per-scape level trim on the master: Deep space's chain made it 1.7 dB louder, and every-query friendlies at
   // gain 1 another 2.4 LU (-22.3 vs -24.7 LUFS on the recorded traffic), so it plays at its earlier loudness.
   const CHAIN_TRIM_DB = { deep: -4.1 };
@@ -797,10 +800,10 @@
   const MODE_TRIM_DB = { nebula: { both: 1.33, enemies: 0.82, friendlies: 3.65 }, deep: { both: 4.62, enemies: 5.52, friendlies: 6.41 }, crystal: { both: 1.89, enemies: 0.18, friendlies: 5.38 } };
   const playMode = () => mix.enemies && mix.friendlies ? 'both' : mix.enemies ? 'enemies' : mix.friendlies ? 'friendlies' : 'both';
   const modeTrimDb = () => (MODE_TRIM_DB[mix.scape] || {})[playMode()] || 0;
-  const masterTarget = () => mix.master * Math.pow(10, (((scape().hw === 'ps2' && engineNow !== 'n64') ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb() + volDb) / 20);
+  const masterTarget = () => mix.master * Math.pow(10, (((scape().hw === 'ps2' && engineNow !== 'n64') ? CHAIN_TRIM_DB[mix.scape] || 0 : 0) + modeTrimDb() + BASS_BACK_DB + volDb) / 20);
   function applyMix(what) {
     if (!node) return;
-    if (!what || what === 'mono') { stereoOut.gain.setTargetAtTime(mix.mono ? 0 : 1, ctx.currentTime, 0.015); monoOut.gain.setTargetAtTime(mix.mono ? 1 : 0, ctx.currentTime, 0.015); }
+    if (!what || what === 'mono') { if (node) node.port.postMessage({ op: 'ears', on: !mix.mono }); stereoOut.gain.setTargetAtTime(mix.mono ? 0 : 1, ctx.currentTime, 0.015); monoOut.gain.setTargetAtTime(mix.mono ? 1 : 0, ctx.currentTime, 0.015); }
     // The best of both: the PlayStation chip, clocked to the device (PS1 44.1 kHz or PS2 48 kHz, nothing
     // resampled), with the PS2's core chaining: the ambience chip's whole output also feeds the action
     // chip's reverb, a second room behind the first. Trimmed by its measured extra loudness per scape, so
@@ -2453,7 +2456,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     else RATE = audioPath.chip = engineNow === 'ps2' ? 48000 : 44100;
     audioPath.latencyMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
     for (const f of ['spu-tables.js', 'spu-core.js', ...(engineNow === 'n64' ? ['n64-core.js'] : []), 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
-    node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { cores: CORES, chipRate: audioPath.chip, engine: engineNow } });
+    node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { cores: CORES, chipRate: audioPath.chip, engine: engineNow, bass: BASS_DB[mix.scape] || 0, mono: ctx.destination.maxChannelCount === 1 } });
     stage = ctx.createGain(); stage.gain.value = CHIP_TRIM;
     // No compressor (one pumped, audibly). Levels are set by the mix itself; the last stage is our output guard, a
     // -1 dBTP safety ceiling that is bit-transparent until a true peak would cross it (measured peaks stay far below).
