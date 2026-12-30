@@ -829,9 +829,9 @@
   const GUNNER_FLAME_UP_MS = 130, GUNNER_FLAME_DOWN_MS = 320, GUNNER_FLAME_GROW = 1.1;   // the engine flames grow faster than they settle
   const GUNNER_SHOW_MS = 5000, GUNNER_EVENT_MS = 3000, GUNNER_SWITCH_MS = 2000;   // how long the key hint, a level or a hit, and an autopilot switch stay up
   const gunner = {
-    lostAt: -Infinity, lost: null,   // the beam breaking up when a streak ends
+    spin: 0, lostAt: -Infinity, lost: null,   // the beam breaking up when a streak ends
     sats: [], flew: [], savedAt: -Infinity, lights: 0,   // the satellites, each one a save; the ones on their way out
-    beamOn: 0, satsAt: 0, beamRank: 0, beamLean: 0, beamLock: 0, beamLen: 0, beamTip: 0, enemyAt: -Infinity, drawnAt: 0,
+    beamOn: 0, satsAt: 0, beamRank: 0, beamLean: 0, beamLock: 0, beamLen: 0, beamTip: 0, beamAt: null, beamGone: null, enemyAt: -Infinity, drawnAt: 0,
     flown: false, firstAt: -Infinity, hintEnd: -Infinity, title: 0, bars: 0, note: 0, noteText: '', noteInk: '',   // the top of the screen: what's faded in, and how far
     flying: false, parked: false, flyAt: -Infinity,   // parked: a window is open, and the autopilot covers from where the player left the ship
     boost: 0, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, y: 0, vy: 0, dirY: 0, heldMsY: 0, firedAt: -Infinity, power: 1, gun: 1, charge: 0, streak: 0, streakAt: -Infinity, streakText: '', holdAt: 0, hurtAt: -Infinity, hurtText: '', upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
@@ -948,7 +948,7 @@
     gunner.heldMsY = dirY === gunner.dirY ? gunner.heldMsY + dt : 0;
     gunner.dir = dir; gunner.dirY = dirY;
     const fromX = gunner.x, fromY = gunner.y;
-    const sunk = P1.idleBlend * P1.idleBlend * (3 - 2 * P1.idleBlend), drive = 1 - GUNNER_LOW_POWER * sunk;   // low power while the engines are down to a glow in a quiet stretch: a third of the speed, and slower to get going
+    const drive = _gunnerDrive();   // low power while the engines are down to a glow in a quiet stretch: a third of the speed, and slower to get going
     [gunner.x, gunner.vx] = _gunnerThrust(gunner.x, gunner.vx, dir, gunner.heldMs, gunner.goalX, drive, dt, drive);
     [gunner.y, gunner.vy] = _gunnerThrust(gunner.y, gunner.vy, dirY, gunner.heldMsY, gunner.goalY, GUNNER_RISE * drive, dt, drive);
     // Taking over below the limit (a tall ship on a short screen) eases up to it instead of jumping.
@@ -1017,7 +1017,7 @@
   function _gunnerSlip(t) {
     if (t - gunner.savedAt < GUNNER_GRACE_MS) return;
     const sat = gunner.sats.pop();
-    if (sat) { gunner.savedAt = t; gunner.flew.push({ a: t * GUNNER_SPIN + sat.off, born: t }); window.PhSound.fx('gunSave', { x: P1.shipX / W, n: gunner.sats.length }); }
+    if (sat) { gunner.savedAt = t; gunner.flew.push({ a: gunner.spin + sat.off, born: t }); window.PhSound.fx('gunSave', { x: P1.shipX / W, n: gunner.sats.length }); }
     else {
       if (_gunnerRank()) {
         gunner.lost = { at: t, ink: GUNNER_INK[_gunnerRank()], lean: gunner.beamLean, len: P1.shipY * GUNNER_BEAM[_gunnerRank()] };
@@ -1127,28 +1127,44 @@
       e.aim = (e.aim || 0) + (mark - (e.aim || 0)) * (1 - Math.exp(-dt / 90));
       if (!mark && e.aim < 0.02) e.aim = 0;
     }
-    if (gunner.beamOn < 0.02) { gunner.beamLock = gunner.beamLean = gunner.beamLen = gunner.beamTip = 0; return; }
+    if (gunner.beamOn < 0.02) { gunner.beamLock = gunner.beamLean = gunner.beamLen = gunner.beamTip = 0; gunner.beamAt = gunner.beamGone = null; return; }
     const x = P1.shipX, y = P1.shipY - _shipNose(_SHIP_CONFIGS[P1.currentShip].bmp), reach = y * GUNNER_BEAM[gunner.beamRank];
-    // Quick to lock on, slow to let go: with its target gone it drifts back to straight ahead and out to its full length.
-    const ease = 1 - Math.exp(-dt / (hit ? 65 : 340));
+    // Its target gone, the old line fades where it is, ending at the enemy and never past it, then a new one grows
+    // straight up from the nose.
+    if (!hit && gunner.beamAt) {
+      const { e, x: ex, y: ey } = gunner.beamAt;
+      gunner.beamGone = { at: t, dx: ex - x, dy: ey - y, x: ex, y: ey, pin: e.state === 'shot' || !P1.entities.includes(e), ink: GUNNER_INK[gunner.beamRank], tip: gunner.beamTip, a: gunner.beamOn };
+      gunner.beamAt = null; gunner.beamLean = gunner.beamLock = gunner.beamTip = 0; gunner.beamLen = 1;
+    }
+    const ease = 1 - Math.exp(-dt / (hit ? 65 : 240));
     gunner.beamLean += ((hit ? (hit.x - x) / Math.max(40, y - hit.y) : 0) - gunner.beamLean) * ease;
     gunner.beamLock += ((hit ? 1 : 0) - gunner.beamLock) * ease;
     const wantLen = Math.min(hit ? Math.max(0, y - hit.y) : y, reach);
-    gunner.beamLen = gunner.beamLen ? gunner.beamLen + (wantLen - gunner.beamLen) * ease : wantLen;
+    if (hit || !gunner.beamGone) gunner.beamLen = gunner.beamLen ? gunner.beamLen + (wantLen - gunner.beamLen) * ease : wantLen;
     const len = Math.min(gunner.beamLen, reach), tipX = x + gunner.beamLean * len, tipY = y - len, ink = GUNNER_INK[gunner.beamRank];
     gunner.beamTip += ((hit && reach >= y - hit.y ? 1 : 0) - gunner.beamTip) * ease;
-    const fade = ctx.createLinearGradient(x, y, tipX, tipY);
-    fade.addColorStop(0, ink); fade.addColorStop(1, ink + Math.round(gunner.beamTip * 144).toString(16).padStart(2, '0'));   // it only fades out on the way if it doesn't reach the enemy
+    if (hit) gunner.beamAt = { e: hit, x: tipX, y: tipY };
     ctx.save();
     if (twoPlayerMode !== 'off') { ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip(); }
-    ctx.strokeStyle = fade;
-    for (const [width, a] of [[6, 0.03], [1.5, 0.11]]) {
-      ctx.globalAlpha = gunner.beamOn * a * (1 + 0.35 * gunner.beamLock); ctx.lineWidth = width;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(tipX, tipY); ctx.stroke();
-    }
+    const line = (toX, toY, col, tip, on) => {   // it only fades out on the way if it doesn't reach the enemy
+      const fade = ctx.createLinearGradient(x, y, toX, toY);
+      fade.addColorStop(0, col); fade.addColorStop(1, col + Math.round(tip * 144).toString(16).padStart(2, '0'));
+      ctx.strokeStyle = fade;
+      for (const [width, a] of [[6, 0.03], [1.5, 0.11]]) {
+        ctx.globalAlpha = on * a; ctx.lineWidth = width;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(toX, toY); ctx.stroke();
+      }
+    };
+    line(tipX, tipY, ink, gunner.beamTip, gunner.beamOn * (1 + 0.35 * gunner.beamLock));
+    const gone = gunner.beamGone, left = gone ? 1 - (t - gone.at) / 180 : 0;
+    if (left > 0) line(gone.pin ? gone.x : x + gone.dx, gone.pin ? gone.y : y + gone.dy, gone.ink, gone.tip, gone.a * 1.35 * left);
+    else gunner.beamGone = null;
     ctx.restore();
   }
+  // How much of its power the ship has: all of it, or far less while the engines are down in a quiet stretch.
+  const _gunnerDrive = () => 1 - GUNNER_LOW_POWER * P1.idleBlend * P1.idleBlend * (3 - 2 * P1.idleBlend);
   function _drawGunnerSats(t, dt) {
+    gunner.spin = (gunner.spin + dt * GUNNER_SPIN * _gunnerDrive()) % (Math.PI * 2);   // they wind down with the engines
     gunner.lights += ((gunner.flying ? 1 : 0) - gunner.lights) * (1 - Math.exp(-dt / 180));
     gunner.flew = gunner.flew.filter(f => t - f.born < 900);
     if (gunner.lights < 0.02 || !(gunner.sats.length + gunner.flew.length)) return;
@@ -1166,7 +1182,7 @@
     // They keep an even spacing, and close ranks when one goes.
     gunner.sats.forEach((sat, i) => {
       sat.off += (Math.PI * 2 * i / gunner.sats.length - sat.off) * (1 - Math.exp(-dt / 250));
-      dot(t * GUNNER_SPIN + sat.off, far, 1);
+      dot(gunner.spin + sat.off, far, 1);
     });
     // One used up: its whole orbit lights for a moment, it flares where it was, then it's flung away with a long trail.
     ctx.strokeStyle = GUNNER_SAT_INK;
