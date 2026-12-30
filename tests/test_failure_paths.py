@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import platform
 import ssl
 from unittest.mock import patch
 
@@ -435,7 +436,13 @@ async def test_a_found_ad_blocker_gets_every_call(tmp_path):
     assert calls == ["reset"]
 
 
-@pytest.mark.parametrize("text", ["[]", "5", '"ships"', "null", "[" * 100_000])
+# Nested this deep, Python's own JSON reader crashes on 32-bit ARM (seen under emulation) instead of raising.
+# The app never writes such a file, and the largest request it accepts is too short to get there.
+_TOO_DEEP = pytest.param("[" * 100_000, id="nested", marks=pytest.mark.skipif(
+    platform.machine().startswith("arm"), reason="crashes Python itself on 32-bit ARM"))
+
+
+@pytest.mark.parametrize("text", ["[]", "5", '"ships"', "null", _TOO_DEEP])
 def test_a_hangar_file_of_the_wrong_kind_is_set_aside(hangar_env, text):  # noqa: F811
     _, cs, _ = hangar_env
     cs.SHIPS_FILE.write_text(text)

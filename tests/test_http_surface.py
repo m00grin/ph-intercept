@@ -279,3 +279,12 @@ def test_bg_without_a_mounted_folder_is_404_not_500(app):
         r = c.get("/bg/sky.jpg")
     assert r.status_code == 404
     assert r.headers.get("x-content-type-options") == "nosniff"
+
+
+def test_the_deepest_request_that_fits_is_a_plain_400(tmp_path):
+    """64 KB of nothing but brackets: turned away like any other bad body, on every processor type."""
+    app = build(tmp_path)
+    with TestClient(app.app) as c:
+        for path in ("/api/ships/check", "/api/ships/save", "/api/pihole/toggle"):
+            assert c.post(path, content=b"[" * (64 * 1024), headers={"Content-Type": "application/json"}).status_code == 400
+        assert c.get("/api/2p/status").status_code == 200
