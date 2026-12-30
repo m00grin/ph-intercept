@@ -726,7 +726,7 @@
     // chord's foundation, a sine an octave below the sub (27 Hz and up): felt on subs and good headphones,
     // simply not reproduced by small speakers. The chord is spread 1.5x wider and each of its voices drifts
     // slowly across the field (about +-0.2 over 40 to 80 s), so it turns around you.
-    deep: { name: 'Deep space', hw: 'ps2', shotGain: 1.19, startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], bedCeil: 300, noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 15, softGap: 6000, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
+    deep: { name: 'Deep space', hw: 'ps2', shotGain: 1.45, startChord: 'E', bed: { hold: [10000, 6000], rest: [9000, 6000], restTau: 6000, back: 0.015 }, bend: { after: 20000, octave: [36, 110], chance: 0.3, gap: 90000, ms: 5000 }, soft: ['deep_warm', 'deep_pad', 'deep_warm'], bedCeil: 300, noteShift: -12, bedShift: 0, attack: 15, attackStep: 2, release: 15, softGap: 6000, noteGain: 1, bedWidth: 1.5, bedDrift: 0.2, subOctave: 0.4, subLevel: 0.7, fatigue: [30000, 20000], bedVib: 2.5, bassBreath: [35000, 55000],
             arp: 1, noteEvery: 1, blockedShift: -12, fallback: 'E',
             mix: { ambienceRoom: 'space_echo', ambienceWash: 0.58, actionRoom: 'space_echo', actionWash: 0.4, tilt: -2 } },
     // Crystal: the N64, through Star Fox 64's sound driver (its stage reverbs: Meteo's long cross-fed room
@@ -929,7 +929,7 @@
   // Friendlies layer (chord bed, friendly notes) per mood, matched by ear across light, typical, and busy traffic
   // (2026-12-13): Deep space's sat 4.7 dB and Crystal's 0.8 dB under Nebula's while their enemies matched, so the
   // layer comes up rather than the whole mix (whose peaks are the enemy arrivals).
-  const AMB_TRIM_DB = { deep: 4.5, crystal: 0.8 };
+  const AMB_TRIM_DB = { deep: 3, crystal: 0.8 };
   const AMB_ALL_DB = -1.5; // and all of them a little lower (Michael, 2026-12-30)
   const ambTrim = () => Math.pow(10, ((AMB_TRIM_DB[mix.scape] || 0) + AMB_ALL_DB) / 20);
   const TIMBRE_GAIN = { sine: 1, tri: 1.2, square: 0.89, saw: 0.956, pluck: 1.24, bell: 0.76, specsq: 0.75, speccustom: 1.19, pad: 1.04, glass: 0.86, warm: 0.97,
@@ -1762,7 +1762,7 @@
   const jitterTune = () => Math.pow(2, ((Math.random() - 0.5) * 16) / 1200);
   const jitterLevel = () => Math.pow(10, ((Math.random() - 0.5) * 1.4) / 20);
   const stepHz = (v, steps) => { const i = v.idx + steps; return 220 * Math.pow(2, (12 * Math.floor(i / 5) + PENTA[i % 5]) / 12) * v.tune; };
-  // How loud shots are in this scape: Deep space's sit 1.5 dB up (Michael, 2026-12-30: a tiny bit too soft).
+  // How loud shots are in this scape: Deep space's sit 3.2 dB up (Michael, 2026-12-30: too soft, then still too soft).
   const shotsVol = () => mix.shots * (scape().shotGain || 1);
   function launchBolt(v, lenMs, getX, x0, scale, oct) {
     play({ core: ACT, inst: 'bolt', hz: v.hz * (oct || 1) * jitterTune(), x: x0, lenMs, vol: 800 * (scale || 1) * shotsVol() * jitterLevel(), noBurst: true,
@@ -1942,10 +1942,11 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     const lvl = g * (0.95 + 0.07 * power) * shotsVol() * (GUN_GAIN[mix.scape] || 1);
     const b = GUN_BODY[mix.scape] || GUN_BODY.nebula, deep = mix.scape === 'deep', beat = shotBeat++ & 3;
     // Deep space's drum is in slow time: a full hit every fourth shot, and only a soft push under the ones between.
-    const drum = deep && beat ? 0.4 : 1;
-    sub({ x, oct: b.sub[0], lenMs: b.sub[1], vol: b.sub[2] * lvl / (scape().shotGain || 1) * drum * jitterLevel(), decay: 11 });
-    if (!deep || !beat) play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * b.thump[0] * jitterTune(), x, lenMs: b.thump[1], vol: b.thump[2] * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
-    smp('clunk', onBass('clunk', b.kick[0]), { x, vol: b.kick[1] * lvl * drum });
+    const drum = deep && beat ? 0.4 : 1, snap = deep && beat ? 0.6 : 1;
+    const low = lvl / (scape().shotGain || 1);   // the bottom of the shot, which stays put when a scape's shots are turned up
+    sub({ x, oct: b.sub[0], lenMs: b.sub[1], vol: b.sub[2] * low * drum * jitterLevel(), decay: 11 });
+    if (!deep || !beat) play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * b.thump[0] * jitterTune(), x, lenMs: b.thump[1], vol: b.thump[2] * low * (deep ? 1.19 : 1) * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+    smp('clunk', onBass('clunk', b.kick[0]), { x, vol: b.kick[1] * lvl * snap });
     if (power > 2) GUN_AIR[mix.scape in GUN_AIR ? mix.scape : 'nebula'](x, lvl, beat, held);
     if (held >= RUN_MS) {
       const f = GUN_FLAVOR[mix.scape] || GUN_FLAVOR.nebula, full = held >= HOT_MS, open = Math.min(1, (held - RUN_MS) / (HOT_MS - RUN_MS));
