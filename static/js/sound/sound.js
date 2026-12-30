@@ -379,17 +379,18 @@
   }
 
   // Gunner mode's own. A gun coil running hot, in each console's voice: Nebula's an electric pluck whose upper harmonics
-  // die first; Deep space's a dark, slow call from far off, a low note growling against itself; Crystal's a struck glass bell.
+  // die first; Deep space's a dark, slow call from far off, two voices all but in tune; Crystal's a struck glass bell.
   function coil() {
     const b = fxBuf('coil'), { sr, n, out } = b, w = TAU * fxNat('coil');
     for (let k = 0; k < n; k++) {
       const t = k / sr; let v = 0, rise = 0.006;
       if (engineNow === 'ps2') {
-        // The harmonics open late and close first, like a horn heard through a hull; the second voice sits a few cents under.
+        // The harmonics open late and close first, like a horn heard through a hull. The second voice sits 2 cents under and the swell
+        // is slow, because the tune plays this at up to three times its own pitch, where more turns into a sour flutter.
         rise = 0.07;
         const o = smooth(t / 0.22) * Math.exp(-t * 2.6);
-        for (let h = 1; h <= 6; h++) v += (Math.sin(w * h * t) + 0.6 * Math.sin(w * 0.994 * h * t)) / h * (h === 1 ? 1 : Math.pow(o, 0.5 + 0.35 * h));
-        v *= Math.exp(-t * 2.1) * (1 + 0.18 * Math.sin(TAU * 4.3 * t));
+        for (let h = 1; h <= 6; h++) v += (Math.sin(w * h * t) + 0.6 * Math.sin(w * 0.9988 * h * t)) / Math.pow(h, 1.5) * (h === 1 ? 1 : Math.pow(o, 0.8 + 0.5 * h));
+        v *= Math.exp(-t * 2.1) * (1 + 0.06 * Math.sin(TAU * 1.3 * t));
       } else if (engineNow === 'n64') {
         v = Math.sin(w * t + 1.5 * Math.exp(-t * 16) * Math.sin(w * 3.5 * t)) * Math.exp(-t * 6.5) + 0.22 * Math.sin(w * 4 * t) * Math.exp(-t * 15);
       } else {
@@ -1749,7 +1750,7 @@
   // of hearing it again. rest: shots it lets go by.
   const GUN_FLAVOR = {
     nebula: { lo: 0, span: [4, 8], turn: 0.25, leap: 0.2, pass: 0.18, phrase: 4, echo: 0.5, rest: 0.06, vol: 950 },  // a rolling tune; later a second note between shots
-    deep: { lo: 0, span: [5, 11], turn: 0.3, leap: 0.25, pass: 0.2, phrase: 4, echo: 0.6, rest: 0.1, vol: 2100 },  // a slow, dark tune, a note every other shot, over a low pulse; it opens up in steps (deepLayers)
+    deep: { lo: 0, span: [5, 8], turn: 0.3, leap: 0.25, pass: 0.2, phrase: 4, echo: 0.6, rest: 0.1, vol: 1700 },  // a slow, dark tune, a note every other shot, over a low pulse; it opens up in steps (deepLayers)
     crystal: { lo: 3, span: [4, 9], turn: 0.15, leap: 0.35, pass: 0.1, phrase: 6, echo: 0.4, rest: 0.1, vol: 950 },  // quick runs up high; later they fall in threes
   };
   const mel = { at: null, twice: false, dir: 1, phrase: [], replay: [] };
@@ -1786,10 +1787,10 @@
     crystal: { sub: [2, 150, 2500], thump: [4, 150, 1400], kick: [2, 450] },
   };
   // What the top two levels add on top, each scape in its own rhythm (beat: 0 to 3, over and over). Nebula's is a crisp puff
-  // of air on every shot, Deep space's a slow surge of the hull on its bass every fourth, Crystal's a scatter of ice off the beat.
+  // of air on every shot, Deep space's a low horn on the chord's root every fourth, Crystal's a scatter of ice off the beat.
   const GUN_AIR = {
     nebula: (x, g) => smp('hiss', 2.4, { x, vol: 420 * g, fixed: true }),
-    deep: (x, g, beat) => { if (beat === 0) smp('burst', bassHz() / 55, { x: 1 - x, lenMs: 800, vol: 850 * g, fixed: true }); },
+deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN_TONES[startChordOf()])[0], { x: 1 - x, lenMs: 1100, vol: 620 * g }); },
     crystal: (x, g, beat) => { if (beat & 1) smp('shimmer', beat === 1 ? 2.2 : 2.9, { x: x + (beat - 2) * 0.12, vol: 480 * g }); },
   };
   let gunStep = 0, shotBeat = 0;
@@ -1885,18 +1886,21 @@
     lastEnd = i;
     f.ends[i](x, at, g);
   }
-  // Deep space grows a layer at a time as the trigger stays down (open, 0 to 1): the calls start coming back from the far
-  // side, then distant horns answer on the chord above them, and at the end high lonely calls drift over slow swells of sub.
-  // The calls themselves step back as the rest joins, so a long hold gets fuller, not louder.
+  // Deep space grows a layer at a time as the trigger stays down (open, 0 to 1), and everything it adds sits under the tune or
+  // behind it, never over it: each note comes back from the far side, then again from beyond that; a huge low horn sounds the
+  // chord's root; and at the end the tune gets its own shadow an octave down, over slow swells of sub.
+  // The tune itself steps back as the rest joins, so a long hold gets wider, not louder.
   function deepLayers(step, open, x, vol) {
-    const tones = GUN_TONES[chord] || GUN_TONES[startChordOf()], any = () => tones[Math.floor(Math.random() * 3)], far = 1 - x;
-    if (open > 0.2 && Math.random() < 0.4 + 0.5 * open) pitched('coil', step, { x: far, lenMs: 1500, vol: vol * 0.3, delayMs: 420 });
-    if (open > 0.5 && Math.random() < 0.45) pitched('horn', any() + (step < -1 ? 0 : 5), { x: 0.5 + (Math.random() - 0.5) * 0.9, lenMs: 1300, vol: vol * 0.27, delayMs: 260 });
+    const root = (GUN_TONES[chord] || GUN_TONES[startChordOf()])[0];
+    if (open > 0.15) pitched('coil', step, { x: 0.08 + 0.84 * (deepSide ^= 1), lenMs: 1200, vol: vol * (0.2 + 0.14 * open), delayMs: 620 });
+    if (open > 0.4) pitched('coil', step, { x: 0.92 - 0.84 * deepSide, lenMs: 1200, vol: vol * 0.15, delayMs: 1240 });
+    if (open > 0.4 && ++deepTurn % 6 === 0) pitched('horn', root - 5, { x: 0.5, lenMs: 2600, vol: vol * 0.5 });
     if (open >= 1) {
-      if (Math.random() < 0.35) pitched('coil', any() + 10, { x: Math.random(), lenMs: 1600, vol: vol * 0.17, delayMs: 640 });
-      if (Math.random() < 0.3) sub({ x: 0.5, oct: 1, lenMs: 900, vol: vol * 0.4, decay: 14 });
+      pitched('coil', step - 5, { x: 1 - x, lenMs: 1500, vol: vol * 0.4 });
+      if (deepTurn % 6 === 3) sub({ x: 0.5, oct: 1, lenMs: 1300, vol: vol * 0.4, decay: 14 });
     }
   }
+  let deepSide = 0, deepTurn = 0;
   function gunBody(x, g, ship, power, held, gap) {
     const lvl = g * (0.95 + 0.07 * power) * mix.shots * (GUN_GAIN[mix.scape] || 1);
     const b = GUN_BODY[mix.scape] || GUN_BODY.nebula, deep = mix.scape === 'deep', beat = shotBeat++ & 3;
@@ -1909,7 +1913,7 @@
     if (held >= RUN_MS) {
       const f = GUN_FLAVOR[mix.scape] || GUN_FLAVOR.nebula, full = held >= HOT_MS, open = Math.min(1, (held - RUN_MS) / (HOT_MS - RUN_MS));
       // Deep space takes its time: the tune moves on every other shot, and a low pulse on the riff fills the ones between.
-      if (deep && beat & 1) { pitched('coil', (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[(gunStep++ >> 1) & 3], { x: 1 - x, lenMs: 420, vol: 1000 * lvl * jitterLevel() }); return; }
+      if (deep && beat & 1) { pitched('coil', (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[(gunStep++ >> 1) & 3], { x: 1 - x, lenMs: 420, vol: 850 * lvl * jitterLevel() }); return; }
       if (Math.random() < f.rest) return;
       const note = (step, scale, delayMs) => pitched('coil', step, { x, lenMs: mix.scape === 'deep' ? 1700 : 0, vol: 1.2 * f.vol * lvl * scale * jitterLevel(), delayMs });
       const first = melody(f, held);
@@ -1924,7 +1928,7 @@
     const turn = gunStep++ & 3, step = (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[turn];
     if (mix.scape === 'deep') {
       // A slow pulse from the bottom of the hull, with its octave to carry it on small speakers; the last note of each round comes back from the far side.
-      pitched('coil', step, { x, lenMs: 700, vol: 1650 * lvl * jitterLevel() });
+      pitched('coil', step, { x, lenMs: 700, vol: 1400 * lvl * jitterLevel() });
       pitched('coil', step + 5, { x, lenMs: 450, vol: 900 * lvl * jitterLevel() });
       if (turn === 3) pitched('coil', step, { x: 1 - x, lenMs: 1300, vol: 600 * lvl, delayMs: 430 });
       return;
