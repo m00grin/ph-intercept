@@ -924,27 +924,29 @@
     if ((tapped || holding) && t - gunner.firedAt >= GUNNER_COOLDOWN[gunner.power - 1]) _gunnerFire(t);
   }
 
-  // Fires up from the nose. An enemy straight ahead is hit first; otherwise the shot bends to the best one
+  // Aims from the middle of the ship, wherever its guns are, so every ship lines up the same way. An enemy straight ahead is hit first; otherwise the shot bends to the best one
   // a little to either side (aim assist: about 5% of the field, more for a thumb).
   function _gunnerFire(t) {
     gunner.firedAt = t;
     const gun = gunner.gun = _gunnerPick();
-    const tip = shipGunTipPos(P1.currentShip, Math.round(P1.shipX), Math.round(P1.shipY));
+    const aimX = P1.shipX, aimY = P1.shipY;
     const assist = Math.max(26, Math.min(48, _gunnerW() * 0.05)) * (gunner.steering ? 1.3 : 1);
-    const open = P1.entities.filter(e => e.type === 'blocked' && e.state !== 'shot' && e.state !== 'seeker-incoming' && e.y >= 0 && e.y <= tip.ny);
+    const open = P1.entities.filter(e => e.type === 'blocked' && e.state !== 'shot' && e.state !== 'seeker-incoming' && e.y >= 0 && e.y <= aimY);
     let hit = null, best = Infinity;
     for (const e of open) {
       const bmp = e.count >= 3 ? E3 : e.count === 2 ? E2 : (e.design === 0 ? E0 : E1);
-      const off = Math.max(0, Math.abs(e.x - tip.nx) - bmpW(bmp) * PX / 2 - 8);
-      const cost = off * 12 + (tip.ny - e.y);
+      const off = Math.max(0, Math.abs(e.x - aimX) - bmpW(bmp) * PX / 2 - 8);
+      const cost = off * 12 + (aimY - e.y);
       if (off <= assist && cost < best) { best = cost; hit = e; }
     }
     if (!hit) {
       // Ends well above the screen, clear of ships that are still on their way in.
-      const f = shipGuns(P1.currentShip).fire;
-      const guns = gun === 1 ? [f.seeker[0] ?? f.beam[0]] : gun === 2 ? f.laser : f.beam;   // [0]: the gun the aim is taken from
-      for (const g of guns) P1.lasers.push({ gun: g, tier: Math.min(gun, 3), straight: true, mine: true, x1: tip.nx, y1: -200, born: t });
-      window.PhSound.shot('', tip.nx / W, { ship: P1.currentShip, ..._gunnerShot(), miss: true });
+      // Every shot heads for the aim line. Small ones take turns between the guns, in the same order hits do (fireAt).
+      const f = shipGuns(P1.currentShip).fire, k = P1.lastGun % f.laser.length;
+      if (gun === 1) P1.lastGun = (k + 1) % f.laser.length;
+      const guns = gun === 1 ? [f.laser[k]] : gun === 2 ? f.laser : f.beam;
+      for (const g of guns) P1.lasers.push({ gun: g, tier: Math.min(gun, 3), mine: true, x1: aimX, y1: -200, born: t });
+      window.PhSound.shot('', aimX / W, { ship: P1.currentShip, ..._gunnerShot(), miss: true });
       gunner.streak = 0;
       return;
     }
@@ -2808,7 +2810,7 @@
         ctx.shadowColor = lGlow;
         ctx.shadowBlur = 10;
         if (l.mine) ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(l.straight ? sx : l.x1, l.y1); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(l.x1, l.y1); ctx.stroke();
         if (l.mine) { ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 1.5; ctx.shadowBlur = 0; ctx.stroke(); }   // the player's own shots burn hotter
         ctx.restore();
       }
