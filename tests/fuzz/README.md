@@ -8,6 +8,7 @@ The Python it needs, the corpus, and any crash inputs stay on your machine (test
 | fuzz_pihole.py | /stats/summary, /dns/blocking, /queries (live poll), /queries + /search (scan) | stats are numbers or None as the route sends them (app._stats_payload); events well formed (test_properties check_event); scan summary consistent and sendable as JSON |
 | fuzz_adguard.py | /stats, /status, /filtering/status, /querylog, /filtering/check_host | same |
 | fuzz_technitium.py | dashboard/stats/get, settings/get, logs/query, allowed/blocked list | same |
+| fuzz_telltale.py | stats, query rows, the live stream | same |
 | fuzz_blocky.py | /api/blocking/status, /api/stats, one log row as bytes | same, plus no short row accepted |
 | fuzz_blocky_csv.py | the CSV log as files: tail across two writes, scan file search | tail delivers every complete row (model: split on newline), no domain echoed from the reason, scan summary rules |
 | fuzz_settings.py | core/config.py re-read under a fuzzed environment; RETURN_URL; root_url, display_url | startup never raises; RETURN_URL never a script link (separate WHATWG reading); a URL password never in a dashboard link or log line |
@@ -35,7 +36,7 @@ Always inside one capped scope:
 
 ```bash
 systemd-run --user --scope -p MemoryMax=16G -p CPUQuota=800% bash -c '
-for h in pihole adguard technitium blocky blocky_csv settings times scan_summary; do
+for h in pihole adguard technitium blocky blocky_csv telltale settings times scan_summary; do
   mkdir -p corpus/$h
   FUZZ_MODE=collect .venv314/bin/python fuzz_$h.py corpus/$h -max_total_time=300 -rss_limit_mb=2048 > /tmp/fuzz-$h.log 2>&1 &
 done; wait'

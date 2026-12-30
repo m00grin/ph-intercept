@@ -43,7 +43,6 @@ BASE = "http://ag1.invalid/control"
 def test_one(data: bytes):
     fdp = atheris.FuzzedDataProvider(data)
     hide = fdp.ConsumeBool()
-    ag.HIDE_CLIENT = hide
     r = C.Replies()
     which = fdp.ConsumeIntInRange(0, 2)
     if which == 0:

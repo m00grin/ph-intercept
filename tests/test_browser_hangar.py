@@ -16,7 +16,8 @@ BASE = "http://localhost:8005"
 @pytest.fixture
 def errors(page: Page):
     seen = []
-    page.on("pageerror", lambda e: seen.append(str(e)))
+    # WebKit reports a request cut off by leaving the page this way; every request here is to our own server.
+    page.on("pageerror", lambda e: None if str(e).endswith("due to access control checks.") else seen.append(str(e)))
     page.add_init_script("localStorage.setItem('ph_sound', JSON.stringify({on: false, db: -12}));")
     return seen
 

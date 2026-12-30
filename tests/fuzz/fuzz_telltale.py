@@ -70,7 +70,6 @@ inst = tt._p1
 def test_one(data: bytes):
     fdp = atheris.FuzzedDataProvider(data)
     hide = fdp.ConsumeBool()
-    tt.HIDE_CLIENT = hide
     r = C.Replies()
     which = fdp.ConsumeIntInRange(0, 2)
     if which == 0:

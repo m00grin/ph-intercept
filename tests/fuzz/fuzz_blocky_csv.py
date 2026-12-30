@@ -61,7 +61,6 @@ inst = bl._Instance("Blocky", "BLOCKY", "http://bl1.invalid", str(log_dir), slot
 def test_one(data: bytes):
     fdp = atheris.FuzzedDataProvider(data)
     hide = fdp.ConsumeBool()
-    bl.HIDE_CLIENT = hide
     for p in (LOG, OLD):
         p.unlink(missing_ok=True)
     if fdp.ConsumeBool():

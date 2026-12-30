@@ -220,9 +220,14 @@ def check_event(e, hide_client=False):
     check((e["status"] == "blocked") == (e["source"] == "blocked"), "status and source disagree")
     check(isinstance(e["domain"], str) and e["domain"], f"event domain is {e['domain']!r}")
     check(isinstance(e["client"], str), f"event client type {type(e['client']).__name__}")
+    # Ad-blocker modules pass the real client on; core.fanout is what hides it from a locked browser.
+    import core.fanout as fanout
+    fanout.HIDE_CLIENT = hide_client
+    sent, = fanout.hidden([e])
     if hide_client:
-        check(e["client"] == "", "client shown with HIDE_CLIENT")
-    json.dumps(e, allow_nan=False)
+        check(sent["client"] == "", "client shown with HIDE_CLIENT")
+    check({**sent, "client": e["client"]} == e, "hiding the client changed something else")
+    json.dumps(sent, allow_nan=False)
 
 
 def json_ok(payload, what):

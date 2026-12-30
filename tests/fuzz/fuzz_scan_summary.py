@@ -37,6 +37,7 @@ def test_one(data: bytes):
                 "allow": fdp.ConsumeBool(), "label": fdp.PickValueInList(["", "List", None])}
                for _ in range(fdp.ConsumeIntInRange(0, 3))]
     out = sc.summarize({"records": recs, "total": total, "matches": matches, "more": fdp.ConsumeBool()})
+    out = sc.view(out)   # what a locked browser gets
     C.check_summary(out)
     q = out["queries"]
     C.check(q["sampled"] == len(recs) and q["total"] == (len(recs) if total is None else total), "totals")

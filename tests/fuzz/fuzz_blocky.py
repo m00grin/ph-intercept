@@ -16,7 +16,6 @@ inst = bl._Instance("Blocky", "BLOCKY", "http://bl1.invalid", str(C.SCRATCH / "n
 def test_one(data: bytes):
     fdp = atheris.FuzzedDataProvider(data)
     hide = fdp.ConsumeBool()
-    bl.HIDE_CLIENT = hide
     if fdp.ConsumeBool():
         r = C.Replies()
         status = C.shaped(fdp, {"enabled": [True, False], "autoEnableInSec": [0, 30, 2.5, -1],

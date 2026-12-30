@@ -71,7 +71,6 @@ real_asyncio = ph.asyncio
 def test_one(data: bytes):
     fdp = atheris.FuzzedDataProvider(data)
     hide = fdp.ConsumeBool()
-    ph.HIDE_CLIENT = hide
     r = C.Replies()
     which = fdp.ConsumeIntInRange(0, 2)
     if which == 0:

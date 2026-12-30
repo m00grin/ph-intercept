@@ -326,7 +326,7 @@ def run_atheris(s: Step) -> int:
         s.note = (f"{len(new)} new finding(s) in tests/fuzz/crashes" if new else "") + \
                  (f"; harness exit: {', '.join(bad)}" if bad else "")
         return 1
-    s.note = "8 harnesses x 3 min, nothing new"
+    s.note = f"{len(HARNESSES)} harnesses x 3 min, nothing new"
     return 0
 
 

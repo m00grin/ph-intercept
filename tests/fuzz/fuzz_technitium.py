@@ -51,7 +51,6 @@ inst = tc._Instance("Technitium", "TECHNITIUM", "http://tc1.invalid", "fuzz-toke
 def test_one(data: bytes):
     fdp = atheris.FuzzedDataProvider(data)
     hide = fdp.ConsumeBool()
-    tc.HIDE_CLIENT = hide
     inst.temp_disable_until = None
     inst.token, inst.token_in_query = "fuzz-token", False
     r = C.Replies()
