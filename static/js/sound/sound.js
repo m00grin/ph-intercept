@@ -440,7 +440,7 @@
   // lap is kept, so the end runs into the start (cheap too: this is built while the player waits for a scape). No note in it.
   // base: the rate it plays at; lo and hi: the band in Hz; poles: how steeply it falls above that.
   function motorLoop() {
-    const C = { ps1: { len: 3136, base: 5000, lo: 110, hi: 520, poles: 2, r: 107 }, ps2: { len: 24024, base: 12000, lo: 35, hi: 170, poles: 3, r: 109 }, n64: { len: 19200, base: 12000, lo: 130, hi: 420, poles: 3, r: 113 } }[engineNow];
+    const C = { ps1: { len: 3136, base: 5000, lo: 110, hi: 520, poles: 2, r: 107 }, ps2: { len: 24024, base: 12000, lo: 60, hi: 300, poles: 3, r: 109 }, n64: { len: 19200, base: 12000, lo: 130, hi: 420, poles: 3, r: 113 } }[engineNow];
     const n = C.len, r = rng(C.r); let out = new Float64Array(n).map(() => r());
     const pass = (hz, high) => {
       const c = 1 - Math.exp(-TAU * hz / C.base), next = new Float64Array(n); let y = 0;
@@ -1749,7 +1749,7 @@
   // of hearing it again. rest: shots it lets go by.
   const GUN_FLAVOR = {
     nebula: { lo: 0, span: [4, 8], turn: 0.25, leap: 0.2, pass: 0.18, phrase: 4, echo: 0.5, rest: 0.06, vol: 950 },  // a rolling tune; later a second note between shots
-    deep: { lo: -5, span: [2, 11], turn: 0.4, leap: 0.25, pass: 0, phrase: 3, echo: 0.6, rest: 0.66, vol: 1650 },  // slow, dark calls at the bottom of the room that open up in steps (deepLayers)
+    deep: { lo: 0, span: [5, 11], turn: 0.3, leap: 0.25, pass: 0.2, phrase: 4, echo: 0.6, rest: 0.1, vol: 2100 },  // a slow, dark tune, a note every other shot, over a low pulse; it opens up in steps (deepLayers)
     crystal: { lo: 3, span: [4, 9], turn: 0.15, leap: 0.35, pass: 0.1, phrase: 6, echo: 0.4, rest: 0.1, vol: 950 },  // quick runs up high; later they fall in threes
   };
   const mel = { at: null, twice: false, dir: 1, phrase: [], replay: [] };
@@ -1785,7 +1785,14 @@
     deep: { sub: [1, 380, 1900], thump: [2, 420, 1800], kick: [0.9, 850] },
     crystal: { sub: [2, 150, 2500], thump: [4, 150, 1400], kick: [2, 450] },
   };
-  let gunStep = 0;
+  // What the top two levels add on top, each scape in its own rhythm (beat: 0 to 3, over and over). Nebula's is a crisp puff
+  // of air on every shot, Deep space's a slow surge of the hull on its bass every fourth, Crystal's a scatter of ice off the beat.
+  const GUN_AIR = {
+    nebula: (x, g) => smp('hiss', 2.4, { x, vol: 420 * g, fixed: true }),
+    deep: (x, g, beat) => { if (beat === 0) smp('burst', bassHz() / 55, { x: 1 - x, lenMs: 800, vol: 850 * g, fixed: true }); },
+    crystal: (x, g, beat) => { if (beat & 1) smp('shimmer', beat === 1 ? 2.2 : 2.9, { x: x + (beat - 2) * 0.12, vol: 480 * g }); },
+  };
+  let gunStep = 0, shotBeat = 0;
   const pitched = (inst, step, o) => smp(inst, scaleHz(step) / fxNat(inst), { ...o, fixed: true });
   // power (1 to 4) is what the player has earned: each level hits a little harder, and the top two add a blast of air.
   // The answer to a hit: the hull bursts, then one of the scape's own endings, never the same one twice running. Nebula's
@@ -1820,8 +1827,8 @@
   // idle: the level at rest, against 1 at full speed. rush: [rate, level, how much of it is there at rest]. hum: [[wave, octave, level, how much is there at rest (all of it if left out)]].
   const MOTOR_GAIN = 0.6;   // the whole engine's level: it sits well behind the gun and the music
   const MOTOR = {
-    nebula: { up: 380, down: 750, idle: 0.3, rush: [[1, 560, 0.8], [1.6, 380, 0.15], [2.4, 170, 0]], hum: [['tri', 2, 300]] },
-    deep: { up: 520, down: 1000, idle: 0.33, rush: [[1, 480, 1], [1.6, 300, 0.1]], hum: [['warm', 1, 330], ['warm', 2, 190]], far: true },
+    nebula: { up: 380, down: 750, idle: 0.3, rush: [[1, 400, 0.8], [1.6, 270, 0.15], [2.4, 120, 0]], hum: [['tri', 2, 215]] },
+    deep: { up: 520, down: 1000, idle: 0.33, rush: [[1, 480, 1], [1.6, 300, 0.1]], hum: [['warm', 1, 330], ['warm', 2, 260], ['warm', 4, 90]], far: true },
     crystal: { up: 320, down: 650, idle: 0.36, rush: [[1.4, 400, 0.7], [2, 250, 0.1]], hum: [['tri', 2, 260], ['tri', 4, 50]] },
   };
   const eng = { sets: [], state: null, at: -1e9, x: 0.5, revs: 0, timer: null, last: 0 };
@@ -1892,19 +1899,21 @@
   }
   function gunBody(x, g, ship, power, held, gap) {
     const lvl = g * (0.95 + 0.07 * power) * mix.shots * (GUN_GAIN[mix.scape] || 1);
-    const b = GUN_BODY[mix.scape] || GUN_BODY.nebula;
-    sub({ x, oct: b.sub[0], lenMs: b.sub[1], vol: b.sub[2] * lvl * jitterLevel(), decay: 11 });
-    play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * b.thump[0] * jitterTune(), x, lenMs: b.thump[1], vol: b.thump[2] * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
-    smp('clunk', onBass('clunk', b.kick[0]), { x, vol: b.kick[1] * lvl });
-    if (power > 2) smp('hiss', 2.4, { x, vol: 420 * lvl, fixed: true });
+    const b = GUN_BODY[mix.scape] || GUN_BODY.nebula, deep = mix.scape === 'deep', beat = shotBeat++ & 3;
+    // Deep space's drum is in slow time: a full hit every fourth shot, and only a soft push under the ones between.
+    const drum = deep && beat ? 0.4 : 1;
+    sub({ x, oct: b.sub[0], lenMs: b.sub[1], vol: b.sub[2] * lvl * drum * jitterLevel(), decay: 11 });
+    if (!deep || !beat) play({ core: ACT, inst: 'boom' + (gunStep % 3), hz: bassHz() * b.thump[0] * jitterTune(), x, lenMs: b.thump[1], vol: b.thump[2] * lvl * jitterLevel(), reverb: true, prio: 2, noBurst: true, steady: true, ...HOLD });
+    smp('clunk', onBass('clunk', b.kick[0]), { x, vol: b.kick[1] * lvl * drum });
+    if (power > 2) GUN_AIR[mix.scape in GUN_AIR ? mix.scape : 'nebula'](x, lvl, beat);
     if (held >= RUN_MS) {
       const f = GUN_FLAVOR[mix.scape] || GUN_FLAVOR.nebula, full = held >= HOT_MS, open = Math.min(1, (held - RUN_MS) / (HOT_MS - RUN_MS));
-      // Deep space's pulse keeps going under the calls, softly, on the first note of the chord's riff.
-      if (mix.scape === 'deep') pitched('coil', (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[0] + 5, { x, lenMs: 380, vol: 1050 * lvl * (1 - 0.35 * open) * jitterLevel() });
-      if (Math.random() < f.rest * (mix.scape === 'deep' ? 1 - 0.25 * open : 1)) return;
+      // Deep space takes its time: the tune moves on every other shot, and a low pulse on the riff fills the ones between.
+      if (deep && beat & 1) { pitched('coil', (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[(gunStep++ >> 1) & 3], { x: 1 - x, lenMs: 420, vol: 1000 * lvl * jitterLevel() }); return; }
+      if (Math.random() < f.rest) return;
       const note = (step, scale, delayMs) => pitched('coil', step, { x, lenMs: mix.scape === 'deep' ? 1700 : 0, vol: 1.2 * f.vol * lvl * scale * jitterLevel(), delayMs });
       const first = melody(f, held);
-      note(first, mix.scape === 'deep' ? 1.35 - 0.6 * open : full ? 0.8 : 1, 0);
+      note(first, deep ? 1.1 - 0.25 * open : full ? 0.8 : 1, 0);
       if (mix.scape === 'deep') return deepLayers(first, open, x, 1.2 * f.vol * lvl);
       if (!full) return;
       if (mix.scape === 'crystal') { note(melody(f, held), 0.45, gap / 3); note(melody(f, held), 0.35, gap * 2 / 3); }
@@ -1912,12 +1921,12 @@
       return;
     }
     mel.at = null; mel.phrase = []; mel.replay = [];
-    const beat = gunStep++ & 3, step = (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[beat];
+    const turn = gunStep++ & 3, step = (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[turn];
     if (mix.scape === 'deep') {
       // A slow pulse from the bottom of the hull, with its octave to carry it on small speakers; the last note of each round comes back from the far side.
       pitched('coil', step, { x, lenMs: 700, vol: 1650 * lvl * jitterLevel() });
       pitched('coil', step + 5, { x, lenMs: 450, vol: 900 * lvl * jitterLevel() });
-      if (beat === 3) pitched('coil', step, { x: 1 - x, lenMs: 1300, vol: 600 * lvl, delayMs: 430 });
+      if (turn === 3) pitched('coil', step, { x: 1 - x, lenMs: 1300, vol: 600 * lvl, delayMs: 430 });
       return;
     }
     if (mix.scape === 'crystal') {
