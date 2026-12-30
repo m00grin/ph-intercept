@@ -265,10 +265,10 @@
   // grain clouds baked into each sample, never in pitch. On PS1 and PS2 they're made at half the chip's rate and play
   // at half speed (half the sample RAM; nothing in them needs the top octave); on the N64 at its own rate.
   const fxRate = () => (RATE > 30000 ? 2 : 1);
-  const FXLEN = { jetup: 0.7, jetdown: 0.85, charge: 0.9, shimmer: 0.7, hiss: 0.5, clunk: 0.4, powerdn: 0.9, coil: 0.3, lock: 0.42, horn: 0.55, burst: 0.27 };
-  const FXNAT = { jetup: 440, jetdown: 440, charge: 110, shimmer: 440, hiss: 440, clunk: 220, powerdn: 110, coil: 440, lock: 440, horn: 220, burst: 440 };
+  const FXLEN = { jetup: 0.7, jetdown: 0.85, charge: 0.9, shimmer: 0.7, hiss: 0.5, clunk: 0.4, powerdn: 0.9, coil: 0.3, lock: 0.42, horn: 0.55, burst: 0.27, zap: 0.3, lead: 0.42 };
+  const FXNAT = { jetup: 440, jetdown: 440, charge: 110, shimmer: 440, hiss: 440, clunk: 220, powerdn: 110, coil: 440, lock: 440, horn: 220, burst: 440, zap: 220, lead: 220 };
   // The gunner's own stay under 3.5 kHz, so on PS1 and PS2 a quarter of the chip's rate is plenty, and they fit in what the PS1 has left.
-  const GUN_FX = new Set(['coil', 'lock', 'horn', 'burst']);
+  const GUN_FX = new Set(['coil', 'lock', 'horn', 'burst', 'zap', 'lead']);
   const fxDiv = name => fxRate() * (GUN_FX.has(name) && fxRate() > 1 ? 2 : 1);
   const COIL_LEN = { ps1: 0.3, ps2: 1.3, n64: 0.5 }; // each console has its own coil (below)
   const fxNat = name => (name === 'coil' && engineNow === 'ps2' ? 110 : FXNAT[name]); // Deep space's coil is made two octaves down
@@ -398,6 +398,27 @@
         for (let h = 1; h <= 7; h++) v += Math.sin(w * h * t) / Math.pow(h, 1.1) * Math.exp(-t * (7 + 6 * (h - 1)));
       }
       out[k] = v * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / rise)));
+    }
+    return fxDone(b, 24000, 60);
+  }
+  // Crystal's gun, the way a cartridge shooter's sounds were made: short, few harmonics, and gone. The laser snaps down
+  // onto its note in its first 30 ms, with a tick of noise in front; the bite is all at the start, so it never rings.
+  function zap() {
+    const b = fxBuf('zap'), { sr, n, out } = b, w = TAU * fxNat('zap') / sr, r = rng(127); let ph = 0, low = 0;
+    for (let k = 0; k < n; k++) {
+      const t = k / sr;
+      ph += w * Math.pow(2, Math.exp(-t / 0.008));
+      low += (r() - low) * 0.25;
+      out[k] = (Math.sin(ph + (0.35 + 1.9 * Math.exp(-t * 22)) * Math.sin(ph)) * Math.exp(-t * 11) + 0.5 * low * Math.exp(-t * 160)) * (0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, t / 0.003)));
+    }
+    return fxDone(b, 24000, 60);
+  }
+  // Its melody: a short synth-brass note that opens a moment after it starts and closes again before it stops.
+  function brass() {
+    const b = fxBuf('lead'), { sr, n, out } = b, w = TAU * fxNat('lead');
+    for (let k = 0; k < n; k++) {
+      const t = k / sr, open = 0.3 + 1.25 * smooth(t / 0.045) * Math.exp(-t * 7);
+      out[k] = (Math.sin(w * t + open * Math.sin(w * t)) + 0.3 * Math.sin(2 * w * t + 0.6 * open * Math.sin(w * t))) * Math.exp(-t * 4.5) * smooth(t / 0.016);
     }
     return fxDone(b, 24000, 60);
   }
@@ -590,6 +611,7 @@
       clunk: () => ({ data: enc(clunk()), hz: FXNAT.clunk * fxRate() }),
       coil: () => ({ data: enc(coil()), hz: fxNat('coil') * fxDiv('coil') }),
       lock: () => ({ data: enc(lock()), hz: FXNAT.lock * fxDiv('lock') }),
+      ...(engineNow !== 'n64' ? {} : { zap: () => ({ data: enc(zap()), hz: FXNAT.zap * fxDiv('zap') }), lead: () => ({ data: enc(brass()), hz: FXNAT.lead * fxDiv('lead') }) }),
       motor: () => { const m = motorLoop(); return { data: enc(m.pcm, { loop: true }), hz: m.hz }; },
       burst: () => ({ data: enc(burst()), hz: FXNAT.burst * fxDiv('burst') }),
       horn: () => ({ data: enc(horn()), hz: FXNAT.horn * fxDiv('horn') }),
@@ -1758,7 +1780,7 @@
   const GUN_FLAVOR = {
     nebula: { lo: 0, span: [4, 8], turn: 0.25, leap: 0.2, pass: 0.18, phrase: 4, echo: 0.5, rest: 0.06, vol: 950 },  // a rolling tune; later a second note between shots
     deep: { lo: 0, span: [5, 8], turn: 0.3, leap: 0.25, pass: 0.2, phrase: 4, echo: 0.6, rest: 0.1, vol: 2150 },  // a slow, dark tune, a note every other shot, over a low pulse; it opens up in steps (deepLayers)
-    crystal: { lo: 3, span: [4, 9], turn: 0.15, leap: 0.35, pass: 0.1, phrase: 4, echo: 0.5, rest: 0.1, grows: true, vol: 950 },  // a few plain glass notes that grow into quick runs; later they fall in threes
+    crystal: { lo: 1, span: [4, 8], turn: 0.2, leap: 0.3, pass: 0.12, phrase: 4, echo: 0.6, rest: 0.08, grows: true, vol: 1150 },  // a short brass tune over the laser, sparse at first; glass answers it, then falls between its notes
   };
   const mel = { at: null, twice: false, dir: 1, phrase: [], replay: [] };
   function melody(f, held) {
@@ -1788,18 +1810,18 @@
     return step;
   }
   // The body of a shot in each scape. sub: [octave over the chord's bass, ms, level], thump: [the same], kick: [speed, level].
-  // Nebula's is a solid mechanical kick, Deep space's a long low push with the metal kept behind it, Crystal's a light tap under its glass.
+  // Nebula's is a solid mechanical kick, Deep space's a long low push with the metal kept behind it, Crystal's a quick, tight tap under its laser.
   const GUN_BODY = {
     nebula: { sub: [2, 200, 2700], thump: [2, 260, 2000], kick: [0.9, 900] },
     deep: { sub: [2, 380, 1700], thump: [3, 420, 2100], kick: [0.9, 850] },
-    crystal: { sub: [2, 150, 2500], thump: [4, 150, 1400], kick: [2, 450] },
+    crystal: { sub: [2, 150, 2500], thump: [4, 150, 1400], kick: [1.2, 420] },
   };
   // What the top two levels add on top, each scape in its own rhythm (beat: 0 to 3, over and over). Nebula's is a crisp puff
   // of air on every shot, Deep space's a low horn on the chord's root every fourth, Crystal's a scatter of ice off the beat, once a round at first.
   const GUN_AIR = {
     nebula: (x, g) => smp('hiss', 2.4, { x, vol: 420 * g, fixed: true }),
 deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN_TONES[startChordOf()])[0], { x: 1 - x, lenMs: 1100, vol: 620 * g }); },
-    crystal: (x, g, beat, held) => { if (beat === 3 || (beat === 1 && held > HOT_MS / 2)) smp('shimmer', beat === 1 ? 2.2 : 2.9, { x: x + (beat - 2) * 0.12, vol: 480 * g }); },
+    crystal: (x, g, beat, held) => { if (beat === 3 || (beat === 1 && held > HOT_MS / 2)) smp('shimmer', beat === 1 ? 2.2 : 2.9, { x: x + (beat - 2) * 0.12, vol: 300 * g }); },
   };
   let gunStep = 0, shotBeat = 0;
   const pitched = (inst, step, o) => smp(inst, scaleHz(step) / fxNat(inst), { ...o, fixed: true });
@@ -1923,13 +1945,20 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
       // Deep space takes its time: the tune moves on every other shot, and a low pulse on the riff fills the ones between.
       if (deep && beat & 1) { pitched('coil', (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[(gunStep++ >> 1) & 3], { x: 1 - x, lenMs: 420, vol: 1000 * lvl * jitterLevel() }); return; }
       if (Math.random() < f.rest + (f.grows ? 0.3 * (1 - open) : 0)) return;
-      const note = (step, scale, delayMs) => pitched('coil', step, { x, lenMs: mix.scape === 'deep' ? 1700 : 0, vol: 1.2 * f.vol * lvl * scale * jitterLevel(), delayMs });
+      const note = (step, scale, delayMs) => pitched('coil', step, { x, lenMs: deep ? 1700 : 0, vol: 1.2 * f.vol * lvl * scale * jitterLevel(), delayMs });
       const first = melody(f, held);
+      if (mix.scape === 'crystal') {
+        const root = (GUN_RIFF[chord] || GUN_RIFF[startChordOf()])[0], glass = (step, scale, delayMs) => pitched('coil', step, { x: 1 - x, vol: f.vol * lvl * scale * jitterLevel(), delayMs });
+        pitched('zap', root, { x, vol: 700 * lvl * jitterLevel() });
+        pitched('lead', first, { x, vol: 1.2 * f.vol * lvl * jitterLevel() });
+        if (full) { glass(melody(f, held), 0.4, gap / 3); glass(melody(f, held), 0.3, gap * 2 / 3); }
+        else if (open > 0.35 && beat === 3) glass(first + 5, 0.3, gap / 2);
+        return;
+      }
       note(first, deep ? 1.1 - 0.25 * open : full ? 0.8 : 1, 0);
-      if (mix.scape === 'deep') return deepLayers(first, open, x, 1.2 * f.vol * lvl);
+      if (deep) return deepLayers(first, open, x, 1.2 * f.vol * lvl);
       if (!full) return;
-      if (mix.scape === 'crystal') { note(melody(f, held), 0.45, gap / 3); note(melody(f, held), 0.35, gap * 2 / 3); }
-      else note(melody(f, held), 0.5, gap / 2);
+      note(melody(f, held), 0.5, gap / 2);
       return;
     }
     mel.at = null; mel.phrase = []; mel.replay = [];
@@ -1942,9 +1971,11 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
       return;
     }
     if (mix.scape === 'crystal') {
-      // Struck glass, one plain note a shot. After a few seconds the last note of each round rings on, up to an octave higher.
-      pitched('coil', step + 5, { x, vol: 1150 * lvl * jitterLevel() });
-      if (turn === 3 && held > 3000) pitched('coil', step + (step < 5 ? 10 : 5), { x: 1 - x, vol: 400 * lvl * jitterLevel(), delayMs: gap / 2 });
+      // One plain note to start with, the root, and a second one closing each round. The rest of the riff comes in after a few
+      // seconds, with a touch of glass on its last note.
+      const riff = GUN_RIFF[chord] || GUN_RIFF[startChordOf()], full = held > 2800;
+      pitched('zap', full ? step : riff[turn === 3 ? 1 : 0], { x, vol: 1500 * lvl * jitterLevel() });
+      if (turn === 3 && full) pitched('coil', step + 5, { x: 1 - x, vol: 300 * lvl * jitterLevel(), delayMs: gap / 2 });
       return;
     }
     play({ core: ACT, inst: 'ping_' + ship, hz: scaleHz(step) * jitterTune(), x, lenMs: 420,
