@@ -58,6 +58,18 @@ Ships are saved on the server, up to 12, so every screen that opens ph-intercept
 
 No `data` volume, as in the CasaOS app, new installs from the Unraid template, and compose files from before 1.4? The hangar still works, but your ships stay in the browser you drew them in. The same goes with `READ_ONLY` on: visitors can fly the server's ships and draw their own, but never add, change, or delete one on the server.
 
+### Gunner mode
+
+Fly the ship yourself. Turn it on in the settings menu; it's off by default, and it isn't on phones and tablets yet.
+
+- **Controls:** the arrow keys or W, A, S, and D to move, and hold Space to fire. On a touchscreen laptop you can also drag. Shots bend a little toward a near miss.
+- **Charge:** your hits charge the gun, and the bars at the top show how far you are. Each level adds a bigger shot to the mix (double, beam, then seekers), and the bigger ones come up more often as you level. An enemy that gets past you, or that you fly into, costs five hits of charge.
+- **Streaks:** at 10, 25, and 50 hits in a row without a miss, the ship's computer calls it out and you get one, two, or three satellites. Each one saves your streak from a miss or a crash. With none left, a miss ends the streak.
+- **The beam:** on a streak, a faint beam shows where your next shot goes. It reaches further as you go, and at 50 it locks on and every shot also takes the enemies marked next to your target.
+- **Taking a break:** if enemies are on screen and you do nothing for 10 seconds, or while a scan or a window is open, the ship defends on its own and your gun keeps its power. In a quiet stretch the engines die down until the next enemy shows up.
+
+With sound on, you hear the engine as you fly, and if you keep firing, the gun slowly starts to play a melody. In 2-player mode you fly the left ship.
+
 ---
 
 ## Sound
@@ -87,7 +99,7 @@ A hamburger button at the left edge of the HUD opens the **Settings** panel, whi
 - **Friendlies**, **Client**, **Domain**: show or hide friendlies and the client and domain labels
 - **CRT filter**: a scanline overlay
 - **Auto-hide**: slides the HUD away until you hover it
-- **Gunner mode**: fly the ship yourself, off by default. Move with the arrow keys (or W, A, S, and D) and hold Space to fire. It isn't on phones and tablets yet. Shots bend a little toward a near miss. Your hits charge the gun. Each level adds a bigger shot to the mix (double, beam, then seekers), and the bigger ones come up more often as you level. The bars at the top show how far you are. An enemy that gets past you, or that you fly into, costs five hits of that charge. Hit 10, 25, or 50 in a row without a miss and the ship's computer calls it out. That also gives you one, two, or three satellites that circle your ship, and each one saves your streak from a miss or crash. A faint beam also shows where your next shot goes. It reaches further as you go, and at 50 it locks on and every shot also takes the enemies marked next to your target. With no satellites left, a miss ends the streak and the beam breaks up. In a quiet stretch the engines die down and the ship flies slowly, until the next enemy shows up. With sound on, you hear the engine as you fly, and if you keep firing the gun slowly starts to play a melody. If enemies are on screen and you do nothing for 10 seconds, or while a scan or a window is open, the ship defends on its own, and your gun keeps its power. In 2-player mode you fly the left ship
+- **Gunner mode**: [fly the ship yourself](#gunner-mode), off by default
 - **Background**: switch style and sky region live
 - **Read time**: three levels. Higher ones keep ships and their labels on screen longer and rest your ship lower, to make room. A busy network eases back toward the first level, so the screen doesn't fill up
 - **Pi-hole** (or your ad-blocker's name): opens its web interface, one per player

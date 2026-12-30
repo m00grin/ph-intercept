@@ -62,6 +62,10 @@ class ShipError(ValueError):
     """The request is not valid; the message is safe to show the user."""
 
 
+class HangarFull(ShipError):
+    """Nothing wrong with the ship: it fits once another one goes."""
+
+
 def _int_in(value, lo: int, hi: int, what: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
         raise ShipError(f"{what} must be a whole number from {lo} to {hi}")
@@ -347,7 +351,7 @@ def save(raw) -> dict:
             break
     else:
         if len(state["ships"]) >= MAX_SHIPS:
-            raise ShipError(f"the hangar holds {MAX_SHIPS} ships; move one to the trash first")
+            raise HangarFull(f"the hangar holds {MAX_SHIPS} ships; move one to the trash first")
         state["ships"].append(ship)
     _write(state)
     return ship
@@ -373,7 +377,7 @@ def restore(ship_id) -> dict | None:
     for i, t in enumerate(state["trash"]):
         if t["ship"]["id"] == ship_id:
             if len(state["ships"]) >= MAX_SHIPS:
-                raise ShipError(f"the hangar holds {MAX_SHIPS} ships; move one to the trash first")
+                raise HangarFull(f"the hangar holds {MAX_SHIPS} ships; move one to the trash first")
             del state["trash"][i]
             state["ships"].append(t["ship"])
             _write(state)

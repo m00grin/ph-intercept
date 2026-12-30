@@ -693,7 +693,9 @@
     const a = toServer(S), keys = ['name', 'rows', 'guns', 'flares', 'split', 'blast', 'quotes'];
     return keys.every(k => JSON.stringify(a[k] ?? null) === JSON.stringify(o[k] ?? null));
   }
+  let touched = false;   // something was drawn, typed, or opened since the window opened: its ship stays
   function touch(redrawGrid = true) {
+    touched = true;
     dirty = !sameAsSaved();
     if (redrawGrid) { drawGrid(); rebuildPreview(); }
     if (statusEl.classList.contains('bad') || Object.values(WHY_KEPT).includes(statusEl.textContent) || (statusEl.classList.contains('ok') && !statusEl.querySelector('button'))) setStatus('');
@@ -702,6 +704,7 @@
     if (dirty) draftTimer = setTimeout(writeDraft, 400); else HangarStore.dropDraft(S.id).catch(() => {});
   }
   function load(ship, isDirty) {
+    touched = true;
     S = ship; dirty = isDirty; undoStack = []; redoStack = []; selFlare = selGun = -1;
     if (kc) kc = { c: Math.min(kc.c, S.cols - 1), r: Math.min(kc.r, S.rows - 1) };
     rebuildPreview(); syncFields(); fitGrid(); paintList(); paintActions(); paintTools();
@@ -741,33 +744,39 @@
     drafts = (await HangarStore.drafts()).filter(d => !isSaved(d.id)).map(d => d.ship);
     if (window.Ships && window.Ships.apply) window.Ships.apply(saved.filter(s => !s.error));
   }
-  // True when the ship is safely kept (on the server, or in this browser when that's all there is).
+  // The ship's id once it's safely kept (on the server, or in this browser when that's all there is).
   async function save() {
-    if (switching) return false;
+    if (switching) return '';
     const problems = blockers();
-    if (problems.length) { setStatus(problems[0], 'bad'); return false; }
+    if (problems.length) { setStatus(problems[0], 'bad'); return ''; }
     clearTimeout(draftTimer); draftTimer = null;
     saveBtn.disabled = true;
-    let ok = false;
+    let kept = '';
     try {
-      const was = S.id, r = await HangarStore.save(toServer(S));
-      S.id = r.ship.id; dirty = false; ok = !r.error;
+      const was = S.id, sent = toServer(S), r = await HangarStore.save(sent);
+      // Another ship may be open by now, or this one changed again while the server answered.
+      const here = S.id === was, changed = here && JSON.stringify(toServer(S)) !== JSON.stringify(sent);
+      if (here) { S.id = r.ship.id; dirty = changed; }
+      if (!r.error) kept = r.ship.id;
       // The save has everything the draft had; an old draft must never cover it later.
-      if (!r.error) for (const k of new Set([was, S.id])) HangarStore.dropDraft(k).catch(() => {});
+      if (!r.error) for (const k of new Set([was, r.ship.id])) HangarStore.dropDraft(k).catch(() => {});
+      if (changed) writeDraft();
       await refresh();
       if (r.error) setStatus('Saved in this browser only. The server said: ' + r.error, 'bad');
+      else if (r.full) setStatus('Saved in this browser only: the hangar on the server is full.', 'warn');
       else if (r.where === 'browser') setStatus(readOnly ? 'Saved in this browser.' : 'Saved in this browser only.', readOnly ? 'ok' : 'warn');
       else setStatus('Saved.', 'ok');
-      if (ok) window.PhSound.ui('save');
+      if (kept) window.PhSound.ui('save');
     } catch (err) { setStatus('Not saved: ' + err.message, 'bad'); }
     saveBtn.disabled = false;
     paintList(); paintActions();
-    return ok;
+    return kept;
   }
   async function fly() {
     if (switching) return;
-    if ((dirty || !isSaved(S.id)) && !(await save())) return;
-    const key = 'custom:' + S.id;
+    const id = dirty || !isSaved(S.id) ? await save() : S.id;
+    if (!id) return;
+    const key = 'custom:' + id;
     close();
     if (opener.fly) opener.fly(key);
   }
@@ -840,10 +849,12 @@
     if (!S) load(blank(), false);
     setTool(tool);
     setStatus('');
+    touched = false;
     try { await refresh(); } catch (err) { setStatus('Could not read the hangar: ' + err.message, 'bad'); }
     if (!isOpen()) return;   // closed while it loaded
     const cur = typeof opener.current === 'string' && opener.current.startsWith('custom:') ? opener.current.slice(7) : null;
-    if (cur && isSaved(cur)) await openShip(cur);
+    if (touched) { paintList(); paintActions(); }
+    else if (cur && isSaved(cur)) await openShip(cur);
     else if (!isSaved(S.id) && !dirty && drafts.length) await openShip(drafts[drafts.length - 1].id);
     else { paintList(); paintActions(); }
     if (!isOpen()) return;

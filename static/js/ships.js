@@ -119,7 +119,7 @@
         !serverIds.has(s.id) && typeof s.name === 'string' && s.name.length >= 1 && s.name.length <= 10 &&
         (Array.isArray(s.guns) || ['gunL', 'gunR', 'gunRow'].every(k => Number.isInteger(s[k]))) && Array.isArray(s.rows) && s.rows.length >= 3 && s.rows.length <= 40 &&
         s.rows.every(r => typeof r === 'string' && r.length === s.rows[0].length && r.length >= 3 && r.length <= 29 &&
-                          /^[0-9a-o]+$/.test(r))).slice(0, Math.max(0, 12 - serverIds.size)) : [];
+                          /^[0-9a-o]+$/.test(r))).slice(0, 12) : [];
     } catch (_) { return []; }
   }
 

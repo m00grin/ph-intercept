@@ -758,6 +758,8 @@
           const _glitching = _isLocked && S.missingnoGlitchAt > 0 && (S.t - S.missingnoGlitchAt) < 1400;
           ctx.save();
           ctx.globalAlpha = _isLocked || _isTaken ? 0.35 : (_isActive ? 0.28 : (hov ? 1.0 : 0.70));
+          const _fit = Ships.pickerFit(s, _slotW, _slotH, _k);
+          if (_fit !== 1) { ctx.translate(_sCX, _shipCY); ctx.scale(_fit, _fit); ctx.translate(-_sCX, -_shipCY); }
           if (_glitching) {
             // Draw only existing 1-pixels, each randomly toggled off using a per-pixel sin hash
             const _gAge = S.t - S.missingnoGlitchAt;
@@ -776,8 +778,6 @@
               }
             }
           } else {
-            const _fit = Ships.pickerFit(s, _slotW, _slotH, _k);
-            if (_fit !== 1) { ctx.translate(_sCX, _shipCY); ctx.scale(_fit, _fit); ctx.translate(-_sCX, -_shipCY); }
             drawBmp(ctx, _sBmps[s], _sCX, _shipCY, _sCols[s], hov ? _sGlows[s] : null, 2);
           }
           ctx.restore();
@@ -1014,6 +1014,8 @@
             const _p2glitching = _p2isLocked && S.missingnoGlitchAt > 0 && (S.t - S.missingnoGlitchAt) < 1400;
             ctx.save();
             ctx.globalAlpha = _p2isLocked || _p2isTaken ? 0.35 : (_p2isActive ? 0.28 : (hov ? 1.0 : 0.70));
+            const _p2fit = Ships.pickerFit(s, _p2slotW, _p2slotH, _p2k);
+            if (_p2fit !== 1) { ctx.translate(_p2sCX, _p2shipCY); ctx.scale(_p2fit, _p2fit); ctx.translate(-_p2sCX, -_p2shipCY); }
             if (_p2glitching) {
               const _gAge = S.t - S.missingnoGlitchAt;
               const _gBmp = Ships.get('inbound').bmp, _gPx = 2;
@@ -1027,8 +1029,6 @@
                 if (_seed - Math.floor(_seed) > 0.30) ctx.fillRect(_gOx + c * _gPx, _gOy + r * _gPx, _gPx - 1, _gPx - 1);
               }
             } else {
-              const _p2fit = Ships.pickerFit(s, _p2slotW, _p2slotH, _p2k);
-              if (_p2fit !== 1) { ctx.translate(_p2sCX, _p2shipCY); ctx.scale(_p2fit, _p2fit); ctx.translate(-_p2sCX, -_p2shipCY); }
               drawBmp(ctx, _p2sBmps[s], _p2sCX, _p2shipCY, _p2sCols[s], hov ? _p2sGlows[s] : null, 2);
             }
             ctx.restore();

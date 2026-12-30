@@ -781,7 +781,7 @@ def _hangar_write(action):
         try:
             return action(body, request)
         except custom_ships.ShipError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+            return JSONResponse({"error": str(exc)}, status_code=409 if isinstance(exc, custom_ships.HangarFull) else 400)
         except OSError:
             logger.exception("Hangar: could not write %s", custom_ships.SHIPS_FILE)
             return JSONResponse({"error": "could not write the hangar (is /app/data writable?)"}, status_code=500)

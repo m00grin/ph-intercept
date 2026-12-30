@@ -76,8 +76,7 @@
 
   let server = { reachable: false, writable: false, readOnly: !!window.READ_ONLY, limits: null, trash: [], versions: {} };
 
-  // A ship's id changed on the way to the server (an id already in the trash), or an edit became a copy:
-  // keep each screen's picked ship pointing at it.
+  // A ship's id changed on the way to the server (an id already in the trash): keep each screen's picked ship pointing at it.
   function followId(oldId, newIdv) {
     for (const k of ['ph_ship', 'ph_p2_ship']) {
       try { if (localStorage.getItem(k) === 'custom:' + oldId) localStorage.setItem(k, 'custom:' + newIdv); } catch (_) {}
@@ -110,9 +109,11 @@
       await put('ships', out);
       return out;
     } catch (err) {
-      // A 400 is the ship itself (kept here, not retried until it changes); anything else is
-      // the server or the network, so it's tried again next time.
+      // A 400 is the ship itself (kept here, not retried until it changes); anything else is the
+      // server (full, or locked since the last look) or the network, so it's tried again next time.
       rec.error = err.status === 400 ? err.message : null;
+      rec.full = err.status === 409;
+      if (err.message === 'read-only mode') server.readOnly = true;
       rec.lastTry = err.message;
       await put('ships', rec);
       return rec;
@@ -121,8 +122,14 @@
 
   // Under READ_ONLY ships stay in the browser they were drawn in, until it's unlocked with ADMIN_KEY.
   const canPush = () => server.reachable && server.writable && !server.readOnly;
-  const MAX_SHIPS = 12;   // the server's own limit, for ships it never sees
+  const MAX_SHIPS = 12;   // the server's own limit; here it counts the ones the server never sees too
 
+  // Under READ_ONLY a change to a ship on the server becomes a ship of this browser's own; the server's stays as it is.
+  async function asCopy(rec) {
+    const id = newId(), out = { ...rec, id, ship: { ...rec.ship, id }, onServer: false };
+    await put('ships', out); await del('ships', rec.id);
+    return out;
+  }
   // Bring the two copies together. The server wins for ships changed only there; ships changed
   // here first (pending) go up when the server can take them.
   let syncing = null;   // the last sync: a save or a removal waits for it, so it knows whether the server is there
@@ -135,6 +142,7 @@
     if (data) {
       server = { reachable: true, writable: !!data.writable, readOnly: !!data.read_only,
                  limits: data.limits || null, trash: data.trash || [], versions: data.versions || {} };
+      if (server.readOnly) recs = await Promise.all(recs.map(r => (r.pending && r.onServer ? asCopy(r) : r)));
       const byId = new Map(recs.map(r => [r.id, r]));
       const onServer = new Set();
       for (const ship of data.ships || []) {
@@ -215,25 +223,26 @@
       await settled();
       const recs = await all('ships');
       let id = ship.id || newId(), prev = recs.find(r => r.id === id) || null;
-      if (server.readOnly && prev && prev.onServer) { followId(id, id = newId()); prev = null; }   // a shared ship stays as it is
-      if (!canPush() && !prev && recs.filter(r => !r.trashedAt && !r.error).length >= MAX_SHIPS) throw new Error(`the hangar is full (${MAX_SHIPS} ships)`);
+      if (server.readOnly && prev && prev.onServer) { id = newId(); prev = null; }   // a shared ship stays as it is
+      if (!prev && recs.filter(r => !r.trashedAt).length >= MAX_SHIPS) throw new Error(`the hangar is full (${MAX_SHIPS} ships)`);
       let rec = { id, ship: { ...ship, id }, onServer: !!(prev && prev.onServer), pending: true, error: null,
                   trashedAt: null, updatedAt: Date.now() };
       await put('ships', rec);
       if (canPush()) rec = await push(rec);
+      if (server.readOnly && rec.pending && rec.onServer) rec = await asCopy(rec);
       await del('drafts', ship.id || 'new');
       if (rec.id !== id) await del('drafts', id);
       mirrorLocal(await all('ships'));
       const where = rec.pending ? 'browser' : 'server';
-      return { ship: view(rec), where, error: rec.error || null,
+      return { ship: view(rec), where, error: rec.error || null, full: !!rec.full,
                firstLocal: where === 'browser' && !rec.error && server.reachable && !server.writable && firstLocal() };
     },
     // Server ships go to the server's trash; ships only this browser has go to a local trash
     // kept 30 days. Returns { where }.
     async remove(id) {
+      await settled();
       const rec = (await all('ships')).find(r => r.id === id);
       if (!rec) return { where: null };
-      await settled();
       if (rec.onServer && canPush()) {
         await api('/api/ships/delete', { id });
         await del('ships', id);
