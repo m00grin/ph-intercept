@@ -146,12 +146,12 @@
     const saved = mixPref();
     let enemies = saved.enemies !== false, friendlies = saved.friendlies !== false;
     const plays = () => { if (window.PhSound.loaded) window.PhSound.setPlays(enemies, friendlies); else setMixPref({ enemies, friendlies }); };
-    // What plays, on one row: baddies, friendlies, and the menus (clicks, windows, list updates; the ship's own sounds stay).
+    // What plays, on one row: baddies, friendlies, and FX (menus, windows, scans, saves, list updates; the ship's own sounds stay).
     const sw = (label, aria, checked, fn) => { const g = h('span', 'set-play'); g.append(h('span', null, label), pill(checked, aria, fn)); return g; };
     const r1 = h('div', 'set-row set-plays');
     r1.append(sw('BADDIES', 'Baddies', enemies, v => { enemies = v; plays(); }),
               sw('FRIENDLIES', 'Friendlies', friendlies, v => { friendlies = v; plays(); }),
-              sw('MENU', 'Menu sounds', saved.ui !== false, v => {
+              sw('FX', 'FX: menus, scans, and saves', saved.ui !== false, v => {
                 if (window.PhSound.loaded) window.PhSound.setMenuSounds(v); else setMixPref({ ui: v });
                 if (v) window.PhSound.ui('on'); // the switch's own sound was held while menu sounds were off
               }));

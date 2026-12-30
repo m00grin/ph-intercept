@@ -2356,7 +2356,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
   // The menus, windows, and list updates: the computer's own bleeps, short and dry. Open steps up, close steps down,
   // on jumps up, off comes down, a tick is one tiny blip, saving a ship runs a little chatter before the confirm.
   // A list update starts with chatter and a relay, ticks over while it works, and confirms with a shimmer when done.
-  // MENU SOUNDS in the SETTINGS window turns these off; the ship's own sounds stay.
+  // FX in the SETTINGS window turns these off; the ship's own sounds stay.
   const UI_FIGURES = { open: [[13, 1], [15, 0.8]], close: [[15, 0.9], [13, 0.7]], on: [[13, 1], [18, 0.8]], off: [[18, 0.8], [13, 0.7]],
                        save: [[13, 1], [15, 0.9], [18, 0.85]], tick: [[17, 0.3]], tap: [[15, 0.75]],
                        listStart: [[10, 0.7], [13, 0.8]], listWork: [[13, 0.5]], listDone: [[13, 1], [15, 0.9], [18, 1]], listFail: [[15, 0.8], [11, 0.7]],
