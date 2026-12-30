@@ -2358,6 +2358,12 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
         if (o.n > 1) run.slice(0, o.n).forEach((st, k) => pitched('horn', st, { x: x + (k - 1) * 0.12, vol: 950 * q, delayMs: at + 200 + k * 110 }));
         if (o.n > 2) sub({ x, oct: 1, lenMs: 420, vol: 1050 * q, decay: 13, delayMs: at + 420 });
         break; }
+      case 'gunSave': {
+        // Gunner mode, a satellite took a mistake: a bright ping as it goes, lower with each one, and a tick of static.
+        const run = GUN_TONES[chord] || GUN_TONES.home, q = mix.scape === 'crystal' ? 0.8 : 1;
+        pitched('lock', run[Math.min(2, o.n || 0)] + 5, { x, vol: 850 * q, delayMs: 50 });
+        smp('hiss', 2.6, { x, vol: 420 * q, delayMs: 40, fixed: true });
+        break; }
       case 'gunLost': {
         // Gunner mode, the streak is over: the lock lets go, two soft notes falling and a relay dropping out.
         const run = GUN_TONES[chord] || GUN_TONES.home, q = mix.scape === 'crystal' ? 0.8 : 1;

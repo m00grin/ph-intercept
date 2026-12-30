@@ -562,7 +562,12 @@
     return Math.max(RESPOND_MS, Math.min(ms, (_shipRestY() - 150 - e.y) / e.vy));
   }
   const reply = e => e.replyMs || RESPOND_MS;
+  // How far the engines have died down in a quiet stretch (0 to 1): they sink over about 3.5 s and come back over 1.2.
+  const _engineIdle = (now, quiet, dt) => Math.max(0, Math.min(1, now + (quiet ? dt / 3500 : -dt / 1200)));
   const due = e => e.voiced && performance.now() - e.voicedAt >= reply(e);
+  // While the player flies the drones hang back: they wait a little longer on each target and fire less often.
+  const droneEase = () => (gunner.flying ? 1.6 : 1);
+  const droneDue = e => due(e) && (!gunner.flying || performance.now() - e.voicedAt >= reply(e) + 800);
   // A drone reserves its target when it picks it (the ship then leaves it alone) and fires when it's due.
   // A reservation lapses a second after it was due, so the ship still answers if the drone docks first.
   const reserved = e => e.reservedBy && performance.now() - e.voicedAt < reply(e) + 1000;
@@ -826,7 +831,7 @@
   const gunner = {
     lost: null,   // the beam breaking up when a streak ends
     sats: [], flew: [], savedAt: -Infinity, lights: 0,   // the satellites, each one a save; the ones on their way out
-    beamOn: 0, satsAt: 0, beamRank: 0, beamLean: 0, beamLock: 0, enemyAt: -Infinity, drawnAt: 0,
+    beamOn: 0, satsAt: 0, beamRank: 0, beamLean: 0, beamLock: 0, beamLen: 0, beamTip: 0, enemyAt: -Infinity, drawnAt: 0,
     flown: false, firstAt: -Infinity, hintEnd: -Infinity, title: 0, bars: 0, note: 0, noteText: '', noteInk: '',   // the top of the screen: what's faded in, and how far
     flying: false, parked: false, flyAt: -Infinity,   // parked: a window is open, and the autopilot covers from where the player left the ship
     boost: 0, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, y: 0, vy: 0, dirY: 0, heldMsY: 0, firedAt: -Infinity, power: 1, gun: 1, charge: 0, streak: 0, streakAt: -Infinity, streakText: '', holdAt: 0, hurtAt: -Infinity, hurtText: '', upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
@@ -943,7 +948,7 @@
     gunner.heldMsY = dirY === gunner.dirY ? gunner.heldMsY + dt : 0;
     gunner.dir = dir; gunner.dirY = dirY;
     const fromX = gunner.x, fromY = gunner.y;
-    const drive = 1 - GUNNER_LOW_POWER * P1.idleBlend;   // low power while the engines are down to a glow in a quiet stretch: a third of the speed, and slower to get going
+    const sunk = P1.idleBlend * P1.idleBlend * (3 - 2 * P1.idleBlend), drive = 1 - GUNNER_LOW_POWER * sunk;   // low power while the engines are down to a glow in a quiet stretch: a third of the speed, and slower to get going
     [gunner.x, gunner.vx] = _gunnerThrust(gunner.x, gunner.vx, dir, gunner.heldMs, gunner.goalX, drive, dt, drive);
     [gunner.y, gunner.vy] = _gunnerThrust(gunner.y, gunner.vy, dirY, gunner.heldMsY, gunner.goalY, GUNNER_RISE * drive, dt, drive);
     // Taking over below the limit (a tall ship on a short screen) eases up to it instead of jumping.
@@ -971,8 +976,10 @@
     }
     return { hit, open };
   }
-  const _gunnerNear = (hit, open, gun) => open.filter(e => e !== hit && Math.hypot(e.x - hit.x, e.y - hit.y) < 130)
-    .sort((p, q) => Math.hypot(p.x - hit.x, p.y - hit.y) - Math.hypot(q.x - hit.x, q.y - hit.y)).slice(0, Math.max(0, gun - 2));
+  // At the top streak level every shot also takes the target's nearest neighbors, the ones the reticles mark: two, or one
+  // on a weak gun. Below that a shot takes one enemy.
+  const _gunnerNear = (hit, open) => _gunnerRank() < 3 || !hit ? [] : open.filter(e => e !== hit && Math.hypot(e.x - hit.x, e.y - hit.y) < 130)
+    .sort((p, q) => Math.hypot(p.x - hit.x, p.y - hit.y) - Math.hypot(q.x - hit.x, q.y - hit.y)).slice(0, gunner.power > 2 ? 2 : 1);
   function _gunnerFire(t) {
     gunner.firedAt = t;
     const gun = gunner.gun = _gunnerPick(), aimX = P1.shipX, { hit, open } = _gunnerAim();
@@ -987,8 +994,7 @@
       _gunnerSlip(t);
       return;
     }
-    // The two biggest guns also catch the hit's nearest neighbors.
-    const near = _gunnerNear(hit, open, gun);
+    const near = _gunnerNear(hit, open);
     fireAt(P1, hit, gun);
     for (const e of near) fireAt(P1, e, gun, true);
     if (gunner.power > GUNNER_CHARGE.length) gunner.charge = Math.min(GUNNER_SPARE, gunner.charge + 1);
@@ -1011,7 +1017,7 @@
   function _gunnerSlip(t) {
     if (t - gunner.savedAt < GUNNER_GRACE_MS) return;
     const sat = gunner.sats.pop();
-    if (sat) { gunner.savedAt = t; gunner.flew.push({ a: t * GUNNER_SPIN + sat.off, born: t }); }
+    if (sat) { gunner.savedAt = t; gunner.flew.push({ a: t * GUNNER_SPIN + sat.off, born: t }); window.PhSound.fx('gunSave', { x: P1.shipX / W, n: gunner.sats.length }); }
     else {
       if (_gunnerRank()) {
         gunner.lost = { at: t, ink: GUNNER_INK[_gunnerRank()], lean: gunner.beamLean, len: P1.shipY * GUNNER_BEAM[_gunnerRank()] };
@@ -1073,7 +1079,7 @@
   const _gunnerRank = () => gunner.streak >= 50 ? 3 : GUNNER_STREAKS.filter(s => gunner.streak >= s[0]).length;
   // The beam: a faint line from the nose, reaching further with each level. It leans to the enemy the next shot would
   // hit, and fades out when there's nothing to shoot. The second level also hints at that enemy with a faint reticle, and
-  // the third locks on in full, with the neighbors the biggest guns could catch marked too.
+  // the third locks on in full, with the neighbors the shot will take marked too.
   const GUNNER_BEAM = [0, 0.5, 0.75, 1], GUNNER_QUIET_MS = 1200;
   // How far above its middle a ship's nose is: the first filled square down its centre line. A ship open there starts at its top.
   const _noses = new WeakMap();
@@ -1112,7 +1118,7 @@
     if (open.length) gunner.enemyAt = t;
     const want = rank && t - gunner.enemyAt < GUNNER_QUIET_MS ? 1 : 0;
     gunner.beamOn += (want - gunner.beamOn) * (1 - Math.exp(-dt / (want ? 200 : 450)));
-    const near = rank === 3 && hit ? _gunnerNear(hit, open, gunner.power) : [];
+    const near = rank ? _gunnerNear(hit, open) : [];
     for (const e of P1.entities) {
       const mark = rank < 2 ? 0 : e === hit ? (rank === 3 ? 0.95 : 0.2) : near.includes(e) ? 0.35 : 0;
       if (!mark && !e.aim) continue;
@@ -1120,13 +1126,18 @@
       e.aim = (e.aim || 0) + (mark - (e.aim || 0)) * (1 - Math.exp(-dt / 90));
       if (!mark && e.aim < 0.02) e.aim = 0;
     }
-    if (gunner.beamOn < 0.02) { gunner.beamLock = gunner.beamLean = 0; return; }
-    const x = P1.shipX, y = P1.shipY - _shipNose(_SHIP_CONFIGS[P1.currentShip].bmp), reach = y * GUNNER_BEAM[gunner.beamRank], ease = 1 - Math.exp(-dt / 50);
+    if (gunner.beamOn < 0.02) { gunner.beamLock = gunner.beamLean = gunner.beamLen = gunner.beamTip = 0; return; }
+    const x = P1.shipX, y = P1.shipY - _shipNose(_SHIP_CONFIGS[P1.currentShip].bmp), reach = y * GUNNER_BEAM[gunner.beamRank];
+    // Quick to lock on, slow to let go: with its target gone it drifts back to straight ahead and out to its full length.
+    const ease = 1 - Math.exp(-dt / (hit ? 65 : 340));
     gunner.beamLean += ((hit ? (hit.x - x) / Math.max(40, y - hit.y) : 0) - gunner.beamLean) * ease;
     gunner.beamLock += ((hit ? 1 : 0) - gunner.beamLock) * ease;
-    const len = Math.min(hit ? Math.max(0, y - hit.y) : y, reach), tipX = x + gunner.beamLean * len, tipY = y - len, ink = GUNNER_INK[gunner.beamRank];
+    const wantLen = Math.min(hit ? Math.max(0, y - hit.y) : y, reach);
+    gunner.beamLen = gunner.beamLen ? gunner.beamLen + (wantLen - gunner.beamLen) * ease : wantLen;
+    const len = Math.min(gunner.beamLen, reach), tipX = x + gunner.beamLean * len, tipY = y - len, ink = GUNNER_INK[gunner.beamRank];
+    gunner.beamTip += ((hit && reach >= y - hit.y ? 1 : 0) - gunner.beamTip) * ease;
     const fade = ctx.createLinearGradient(x, y, tipX, tipY);
-    fade.addColorStop(0, ink); fade.addColorStop(1, ink + (hit && reach >= y - hit.y ? '90' : '00'));   // it only fades out on the way if it doesn't reach the enemy
+    fade.addColorStop(0, ink); fade.addColorStop(1, ink + Math.round(gunner.beamTip * 144).toString(16).padStart(2, '0'));   // it only fades out on the way if it doesn't reach the enemy
     ctx.save();
     if (twoPlayerMode !== 'off') { ctx.beginPath(); ctx.rect(0, 0, W / 2, H); ctx.clip(); }
     ctx.strokeStyle = fade;
@@ -1138,7 +1149,7 @@
   }
   function _drawGunnerSats(t, dt) {
     gunner.lights += ((gunner.flying ? 1 : 0) - gunner.lights) * (1 - Math.exp(-dt / 180));
-    gunner.flew = gunner.flew.filter(f => t - f.born < 600);
+    gunner.flew = gunner.flew.filter(f => t - f.born < 900);
     if (gunner.lights < 0.02 || !(gunner.sats.length + gunner.flew.length)) return;
     const bmp = _SHIP_CONFIGS[P1.currentShip].bmp, far = Math.max(bmpW(bmp), bmpH(bmp)) * PX / 2 * shipEggScale + 9;
     ctx.save();
@@ -1156,7 +1167,24 @@
       sat.off += (Math.PI * 2 * i / gunner.sats.length - sat.off) * (1 - Math.exp(-dt / 250));
       dot(t * GUNNER_SPIN + sat.off, far, 1);
     });
-    for (const f of gunner.flew) { const out = Math.max(0, (t - f.born) / 600); dot(f.a + out * 0.5, far + 70 * out, 1 - out); }
+    // One used up: its whole orbit lights for a moment, it flares where it was, then it's flung away with a long trail.
+    ctx.strokeStyle = GUNNER_SAT_INK;
+    const box = (angle, dist, size) => ctx.fillRect(Math.round(P1.shipX + Math.cos(angle) * dist - size / 2), Math.round(P1.shipY + Math.sin(angle) * dist - size / 2), size, size);
+    for (const f of gunner.flew) {
+      const age = Math.max(0, t - f.born), flash = Math.max(0, 1 - age / 380), out = Math.max(0, (age - 140) / 760), gone = far + 130 * (1 - (1 - out) * (1 - out));
+      if (flash > 0) {
+        ctx.globalAlpha = gunner.lights * flash * 0.5; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(P1.shipX, P1.shipY, far, 0, Math.PI * 2); ctx.stroke();
+        ctx.globalAlpha = gunner.lights * flash * 0.9;
+        ctx.beginPath(); ctx.arc(P1.shipX + Math.cos(f.a) * far, P1.shipY + Math.sin(f.a) * far, 4 + 20 * (1 - flash), 0, Math.PI * 2); ctx.stroke();
+      }
+      for (let tail = 6; tail >= 0; tail--) {
+        const back = gone - tail * 7 * Math.min(1, out * 4);
+        if (tail && back < far) continue;
+        ctx.globalAlpha = gunner.lights * (1 - out) * (tail ? 0.5 - tail * 0.07 : 1);
+        box(f.a, back, tail ? 2 : 4 + Math.round(3 * flash));
+      }
+    }
     ctx.restore();
   }
 
@@ -1285,7 +1313,7 @@
       const _p2targeted = P2.entities.find(e => e.state === 'targeted');
       const _p2ActiveEnemies = P2.entities.filter(e => e.type === 'blocked' && e.state !== 'shot').length;
       if (_p2ActiveEnemies > 0) P2.lastEnemyAt = t;
-      P2.idleBlend = (P2.blockingEnabled !== false) ? Math.min(1, Math.max(0, (t - P2.lastEnemyAt - 15000) / 2000)) : 0;
+      P2.idleBlend = (P2.blockingEnabled !== false) ? _engineIdle(P2.idleBlend, t - P2.lastEnemyAt > 15000, dt) : 0;
       const _p2PassiveDrift = 5 * Math.sin(t * 0.00038 + Math.PI) + 2 * Math.sin(t * 0.00067 + Math.PI);
       const _p2FreeCX = W * 3 / 4;
       P2._carrierSmoothX += (W * 0.80 - P2._carrierSmoothX) * Math.min(1, 0.003 * dt);
@@ -1418,7 +1446,7 @@
       if (e.type === 'blocked' && e.state !== 'shot') activeEnemies++;
     }
     if (activeEnemies > 0) P1.lastEnemyAt = t;
-    P1.idleBlend = shipPowerState === 'up' ? Math.min(1, Math.max(0, (t - P1.lastEnemyAt - 15000) / 2000)) : 0;
+    P1.idleBlend = shipPowerState === 'up' ? _engineIdle(P1.idleBlend, t - P1.lastEnemyAt > 15000, dt) : 0;
     const passiveDrift = 5 * Math.sin(t * 0.00038) + 2 * Math.sin(t * 0.00067);
     const idleDrift = P1.idleBlend * 26 * Math.sin(t * 0.00021);
     const targeted = P1.entities.find(e => e.state === 'targeted');
@@ -1505,12 +1533,12 @@
       const droneBob = Math.sin(t * (Math.PI * 2 / 3200)) * 11;
       drone.x += (droneHoverX - drone.x) * Math.min(1, 0.003 * dt);
       drone.y += ((droneHoverY + droneBob) - drone.y) * Math.min(1, 0.003 * dt);
-      if (shipPowerState === 'up' && t - drone.lastFire > DRONE_FIRE_INTERVAL) {
+      if (shipPowerState === 'up' && t - drone.lastFire > DRONE_FIRE_INTERVAL * droneEase()) {
         const droneTargets = P1.entities.filter(e => e.type === 'blocked' && e.voiced && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming' && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e) && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
         const shipHasTarget = P1.entities.some(e => e.state === 'targeted');
         const tgt = droneTargets.length && (droneTargets.length > 1 || shipHasTarget) ? droneTarget(droneTargets, 1) : null;
         if (tgt && !reserved(tgt)) tgt.reservedBy = 1;
-        if (tgt && due(tgt)) {
+        if (tgt && droneDue(tgt)) {
           drone.targetX = tgt.x; drone.targetY = tgt.y;
           // Launch from nose (top of sprite, drone always points up)
           const msx = drone.x;
@@ -1576,14 +1604,14 @@
       const drone2Bob = Math.sin(t * (Math.PI * 2 / 2800) + Math.PI) * 11;
       drone2.x += (drone2HoverX - drone2.x) * Math.min(1, 0.003 * dt);
       drone2.y += ((drone2HoverY + drone2Bob) - drone2.y) * Math.min(1, 0.003 * dt);
-      if (shipPowerState === 'up' && t - drone2.lastFire > DRONE2_FIRE_INTERVAL) {
+      if (shipPowerState === 'up' && t - drone2.lastFire > DRONE2_FIRE_INTERVAL * droneEase()) {
         const drone2Targets = P1.entities.filter(e => e.type === 'blocked' && e.voiced && Math.min(e.count, 3) < 3 && e.state !== 'shot' && e.state !== 'targeted' && e.state !== 'seeker-incoming'
           && !droneMissiles.some(m => m.target === e) && !drone2Missiles.some(m => m.target === e)
           && e.x >= 120 && e.x <= W - 120 && e.y >= 100 && e.y <= H - hudSH - safeBottom - 30);
         const ship2HasTarget = P1.entities.some(e => e.state === 'targeted');
         const tgt = drone2Targets.length && (drone2Targets.length > 1 || ship2HasTarget) ? droneTarget(drone2Targets, 2) : null;
         if (tgt && !reserved(tgt)) tgt.reservedBy = 2;
-        if (tgt && due(tgt)) {
+        if (tgt && droneDue(tgt)) {
           drone2.targetX = tgt.x; drone2.targetY = tgt.y;
           const msx = drone2.x;
           const msy = drone2.y - bmpH(DRONE2_BMP) * DRONE2_PX / 2;
