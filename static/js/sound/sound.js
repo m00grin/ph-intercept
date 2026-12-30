@@ -930,7 +930,8 @@
   // (2026-12-13): Deep space's sat 4.7 dB and Crystal's 0.8 dB under Nebula's while their enemies matched, so the
   // layer comes up rather than the whole mix (whose peaks are the enemy arrivals).
   const AMB_TRIM_DB = { deep: 4.5, crystal: 0.8 };
-  const ambTrim = () => Math.pow(10, (AMB_TRIM_DB[mix.scape] || 0) / 20);
+  const AMB_ALL_DB = -1.5; // and all of them a little lower (Michael, 2026-12-30)
+  const ambTrim = () => Math.pow(10, ((AMB_TRIM_DB[mix.scape] || 0) + AMB_ALL_DB) / 20);
   const TIMBRE_GAIN = { sine: 1, tri: 1.2, square: 0.89, saw: 0.956, pluck: 1.24, bell: 0.76, specsq: 0.75, speccustom: 1.19, pad: 1.04, glass: 0.86, warm: 0.97,
     // ship pings, matched by perceived loudness (each ship's overtone recipe differs)
     ping_protector: 1.074, ping_falcon: 0.967, ping_swordfish: 0.951, ping_enterprise: 0.971, ping_serenity: 1.029, ping_normandy: 0.954, ping_pes: 0.966, ping_inbound: 1.100 };
