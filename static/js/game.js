@@ -806,12 +806,13 @@
   const GUNNER_CHARGE = [6, 10, 14];   // hits to earn each level after the first
   const GUNNER_HIT_MS = 1500;          // a swarm slipping by together costs one level, not all of them
   const GUNNER_SPEED_MIN = 0.5, GUNNER_SPEED = 1.15, GUNNER_RAMP_MS = 500;   // px per ms: a tap nudges, a held key builds up to full speed
+  const GUNNER_RISE = 0.6, GUNNER_UP_PX = 140, GUNNER_DOWN_PX = 60;   // up and down is slower, and stays near the ship's usual height
   const GUNNER_THRUST_MS = 55, GUNNER_COAST_MS = 85, GUNNER_CHASE_MS = 110;   // how fast it gets going, drifts to rest, and follows a drag
-  const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Space: 'fire' };
+  const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'fire' };
   const gunner = {
-    flying: false, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, firedAt: -Infinity, power: 1, charge: 0, hurtAt: -Infinity, upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
+    flying: false, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, y: 0, vy: 0, dirY: 0, heldMsY: 0, firedAt: -Infinity, power: 1, charge: 0, hurtAt: -Infinity, upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
     keys: new Set(), tapped: false,   // tapped: a fire key went down since the last frame
-    drag: null, steering: false, goalX: 0, swallowClick: false,
+    drag: null, steering: false, goalX: 0, goalY: 0, swallowClick: false,
   };
   const _gunnerHeld = action => [...gunner.keys].some(code => GUNNER_KEYS[code] === action);
   const _gunnerWindowOpen = () => [window.Scan, window.PhSettings, window.PhHangar].some(w => w && w.isOpen());
@@ -839,16 +840,30 @@
 
   // A finger or mouse moves the ship by as much as it moves (a little more on touch), wherever it is on the
   // screen, so a thumb never has to sit on the ship. At the edges the grip slides, so turning back is instant.
-  function _gunnerSteer(clientX) {
+  const _gunnerTopY = () => _shipRestY() - GUNNER_UP_PX;
+  const _gunnerBottomY = () => Math.max(_gunnerTopY(), Math.min(_shipRestY() + GUNNER_DOWN_PX, H - hudSH - safeBottom - 60));
+  function _gunnerSteer(clientX, clientY) {
     const d = gunner.drag, lo = 40, hi = _gunnerW() - 40;
     gunner.goalX += (clientX - d.lastX) * (d.touch ? 1.3 : 1);
     gunner.goalX = Math.max(lo, Math.min(hi, gunner.goalX));
-    d.lastX = clientX;
+    gunner.goalY = Math.max(_gunnerTopY(), Math.min(_gunnerBottomY(), gunner.goalY + (clientY - d.lastY) * (d.touch ? 1.3 : 1)));
+    d.lastX = clientX; d.lastY = clientY;
   }
   function _gunnerGrab() {
     gunner.steering = true;
     gunner.goalX = gunner.flying ? gunner.x : P1.shipX;
+    gunner.goalY = gunner.flying ? gunner.y : P1.shipY;
     _gunnerInput();
+  }
+
+  // One axis of flight for one frame: the new position and speed. `scale` slows the axis down.
+  function _gunnerThrust(pos, v, dir, heldMs, goal, scale, dt) {
+    const top = GUNNER_SPEED * scale, min = GUNNER_SPEED_MIN * scale;
+    const want = gunner.steering
+      ? Math.max(-top, Math.min(top, (goal - pos) / GUNNER_CHASE_MS))
+      : dir * (min + (top - min) * Math.min(1, heldMs / GUNNER_RAMP_MS));
+    const tau = gunner.steering || dir ? GUNNER_THRUST_MS : GUNNER_COAST_MS, k = Math.exp(-dt / tau);
+    return [pos + want * dt + (v - want) * tau * (1 - k), want + (v - want) * k];
   }
 
   function _tickGunner(t, dt) {
@@ -865,19 +880,18 @@
     const tapped = gunner.tapped;
     gunner.tapped = false;
     if (!gunner.flying) { if (wasFlying && !windowOpen) gunner.endedAt = t; return; }
-    if (!wasFlying) { gunner.x = P1.shipX; gunner.vx = 0; gunner.dir = 0; }
+    if (!wasFlying) { gunner.x = P1.shipX; gunner.vx = 0; gunner.dir = 0; gunner.y = P1.shipY; gunner.vy = 0; gunner.dirY = 0; }
     // The longer a key is held the faster the ship goes; turning starts over, and letting go lets it drift to rest.
     // A drag flies the same way: the ship heads for the pointer with its own weight and top speed.
     const dir = gunner.steering ? 0 : _gunnerHeld('right') - _gunnerHeld('left');
+    const dirY = gunner.steering ? 0 : _gunnerHeld('down') - _gunnerHeld('up');
     gunner.heldMs = dir === gunner.dir ? gunner.heldMs + dt : 0;
-    gunner.dir = dir;
-    const want = gunner.steering
-      ? Math.max(-GUNNER_SPEED, Math.min(GUNNER_SPEED, (gunner.goalX - gunner.x) / GUNNER_CHASE_MS))
-      : dir * (GUNNER_SPEED_MIN + (GUNNER_SPEED - GUNNER_SPEED_MIN) * Math.min(1, gunner.heldMs / GUNNER_RAMP_MS));
-    const tau = gunner.steering || dir ? GUNNER_THRUST_MS : GUNNER_COAST_MS;
-    const k = Math.exp(-dt / tau);
-    gunner.x += want * dt + (gunner.vx - want) * tau * (1 - k);
-    gunner.vx = want + (gunner.vx - want) * k;
+    gunner.heldMsY = dirY === gunner.dirY ? gunner.heldMsY + dt : 0;
+    gunner.dir = dir; gunner.dirY = dirY;
+    [gunner.x, gunner.vx] = _gunnerThrust(gunner.x, gunner.vx, dir, gunner.heldMs, gunner.goalX, 1, dt);
+    [gunner.y, gunner.vy] = _gunnerThrust(gunner.y, gunner.vy, dirY, gunner.heldMsY, gunner.goalY, GUNNER_RISE, dt);
+    const y = Math.max(_gunnerTopY(), Math.min(_gunnerBottomY(), gunner.y));
+    if (y !== gunner.y) { gunner.y = y; gunner.vy = 0; }
     const x = Math.max(40, Math.min(_gunnerW() - 40, gunner.x));
     if (x !== gunner.x) { gunner.x = x; gunner.vx = 0; }
     if ((tapped || gunner.steering || _gunnerHeld('fire')) && t - gunner.firedAt >= GUNNER_COOLDOWN[gunner.power - 1]) _gunnerFire(t);
@@ -945,7 +959,7 @@
     if (!gunner.flying && (a <= 0 || _gunnerWindowOpen())) return;
     ctx.save();
     ctx.textAlign = 'center';
-    const hint = _lastPtrType === 'touch' || _coarsePointer.matches ? 'HOLD AND DRAG TO FLY' : 'ARROWS: MOVE   SPACE: FIRE';
+    const hint = _lastPtrType === 'touch' || _coarsePointer.matches ? 'HOLD AND DRAG TO FLY' : 'ARROWS OR WASD: MOVE   SPACE: FIRE';
     if (gunner.flying) {
       // Gun power: one bar per level, the next one filling as it charges.
       const INK = ['#4fffaa', '#00ddff', '#ffdd44', '#ff9a3c'], bw = 34, gap = 6, bh = 7, y = 24 + safeTop, x0 = midX - (bw * 4 + gap * 3) / 2;
@@ -1217,7 +1231,8 @@
       goalY = _shipRestY() + (shipPowerState === 'up' && activeEnemies > 0 ? -42 : 0) + startupSurge;
       goalYLerp = 0.0008;
     }
-    P1.shipY += (goalY - P1.shipY) * Math.min(1, goalYLerp * dt);
+    if (gunner.flying) P1.shipY = gunner.y;   // the player holds the height too
+    else P1.shipY += (goalY - P1.shipY) * Math.min(1, goalYLerp * dt);
 
     // Support drone state machine - flanks the ship elevated and to one side, fires missiles
     const droneHoverX = P1.shipX + drone.side * 110;
@@ -4455,7 +4470,7 @@
     gunner.swallowClick = false;
     if (!gunnerMode || !active || e.button !== 0 || e.clientY >= H - hudSH - safeBottom) return;
     if (settingsMenuOpen || P1.shipMenuOpen || P1.shieldMenuOpen || P2.shipMenuOpen || P2.shieldMenuOpen) return;
-    gunner.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, at: performance.now(), touch: e.pointerType !== 'mouse' };
+    gunner.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, at: performance.now(), touch: e.pointerType !== 'mouse' };
   });
   canvas.addEventListener('pointermove', e => {
     const d = gunner.drag;
@@ -4465,7 +4480,7 @@
       _gunnerGrab();
       canvas.setPointerCapture(e.pointerId);
     }
-    _gunnerSteer(e.clientX);
+    _gunnerSteer(e.clientX, e.clientY);
   });
   function _gunnerDragEnd(e) {
     if (!gunner.drag || gunner.drag.id !== e.pointerId) return;
