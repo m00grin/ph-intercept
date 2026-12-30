@@ -4,6 +4,7 @@ must update them on purpose. Written from the mutmut survivors of 2026-11-24."""
 from pathlib import Path
 
 from core import banner as B
+from core.version import VERSION
 
 GOLDEN = Path(__file__).parent / "golden"
 RESET = "\033[0m"
@@ -14,11 +15,11 @@ def fg(rgb):
 
 
 def test_banner_in_color_is_unchanged():
-    assert "\n".join(B.lines(True, "debug")) + "\n" == (GOLDEN / "banner_color.txt").read_text()
+    assert "\n".join(B.lines(True, "debug")) + "\n" == (GOLDEN / "banner_color.txt").read_text().replace("{version}", VERSION)
 
 
 def test_banner_plain_is_unchanged():
-    assert "\n".join(B.lines(False)) + "\n" == (GOLDEN / "banner_plain.txt").read_text()
+    assert "\n".join(B.lines(False)) + "\n" == (GOLDEN / "banner_plain.txt").read_text().replace("{version}", VERSION)
 
 
 def test_report_lines_in_color():

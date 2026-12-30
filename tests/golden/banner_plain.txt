@@ -14,4 +14,4 @@
 ▀   ▀ ▀     ▀▀▀ ▀ ▀  ▀  ▀▀▀ ▀ ▀ ▀▀▀ ▀▀▀ ▀    ▀
        I N T E R C E P T   P R O G R A M
 
-  version  1.8.0   log level  info
+  version  {version}   log level  info
