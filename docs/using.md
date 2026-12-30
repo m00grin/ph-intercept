@@ -50,6 +50,22 @@ Eight ships are selectable from the HUD: **Protector** (NSEA Protector, default)
 
 <img width="388" alt="Ship selector" src="https://raw.githubusercontent.com/m00grin/ph-intercept/main/docs/ships.png" />
 
+### The hangar
+
+**HANGAR**, at the bottom of the ship selector, is where you draw your own. Paint it dot by dot, add guns and engines, give it a name and a few lines to say, then hit **FLY IT**. You can also start from a copy of any ship you've drawn, or move one between servers with **EXPORT** and **IMPORT** (under **MORE**).
+
+Ships are saved on the server, up to 12, so every screen that opens ph-intercept can fly them. They live in the `data` volume (`/app/data/hangar.json`), so back that up if you'd miss them. Older versions of a ship and deleted ones are kept for a while and can be brought back.
+
+No `data` volume, as in the CasaOS app, new installs from the Unraid template, and compose files from before 1.4? The hangar still works, but your ships stay in the browser you drew them in.
+
+---
+
+## Sound
+
+Off until you turn it on, under **Settings** in the settings menu. Everything you hear is made live from your DNS traffic, on models of three old sound chips. Pick a mood: **Nebula** (PlayStation), **Deep space** (PlayStation 2), or **Crystal** (Nintendo 64). You can mute the baddies, the friendlies, or the effects on their own.
+
+Browsers keep a page quiet until you've clicked, tapped, or pressed a key on it, so after a reload it may say **TAP TO START**. Nothing is downloaded for sound until you turn it on.
+
 ---
 
 ## The HUD

@@ -5,9 +5,10 @@
   --dim: rgba(175, 200, 238, 0.62);
   --line: rgba(140, 160, 175, 0.32);
   position: fixed; inset: 0; z-index: 40;
-  pointer-events: none; opacity: 0;
+  pointer-events: none; opacity: 0; visibility: hidden;
   font-family: var(--mono);
 }
+.scan-root.open, .scan-root.closing { visibility: visible; }
 .scan-root.open { pointer-events: auto; opacity: 1; background: rgba(0, 0, 0, 0.25); transition: background 0.25s; }
 .scan-root.closing { opacity: 0; transition: opacity 0.18s; }
 .scan-root.hostile { --c: 255, 70, 60; }

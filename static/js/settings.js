@@ -32,20 +32,23 @@
     if (!engine) engine = new Promise((res, rej) => {
       const s = document.createElement('script');
       s.src = SOUND_SRC;
-      s.onload = () => (window.PhSound.loaded ? res(window.PhSound) : rej(new Error('sound engine missing')));
+      s.onload = () => { if (window.PhSound.loaded) res(window.PhSound); else { engine = null; rej(new Error('sound engine missing')); } };
       s.onerror = () => { engine = null; rej(new Error('sound engine failed to load')); };
       document.head.appendChild(s);
     });
     return engine;
   }
+  let loadFailed = false;
   async function soundOn(v) {
+    loadFailed = false;
     pref.on = v; write('ph_sound', pref);
     if (!v) { if (window.PhSound.loaded) await window.PhSound.setOn(false); return; }
     try {
       const S = await loadEngine();
+      if (!pref.on) return;   // turned off again while it downloaded
       S.setVolume(pref.db);
       await S.setOn(true);
-    } catch (err) { console.warn('Sound could not start:', err); }
+    } catch (err) { loadFailed = !window.PhSound.loaded; console.warn('Sound could not start:', err); }
   }
   // Sound left on last visit loads again once the splash has flown, so building the chips doesn't steal its
   // frames. The browser holds it silent until the first click or tap anyway.
@@ -178,7 +181,7 @@
     // starting or resuming passes through 'waiting' for a few frames.
     let waitingSince = 0;
     function paintState() {
-      let s = !pref.on ? 'off' : window.PhSound.loaded ? window.PhSound.state() : 'starting';
+      let s = !pref.on ? 'off' : window.PhSound.loaded ? window.PhSound.state() : loadFailed ? 'error' : 'starting';
       if (s === 'waiting') { waitingSince = waitingSince || performance.now(); if (performance.now() - waitingSince < 1200) s = 'starting'; }
       else waitingSince = 0;
       state.textContent = { off: '', starting: 'STARTING', waiting: 'TAP TO START', on: 'ON', stale: 'RELOAD THE PAGE', error: 'FAILED' }[s] || '';
@@ -228,7 +231,11 @@
         const r = await fetch('/api/2p/mode', { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                                  body: JSON.stringify({ mode: v ? 'local' : 'off' }) });
         const res = await r.json();
-        if (res.error) err = String(res.error); else { st = res; p2Changed = true; }
+        if (res.error) err = String(res.error);
+        else {
+          st = res; p2Changed = true;
+          if (!isOpen()) { p2Changed = false; if (window._game2PReconnect) window._game2PReconnect(); }   // closed before the answer came
+        }
       } catch { err = 'Request failed'; }
       busy = false; paint();
     });
@@ -256,6 +263,14 @@
   // ADMIN_KEY: this browser types the key once and sees and does everything; everyone else stays
   // as the compose set them. The server checks the key and keeps the unlock in a cookie only it reads.
   // The new view is applied in place (no reload), and the window rebuilds for the tabs it now allows.
+  // Locking or unlocking counts for this browser's other tabs too: they share the cookie, and a tab left open
+  // would keep showing names after a LOCK.
+  const otherTabs = 'BroadcastChannel' in window ? new BroadcastChannel('ph-admin') : null;
+  if (otherTabs) otherTabs.onmessage = e => {
+    if (window._gameApplyView) window._gameApplyView(e.data);
+    if (isOpen()) close();
+    if (overlay) { overlay.remove(); overlay = null; tabBtns = {}; }
+  };
   function adminTab() {
     const unlocked = !!window.ADMIN;
     const top = h('div', 'set-row'), state = h('span', 'set-state' + (unlocked ? ' on' : ''), unlocked ? 'UNLOCKED' : 'LOCKED');
@@ -272,7 +287,10 @@
     };
     const apply = res => {
       if (window._gameApplyView) window._gameApplyView(res);
+      if (otherTabs) otherTabs.postMessage(res);
+      const wasOpen = isOpen();
       overlay.remove(); overlay = null; tabBtns = {};
+      if (!wasOpen) return;
       build(); overlay.classList.add('open'); show('admin');
       (tabBtns.admin || win).focus();
     };

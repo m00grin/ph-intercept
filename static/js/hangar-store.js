@@ -26,7 +26,11 @@
         if (!d.objectStoreNames.contains('ships')) d.createObjectStore('ships', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('drafts')) d.createObjectStore('drafts', { keyPath: 'id' });
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        const d = req.result;
+        d.onclose = d.onversionchange = () => { dbp = null; try { d.close(); } catch (_) {} };
+        resolve(d);
+      };
       req.onerror = () => reject(req.error);
     });
     dbp.catch(() => { dbp = null; });
@@ -42,9 +46,17 @@
       t.onerror = t.onabort = () => reject(t.error);
     });
   }
-  const all = store => tx(store, 'readonly', (s, set) => { s.getAll().onsuccess = e => set(e.target.result); });
-  const put = (store, rec) => tx(store, 'readwrite', s => { s.put(rec); });
-  const del = (store, id) => tx(store, 'readwrite', s => { s.delete(id); });
+  // A browser that blocks site storage still saves to the server: its copy just lives until the page closes.
+  let memory = null;
+  async function reach() {
+    if (memory) return true;
+    try { await db(); return false; } catch (_) { memory = { ships: new Map(), drafts: new Map() }; return true; }
+  }
+  const copy = rec => JSON.parse(JSON.stringify(rec));
+  const all = async store => ((await reach()) ? [...memory[store].values()].map(copy)
+    : tx(store, 'readonly', (s, set) => { s.getAll().onsuccess = e => set(e.target.result); }));
+  const put = async (store, rec) => { if (await reach()) memory[store].set(rec.id, copy(rec)); else await tx(store, 'readwrite', s => { s.put(rec); }); };
+  const del = async (store, id) => { if (await reach()) memory[store].delete(id); else await tx(store, 'readwrite', s => { s.delete(id); }); };
 
   // 12 characters: far past the server's 8-character ids, so a ship drawn here can keep its id
   // when it reaches the server without landing on another screen's ship.
@@ -55,6 +67,7 @@
 
   async function api(path, body) {
     const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
+    if (window.AbortSignal && AbortSignal.timeout) opt.signal = AbortSignal.timeout(15000);
     const res = await fetch(path, opt);
     let data = {}; try { data = await res.json(); } catch (_) {}
     if (!res.ok) { const e = new Error(data.error || `server said ${res.status}`); e.status = res.status; throw e; }
@@ -127,9 +140,16 @@
         const rec = { id: ship.id, ship, onServer: true, pending: false, error: null, trashedAt: null, updatedAt: Date.now() };
         await put('ships', rec); byId.set(ship.id, rec);
       }
-      // Gone from the server and not changed here: another screen moved it to the server's trash.
+      // Gone from the server and not changed here. In the server's trash: another screen moved it there. Gone without
+      // a trace: the server lost it (a damaged file, a container made again with no volume), so this copy goes back up.
+      // Too long since this browser last saw it to know which: into this browser's own trash.
+      const trashed = new Set((data.trash || []).map(t => t.id));
       for (const r of [...byId.values()]) {
-        if (r.onServer && !r.pending && !onServer.has(r.id)) { await del('ships', r.id); byId.delete(r.id); }
+        if (!r.onServer || r.pending || onServer.has(r.id)) continue;
+        if (trashed.has(r.id)) { await del('ships', r.id); byId.delete(r.id); continue; }
+        r.onServer = false;
+        if (Date.now() - r.updatedAt < TRASH_MS) r.pending = true; else r.trashedAt = Date.now();
+        await put('ships', r);
       }
       recs = [...byId.values()];
       if (canPush()) {

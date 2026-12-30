@@ -37,6 +37,8 @@
   const loadScript = src => new Promise((res, rej) => {
     const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s);
   });
+  // Sounds are made only while the audio really runs: held by the browser until a tap, they would pile up instead.
+  const live = () => on && !!ctx && ctx.state === 'running';
   const regs = (core, list, extra) => node && node.port.postMessage({ op: 'regs', core, list: engineNow === 'ps2' ? toSpu2(core, list) : list, ...extra });
   // Deep space's sound driver. The page speaks in PS1 register terms; on the PS2 each write goes to the
   // SPU2's own register instead, the way a PS2 game's sound library drives the chip, so the chip only
@@ -824,12 +826,10 @@
     // meanwhile takes over from wherever the fade is, gliding to the new level.
     if (fadingIn) {
       if (what === 'master' && master && ctx && !switching) {
-        const g = master.gain, t = ctx.currentTime;
-        if (g.cancelAndHoldAtTime) g.cancelAndHoldAtTime(t); else { const v = g.value; g.cancelScheduledValues(t); g.setValueAtTime(v, t); }
-        g.setTargetAtTime(masterTarget(), t + 0.005, 0.15);
+        easeTo(master.gain, ctx, masterTarget(), 0.15);
       }
     }
-    else if (!what || what === 'master' || what === 'chain' || what === 'mode') master.gain.setTargetAtTime(masterTarget(), ctx.currentTime, what === 'mode' ? 0.5 : 0.05);
+    else if (!what || what === 'master' || what === 'chain' || what === 'mode') easeTo(master.gain, ctx, masterTarget(), what === 'mode' ? 0.5 : 0.05);
     // (Chaining is a PS2 feature; the N64 path has its own reverb per game.)
     // Switching into a chained scape, the chain waits for the new rooms to settle (the reverbs restart at
     // about 0.2 s) and blends in slowly: snapped on at once, the ambience reverb's first big echo hit the
@@ -1068,7 +1068,7 @@
   // The last few blocked sounds, for finding one by ear: PhSound.recent() right after hearing it.
   const recentBlocked = [];
   function ship(domain, blocked, xFrac, follow, side, client) {
-    if (!on || !domain || !allow('ship', 12)) return;
+    if (!live() || !domain || !allow('ship', 12)) return;
     shipTimes.push(performance.now());
     const quietFor = performance.now() - lastAllowedAt; // how long since the last allowed query
     lastQueryAt = performance.now(); if (!blocked) { lastAllowedAt = lastQueryAt; allowedRate += 1; }
@@ -1881,7 +1881,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
   const motorReset = () => { eng.sets = []; eng.state = null; if (eng.timer) clearInterval(eng.timer); eng.timer = null; eng.revs = 0; };
   // Called every frame with { x, speed (0 to 1), ship } while the player flies, and with null when they don't.
   function motor(state) {
-    eng.state = on && node && mix.enemies ? state : null; eng.at = performance.now();
+    eng.state = live() && node && mix.enemies ? state : null; eng.at = performance.now();
     if (eng.state && !eng.timer) { eng.last = eng.at; eng.x = eng.state.x; eng.timer = setInterval(motorTick, 12); }
   }
   // A long hold at zero volume; motorTick does the rest. Priority 3: nothing else may take the voice.
@@ -2057,7 +2057,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
       vol: 800 * lvl * jitterLevel(), reverb: true, prio: 2, tilt: true, noBurst: true, ...HOLD });
   }
   function shot(domain, xFrac, info) {
-    if (!on || !mix.enemies || !allow('shot', 8)) return;
+    if (!live() || !mix.enemies || !allow('shot', 8)) return;
     const o = info || {}, ship = bank[ACT]['ping_' + o.ship] ? o.ship : 'protector', inst = 'ping_' + ship;
     if (o.gunner) {
       gunBody(xFrac, CALL, ship, o.gunner, o.held || 0, o.gap || 200);
@@ -2096,7 +2096,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
   // an octave below the target's note, drone 2's on the note itself, so the two guns are told apart
   // while both answer in key.
   function missile(domain, m, W, side, gun) {
-    if (!on || !mix.enemies || !m || !W || !allow('shot', 8)) return;
+    if (!live() || !mix.enemies || !m || !W || !allow('shot', 8)) return;
     tapEv({ kind: 'missile', domain });
     const v = familyVoice(domain, true, side || 1);
     // A homing missile lands up to 150 ms off its estimated flight time, so the dart lets go on the real
@@ -2120,7 +2120,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
   }
   // A drone deploying or docking: quiet, in the home key (drone 2 a fifth above drone 1), panned live.
   function drone(event, which, getX) {
-    if (!on || !mix.enemies || !getX) return;
+    if (!live() || !mix.enemies || !getX) return;
     const x0 = getX(), hz = 220 * (which === 2 ? 1.5 : 1);
     play({ core: ACT, inst: event === 'dock' ? 'dock' : 'deploy', hz, x: x0, lenMs: event === 'dock' ? 800 : 700,
            vol: 850 * shotsVol() * jitterLevel(), reverb: true, prio: 1, follow: getX, ...HOLD });
@@ -2128,7 +2128,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
   // mine: the player's own hit, answering after the gun (1), or a ship caught beside it (2). landed: a seeker volley just
   // arrived, so the answer is due now.
   function boom(domain, xFrac, side, mine, landed) {
-    if (!on || !mix.enemies || !allow('boom', 6)) return;
+    if (!live() || !mix.enemies || !allow('boom', 6)) return;
     tapEv({ kind: 'boom', domain });
     const v = familyVoice(domain, true, side || 1);
     const variant = 'boom' + Math.floor(Math.random() * 3);
@@ -2194,7 +2194,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
   }
   // Each one follows its animation in game.js (times in ms from the moment the state changes).
   function fx(kind, o = {}) {
-    if (!on || !node || !allow('fx', 12)) return;
+    if (!live() || !node || !allow('fx', 12)) return;
     const x = o.x ?? 0.5, v = fxv();
     tapEv({ kind: 'fx', fx: kind });
     fxGain = (kind === 'warpOut' || kind === 'warpIn' ? WARP_GAIN : kind === 'quote' ? {} : SHIP_GAIN)[mix.scape] || 1; fxRole = 7;
@@ -2438,7 +2438,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
                        scanStart: [[10, 0.8]], scanDone: [[13, 0.9], [17, 1]], scanFail: [[15, 0.8], [11, 0.7]] };
   let lastUi = -1e9, lastTick = -1e9;
   function ui(kind, o = {}) {
-    if (!on || !node || mix.ui === false) return;
+    if (!live() || !node || mix.ui === false) return;
     // A tick never doubles up with anything; the others only skip a repeat of their own kind (a menu closing as the window it opened appears).
     const now = performance.now();
     if (kind === 'tick' ? now - Math.max(lastUi, lastTick) < 120 : now - lastUi < 120) return;
@@ -2511,6 +2511,48 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
 
   // ── Start, stop, and the SETTINGS window's controls ─────────────────────
   let reviveHooked = false, revive = () => {};
+  // The chip in a plain worker (spu-worker.js), for a page with no AudioWorklet. It hands over finished blocks, and
+  // each is booked to start exactly where the last one ends. LEAD is how much sound is booked ahead; a page too busy
+  // to keep that up books more.
+  const BLOCK = 512;
+  function workerNode(c, options) {
+    return new Promise((ready, failed) => {
+      const worker = new Worker(url('spu-worker.js')), out = c.createGain(), held = [], rate = c.sampleRate;
+      let handler, said = false, next = 0, asked = 0;
+      const port = {
+        postMessage: m => worker.postMessage({ m }),
+        get onmessage() { return handler; },
+        set onmessage(f) { handler = f; if (f) for (const m of held.splice(0)) f({ data: m }); },
+      };
+      const made = { port, lead: 0.08, late: 0, connect: to => out.connect(to) };
+      const booked = () => Math.max(0, next / rate - c.currentTime) + asked * BLOCK / rate;
+      const pump = () => { if (c.state !== 'closed') while (booked() < made.lead) { asked++; worker.postMessage({ pull: BLOCK }); } };
+      worker.onmessage = e => {
+        const d = e.data;
+        if (d.m) {
+          if (handler) handler({ data: d.m }); else if (handler === undefined) held.push(d.m);
+          if (!said) { said = true; ready(made); pump(); }
+          return;
+        }
+        asked--;
+        if (c.state === 'closed') return;
+        if (next < (c.currentTime + 0.004) * rate) {
+          if (next) { made.late++; made.lead = Math.min(0.3, made.lead * 1.4); }
+          next = Math.ceil((c.currentTime + 0.02) * rate);
+        }
+        const buf = c.createBuffer(2, BLOCK, rate), src = c.createBufferSource();
+        buf.copyToChannel(d.L, 0); buf.copyToChannel(d.R, 1);
+        src.buffer = buf; src.connect(out);
+        src.onended = () => { src.disconnect(); pump(); };
+        src.start(next / rate); next += BLOCK;
+        pump();
+      };
+      worker.onerror = err => { worker.terminate(); failed(new Error('sound worker: ' + (err.message || 'could not load'))); };
+      const close = c.close.bind(c);
+      c.close = () => { worker.terminate(); return close(); };
+      worker.postMessage({ start: { rate, options } });
+    });
+  }
   async function start() {
     engineNow = ENGINE();
     await loadScript(url('spu-tables.js'));
@@ -2539,16 +2581,27 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     // worklet's Kaiser converter (images 146 dB or more down, flat to 20 kHz); a matching device gets nothing.
     else RATE = audioPath.chip = engineNow === 'ps2' ? 48000 : 44100;
     audioPath.latencyMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
-    for (const f of ['spu-tables.js', 'spu-core.js', ...(engineNow === 'n64' ? ['n64-core.js'] : []), 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
-    node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { cores: CORES, chipRate: audioPath.chip, engine: engineNow, bass: BASS_DB[mix.scape] || 0, mono: ctx.destination.maxChannelCount === 1 } });
+    const options = { cores: CORES, chipRate: audioPath.chip, engine: engineNow, bass: BASS_DB[mix.scape] || 0, mono: ctx.destination.maxChannelCount === 1 };
+    const worklet = !!ctx.audioWorklet && typeof AudioWorkletNode === 'function';
+    if (worklet) {
+      for (const f of ['spu-tables.js', 'spu-core.js', ...(engineNow === 'n64' ? ['n64-core.js'] : []), 'spu-worklet.js']) await ctx.audioWorklet.addModule(url(f));
+      node = new AudioWorkletNode(ctx, 'ph-spu', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: options });
+    } else node = await workerNode(ctx, options);
     stage = ctx.createGain(); stage.gain.value = CHIP_TRIM;
     // No compressor (one pumped, audibly). Levels are set by the mix itself; the last stage is our output guard, a
     // -1 dBTP safety ceiling that is bit-transparent until a true peak would cross it (measured peaks stay far below).
     // It replaced the browser's DynamicsCompressor, which (measured, offline) added +0.57 dB and 6 ms of delay.
     master = ctx.createGain();
     if (fadingIn) master.gain.value = 0;
-    guard = new AudioWorkletNode(ctx, 'ph-guard', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
-    guard.port.onmessage = e => { if (e.data.op === 'guard') { guardSeen.tp = Math.max(guardSeen.tp, e.data.tp); guardSeen.red = Math.min(guardSeen.red, e.data.red); guardSeen.now = e.data.red; } };
+    if (worklet) {
+      guard = new AudioWorkletNode(ctx, 'ph-guard', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+      guard.port.onmessage = e => { if (e.data.op === 'guard') { guardSeen.tp = Math.max(guardSeen.tp, e.data.tp); guardSeen.red = Math.min(guardSeen.red, e.data.red); guardSeen.now = e.data.red; } };
+    } else {
+      // Without a worklet: untouched up to the same ceiling, and flat above it.
+      const top = Math.pow(10, -1.2 / 20);
+      guard = ctx.createWaveShaper();
+      guard.curve = Float32Array.from({ length: 4097 }, (_, k) => Math.max(-top, Math.min(top, k / 2048 - 1)));
+    }
     node.connect(stage); stage.connect(master); master.connect(guard);
     // The output, stereo or summed to mono (a listening check: what a mono speaker or phone plays). The mono path
     // is a one-channel node, which the browser fills with (left + right) / 2 and the speakers get on both sides;
@@ -2617,7 +2670,9 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     if (!reviveHooked) {
       reviveHooked = true;
       document.addEventListener('visibilitychange', () => { if (!document.hidden) revive(); });
-      document.addEventListener('pointerdown', () => revive(), { passive: true });
+      // Caught on the way in, so a tap inside a window that keeps its clicks to itself counts too. Phones count a
+      // touch when it ends, and a key works as well.
+      for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(ev, () => revive(), { capture: true, passive: true });
     }
     room[0] = room[1] = null;
     applyMix();
@@ -2634,49 +2689,98 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
   let fadingIn = false, switchQueue = Promise.resolve();
   const fadingOut = new Set();
   const curve = (from, to, shape) => Float32Array.from({ length: 64 }, (_, i) => from + (to - from) * shape(i / 63));
+  // Where each level is on its way to, worked out here: Firefox reports the last value set, not where a fade has got to.
+  const paths = new WeakMap();
+  function holdNow(g, t) {
+    const path = paths.get(g), v = path ? path(t) : g.value;
+    g.cancelScheduledValues(0); g.setValueAtTime(v, t);
+    return v;
+  }
   function glideTo(g, c, shape, to, secs = XFADE_S) {
-    const t = c.currentTime, v = g.value;
-    g.cancelScheduledValues(t); g.setValueAtTime(v, t);
-    g.setValueCurveAtTime(curve(v, to, shape), t + 0.005, secs);
+    const t = c.currentTime, v = holdNow(g, t), t0 = t + 0.005;
+    g.setValueAtTime(v, t0);
+    // Short ramps, not setValueCurveAtTime: Firefox can't cut one of those short once it has begun.
+    curve(v, to, shape).forEach((x, i) => { if (i) g.linearRampToValueAtTime(x, t0 + secs * i / 63); });
+    paths.set(g, at => v + (to - v) * shape(Math.max(0, Math.min(1, (at - t0) / secs))));
+  }
+  function easeTo(g, c, to, tau) {
+    const t = c.currentTime, v = holdNow(g, t), t0 = t + 0.005;
+    g.setTargetAtTime(to, t0, tau);
+    paths.set(g, at => to + (v - to) * Math.exp(-Math.max(0, at - t0) / tau));
+  }
+  // Everything slow (building a chip, swapping it) goes through one line, so quick clicks can't build two at once.
+  // `wanted` is what the switch says right now; each step looks at it again after a wait.
+  let wanted = false, swapOld = null, fadeSeq = 0;
+  const line = job => { const run = switchQueue.then(job); switchQueue = run.catch(() => {}); return run; };
+  async function settled() { let q; do { q = switchQueue; await q; } while (q !== switchQueue); }
+  function forget() {
+    bedRunning = false;
+    ctx = null; node = null; guard = null; master = null; chainOn = false;
+    env.fill(0); busyUntil.fill(0); offAt.fill(0); prio.fill(0);
+    non[0] = non[1] = eon[0] = eon[1] = 0; motorReset();
+  }
+  // Build the chip. If any part fails, nothing half-built stays behind, so the next try starts clean.
+  async function assemble() {
+    try { await start(); }
+    catch (err) { const c = ctx; forget(); if (c) c.close().catch(() => {}); throw err; }
+  }
+  // Let the audio run, and fade in once it does: right away, or at the tap the browser is waiting for.
+  function wake() {
+    const c = ctx;
+    on = true;
+    c.resume().catch(() => {}).then(() => {
+      if (c !== ctx || !on || c.state !== 'running') return;
+      const n = ++fadeSeq;
+      fadingIn = true;
+      glideTo(master.gain, c, x => Math.sin(x * Math.PI / 2), masterTarget(), FADE_ON_S);
+      setTimeout(() => { if (n === fadeSeq && c === ctx && on) { fadingIn = false; applyMix('master'); } }, FADE_ON_S * 1000 + 50);
+    });
   }
   function restartSmooth() {
-    switchQueue = switchQueue.then(async () => {
-      if (!ctx || !on || ctx.state !== 'running') return restart();
-      // The new mood's instruments first, with the old mood still playing as normal.
-      try { await buildInstruments(ENGINE()); } catch (err) { console.warn('SPU: instruments', err); }
-      if (!ctx || !on || ctx.state !== 'running') return restart();
+    return line(async () => {
+      if (!ctx) return; // nothing built: the next start uses the new mood
+      if (wanted && on && ctx.state === 'running') {
+        // The new mood's instruments first, with the old mood still playing as normal.
+        try { await buildInstruments(ENGINE()); } catch (err) { console.warn('SPU: instruments', err); }
+      }
       if (ENGINE() === engineNow) { applyMix(); return; } // switched back meanwhile: nothing to swap
-      const old = { ctx, node, master };
+      if (!wanted || !on || ctx.state !== 'running') return restart();
+      const old = swapOld = { ctx, node, master };
       carryChord = chord; // the new chip starts on the chord that's playing
       switching = true;
       old.node.port.onmessage = null; // the new chip's status drives the bed and the lights from here
       fadingIn = true;
-      bedRunning = false;
-      ctx = null; node = null; guard = null; chainOn = false;
-      env.fill(0); busyUntil.fill(0); offAt.fill(0); prio.fill(0);
-      non[0] = non[1] = eon[0] = eon[1] = 0; motorReset();
-      try { await start(); await ctx.resume(); }
-      catch (err) { fadingIn = false; switching = false; ctx = old.ctx; node = old.node; master = old.master; throw err; }
-      switching = false;
-      glideTo(master.gain, ctx, x => Math.sin(x * Math.PI / 2), masterTarget());
-      glideTo(old.master.gain, old.ctx, x => 1 - Math.cos(x * Math.PI / 2), 0);
+      forget();
+      try {
+        await assemble();
+        await Promise.race([ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
+        if (!wanted) await ctx.suspend(); // turned off meanwhile: the old one has faded, this one waits
+        else {
+          fadeSeq++;
+          glideTo(master.gain, ctx, x => Math.sin(x * Math.PI / 2), masterTarget());
+          glideTo(old.master.gain, old.ctx, x => 1 - Math.cos(x * Math.PI / 2), 0);
+          const n = fadeSeq;
+          setTimeout(() => { if (n === fadeSeq && on) { fadingIn = false; applyMix('master'); } }, XFADE_S * 1000 + 50);
+          // Then the chord moves to the new mood's own, a moment after the chips have crossed over.
+          const seq = ++chordMoveSeq;
+          setTimeout(() => { if (seq === chordMoveSeq && on && bedRunning) moveToStartChord(); }, XFADE_S * 1000 + 800);
+        }
+      } catch (err) {
+        console.warn('SPU: scape switch failed', err);
+        failed = 'error'; on = false;
+      } finally { switching = false; swapOld = null; }
       fadingOut.add(old.ctx);
-      setTimeout(() => { fadingIn = false; applyMix('master'); }, XFADE_S * 1000 + 50);
-      // Then the chord moves to the new mood's own, a moment after the chips have crossed over.
-      const seq = ++chordMoveSeq;
-      setTimeout(() => { if (seq === chordMoveSeq && on && bedRunning) moveToStartChord(); }, XFADE_S * 1000 + 800);
       setTimeout(() => { fadingOut.delete(old.ctx); old.ctx.close().catch(() => {}); }, XFADE_S * 1000 + 300);
-    }).catch(err => console.warn('SPU: scape switch failed', err));
-    return switchQueue;
+    });
   }
   async function restart() {
-    const wasOn = on;
-    bedRunning = false;
-    if (ctx) { try { await ctx.close(); } catch {} }
-    ctx = null; node = null; guard = null; on = false; chainOn = false;
-    env.fill(0); busyUntil.fill(0); offAt.fill(0); prio.fill(0);
-    non[0] = non[1] = eon[0] = eon[1] = 0; motorReset();
-    if (wasOn) { await start(); on = true; await ctx.resume(); }
+    const c = ctx;
+    forget();
+    if (c) await c.close().catch(() => {});
+    if (!wanted) return;
+    fadingIn = true;
+    try { await assemble(); } catch (err) { failed = 'error'; on = false; console.warn('Sound could not start:', err); return; }
+    if (wanted) wake();
   }
 
   // On or off. Starting needs a click or tap somewhere in the page's history (the browser's rule);
@@ -2687,26 +2791,30 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
   let starting = false, failed = '', onSeq = 0;
   async function setOn(v) {
     const seq = ++onSeq;
+    wanted = !!v;
+    if (failed !== 'stale') failed = '';
     try {
       if (v) {
-        fadingIn = true;
-        if (!ctx) { starting = true; await start(); }
-        else if (ctx.state !== 'running') master.gain.value = 0;
-        on = true; failed = failed === 'stale' ? failed : '';
-        await Promise.resolve(ctx.resume()).catch(() => {});
-        if (seq !== onSeq) return;
-        glideTo(master.gain, ctx, x => Math.sin(x * Math.PI / 2), masterTarget(), FADE_ON_S);
-        setTimeout(() => { if (seq === onSeq) { fadingIn = false; applyMix('master'); } }, FADE_ON_S * 1000 + 50);
-      } else if (ctx) {
-        on = false; fadingIn = true;
-        glideTo(master.gain, ctx, x => 1 - Math.cos(x * Math.PI / 2), 0, FADE_OFF_S);
+        starting = !ctx || !on;
+        await line(async () => { if (wanted && !ctx) { fadingIn = true; await assemble(); } });
+        await settled();
+        if (seq !== onSeq || !ctx) return;
+        if (ctx.state !== 'running') { fadingIn = true; paths.set(master.gain, () => 0); holdNow(master.gain, ctx.currentTime); }
+        wake();
+        starting = false;
+      } else {
+        on = false; starting = false; fadingIn = true; fadeSeq++;
+        const sounding = switching ? swapOld : { ctx, master };
+        if (sounding && sounding.ctx && sounding.master) glideTo(sounding.master.gain, sounding.ctx, x => 1 - Math.cos(x * Math.PI / 2), 0, FADE_OFF_S);
         await new Promise(r => setTimeout(r, FADE_OFF_S * 1000 + 40));
-        if (seq !== onSeq) return;
-        for (const c of fadingOut) c.suspend().catch(() => {});
-        await ctx.suspend();
+        if (seq === onSeq) for (const c of fadingOut) c.suspend().catch(() => {});
+        await settled();
+        if (seq === onSeq && ctx) await ctx.suspend();
       }
-    } catch (err) { failed = 'error'; console.warn('Sound could not start:', err); }
-    if (seq === onSeq) starting = false;
+    } catch (err) {
+      if (seq === onSeq) { failed = 'error'; on = false; starting = false; }
+      console.warn('Sound could not start:', err);
+    }
   }
   // 'waiting' means the browser is holding audio until a tap. A mood switch (no chip for a moment, or a new one
   // still starting) is not that, so it reads as on.
@@ -2752,17 +2860,17 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     switchLog.push({ at: performance.now(), from: mix.scape, to: name }); if (switchLog.length > 10) switchLog.shift();
     mix = { ...mix, ...SCAPES[name].mix, scape: name }; DEFAULTS = defaultsFor(name);
     saveMix();
-    if (ctx && ENGINE() !== engineNow) restartSmooth(); else applyMix();
+    if (engineNow && ENGINE() !== engineNow) restartSmooth(); else applyMix();
     return name;
   }
-  const debug = () => ({ slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, guard: { reductionDb: +(20 * Math.log10(guardSeen.now ?? 1)).toFixed(2), truePeakDb: guardSeen.tp > 0 ? +(20 * Math.log10(guardSeen.tp)).toFixed(2) : null }, clamped, bends, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
+  const debug = () => ({ path: !node ? null : node.lead ? 'worker' : 'worklet', late: node && node.late || 0, gain: master ? (paths.get(master.gain) || (() => master.gain.value))(ctx.currentTime) : null, ctxState: ctx && ctx.state, slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, guard: { reductionDb: +(20 * Math.log10(guardSeen.now ?? 1)).toFixed(2), truePeakDb: guardSeen.tp > 0 ? +(20 * Math.log10(guardSeen.tp)).toFixed(2) : null }, clamped, bends, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
     sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
   // How far ahead the game should start sounds it can see coming: the output's latency (Bluetooth
   // headphones report 150-250 ms here), so the sound reaches the ears with the picture. Where the
   // browser doesn't report it, 0, and timing is as before.
   function ahead() {
     if (!on || !ctx || ctx.state !== 'running') return 0;
-    const ms = ((ctx.outputLatency || 0) + (ctx.baseLatency || 0)) * 1000;
+    const ms = ((ctx.outputLatency || 0) + (ctx.baseLatency || 0) + (node && node.lead || 0)) * 1000;
     return ms > 0 ? Math.min(400, ms) : 0;
   }
   window.PhSound = { ship, shot, boom, missile, drone, engine: motor, fx, ui, setMenuSounds, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),

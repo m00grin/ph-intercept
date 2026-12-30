@@ -32,7 +32,9 @@ from pathlib import Path
 
 logger = logging.getLogger("ph-intercept")
 
-SHIPS_FILE = Path("/app/data/hangar.json")
+DATA_DIR = Path("/app/data")
+SHIPS_FILE = DATA_DIR / "hangar.json"
+MOUNTS = Path("/proc/self/mountinfo")
 
 MAX_SHIPS = 12
 MIN_DIM, MAX_COLS, MAX_ROWS = 3, 29, 40
@@ -274,9 +276,23 @@ def _write(state: dict) -> None:
     os.replace(tmp, SHIPS_FILE)          # atomic: a crash never leaves half a file
 
 
+def _kept() -> bool:
+    """Whether the image's data folder has a volume behind it. Without one it can be written to, but everything in it
+    goes with the container at the next update."""
+    if SHIPS_FILE.parent != DATA_DIR:
+        return True
+    try:
+        points = {line.split()[4] for line in MOUNTS.read_text(encoding="utf-8").splitlines()}
+    except (OSError, IndexError, UnicodeDecodeError):
+        return True
+    return not points.isdisjoint({str(DATA_DIR), str(DATA_DIR.parent)})
+
+
 def writable() -> bool:
     """Whether saves can reach the data volume. The editor falls back to the browser when not."""
     folder = SHIPS_FILE.parent
+    if not _kept():
+        return False
     if SHIPS_FILE.exists():
         return os.access(SHIPS_FILE, os.W_OK) and os.access(folder, os.W_OK)
     return folder.is_dir() and os.access(folder, os.W_OK)

@@ -703,6 +703,7 @@
   }
   function load(ship, isDirty) {
     S = ship; dirty = isDirty; undoStack = []; redoStack = []; selFlare = selGun = -1;
+    if (kc) kc = { c: Math.min(kc.c, S.cols - 1), r: Math.min(kc.r, S.rows - 1) };
     rebuildPreview(); syncFields(); fitGrid(); paintList(); paintActions(); paintTools();
   }
   // Open a ship, picking up its autosaved draft when that's newer than the saved ship.
@@ -731,7 +732,7 @@
     setStatus('');
   }
   const MODE_MSG = {
-    browser: ['The server can\'t save ships (is /app/data writable?), so they stay in this browser.', 'warn'],
+    browser: ['The server has nowhere to keep ships (give /app/data a volume), so they stay in this browser.', 'warn'],
     offline: ['Can\'t reach the server. Ships stay in this browser until it\'s back.', 'warn'],
   };
   async function refresh() {
@@ -840,10 +841,12 @@
     setTool(tool);
     setStatus('');
     try { await refresh(); } catch (err) { setStatus('Could not read the hangar: ' + err.message, 'bad'); }
+    if (!isOpen()) return;   // closed while it loaded
     const cur = typeof opener.current === 'string' && opener.current.startsWith('custom:') ? opener.current.slice(7) : null;
     if (cur && isSaved(cur)) await openShip(cur);
     else if (!isSaved(S.id) && !dirty && drafts.length) await openShip(drafts[drafts.length - 1].id);
     else { paintList(); paintActions(); }
+    if (!isOpen()) return;
     if (MODE_MSG[mode]) setStatus(...MODE_MSG[mode]);
     else if (readOnly && !statusEl.textContent) setStatus('READ_ONLY is on, so saving makes a new copy.', 'warn');
     cancelAnimationFrame(raf); raf = requestAnimationFrame(renderPreview);

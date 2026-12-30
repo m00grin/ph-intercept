@@ -253,6 +253,7 @@
     if (!isOpen()) return;
     reqId++;
     if (window.PhSound && window.PhSound.ui) window.PhSound.ui('close');
+    if (root.contains(document.activeElement)) document.activeElement.blur();   // or the keys keep going to a button nobody sees
     root.classList.remove('open');
     root.classList.add('closing');
     setTimeout(() => {

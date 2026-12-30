@@ -697,7 +697,7 @@
       current: P.currentShip,
       taken: key => twoPlayerMode !== 'off' && other.currentShip === key,
       flying: key => (P.warpState === 'out' ? P.warpNextShip : P.currentShip) === key,
-      fly: key => { if (_SHIP_CONFIGS[key] && key !== P.currentShip) initWarpOut(P, key); },
+      fly: key => { if (_SHIP_CONFIGS[key] && key !== P.currentShip) _flyOrSwitch(P, key); },
     });
   }
   // Sound for the ship's own moments (warps, power down and start-up, the carrier, the gun check, comms, the menus):
@@ -935,7 +935,8 @@
     else if (gunner.flying && !P1.entities.some(e => e.type === 'blocked' && e.y >= 0)) gunner.inputAt += dt;   // nothing to shoot: the clock waits
     const wasFlying = gunner.flying, wasParked = gunner.parked;
     gunner.parked = gunnerMode && windowOpen && (wasFlying || wasParked) && shipPowerState === 'up' && P1.warpState === 'none';
-    gunner.flying = gunnerMode && !windowOpen && shipPowerState === 'up' && P1.warpState === 'none' && t - gunner.inputAt < GUNNER_IDLE_MS;
+    gunner.flying = gunnerMode && !windowOpen && shipPowerState === 'up' && P1.warpState === 'none' && t - gunner.inputAt < GUNNER_IDLE_MS
+      && !(P1.launchAt > 0 && t - P1.launchAt < LAUNCH_BOOST_DUR);   // the launch flies itself
     const tapped = gunner.tapped;
     gunner.tapped = false;
     if (!gunner.flying) { gunner.holdAt = 0; if (wasFlying && !windowOpen) gunner.endedAt = t; return; }
@@ -1978,9 +1979,13 @@
     if (!leaving && stored !== P.currentShip && Ships.get(stored)) { P.currentShip = stored; return; }   // same ship, new id
     const next = twoPlayerMode !== 'off' && (other.currentShip === first || other.warpNextShip === first) ? second : first;
     if (leaving) { P.warpNextShip = next; return; }
+    _flyOrSwitch(P, next);
+  }
+  function _flyOrSwitch(P, next) {
+    if (P.warpState === 'out') { P.warpNextShip = next; return; }
     const onScreen = P === P1 ? shipPowerState === 'up' : twoPlayerMode !== 'off' && _p2ShipVisible;
     if (onScreen && P.blockingEnabled === true && P.warpState === 'none') { initWarpOut(P, next); return; }
-    P.currentShip = next; _storeSet('localStorage', key, next);
+    P.currentShip = next; _storeSet('localStorage', P === P1 ? 'ph_ship' : 'ph_p2_ship', next);
   }
 
   // ── Render ────────────────────────────────────────────────────────
@@ -3951,7 +3956,10 @@
         }
       } catch {}
     };
-    P2.evtSource.onerror = () => {};
+    // The browser retries a dropped connection by itself, but gives up for good on an error page (a proxy while the
+    // server restarts).
+    const src = P2.evtSource;
+    src.onerror = () => { if (src.readyState === 2) setTimeout(() => { if (active && P2.evtSource === src) _openP2Events(); }, 5000); };
   }
 
   async function _init2P(isInitialLoad) {
@@ -4746,7 +4754,9 @@
     if (GUNNER_KEYS[e.code] === 'fire' && !e.repeat) gunner.tapped = true;
     gunner.keys.add(e.code);
   });
-  document.addEventListener('keyup', e => { gunner.keys.delete(e.code); });
+  // While Cmd is held a Mac never says another key was let go, so Cmd lets go of everything.
+  document.addEventListener('keydown', e => { if (e.key === 'Meta') _gunnerRelease(); });
+  document.addEventListener('keyup', e => { if (e.key === 'Meta') _gunnerRelease(); else gunner.keys.delete(e.code); });
   window.addEventListener('blur', _gunnerRelease);
   canvas.addEventListener('pointerdown', e => {
     if (!e.isPrimary) return;
@@ -4845,7 +4855,11 @@
     window.READ_ONLY = !!v.read_only; window.HIDE_CLIENT = !!v.hide_client; window.HIDE_DOMAIN = !!v.hide_domain;
     window.ADMIN = !!v.admin;
     if (window.HIDE_DOMAIN && !wasHidden) { _domainPref = showDomain; showDomain = false; }
-    else if (!window.HIDE_DOMAIN && wasHidden) showDomain = _domainPref;
+    else if (!window.HIDE_DOMAIN && wasHidden) {
+      showDomain = _domainPref;
+      // Ships already on screen only know their domain's stand-in, which would show as its name.
+      for (const P of [P1, P2]) P.queue.length = P.entities.length = 0;
+    }
     if (window.HIDE_CLIENT || window.HIDE_DOMAIN) {
       P1.queue.length = 0; P2.queue.length = 0;
       if (window.HIDE_CLIENT) for (const e of [...P1.entities, ...P2.entities]) e.client = '';
