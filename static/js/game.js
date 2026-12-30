@@ -821,10 +821,11 @@
   const GUNNER_EDGE_MS = 65;   // how gently it meets the edges of its space
   const GUNNER_KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', Space: 'fire' };
   const GUNNER_FLAME_UP_MS = 130, GUNNER_FLAME_DOWN_MS = 320, GUNNER_FLAME_GROW = 1.1;   // the engine flames grow faster than they settle
-  const GUNNER_SHOW_MS = 5000, GUNNER_FADE_MS = 1000;   // how long the power bar and the key hint stay up
+  const GUNNER_SHOW_MS = 5000, GUNNER_EVENT_MS = 3000, GUNNER_SWITCH_MS = 2000;   // how long the key hint, a level or a hit, and an autopilot switch stay up
   const gunner = {
     sats: [], flew: [], savedAt: -Infinity, lights: 0,   // the satellites, each one a save; the ones on their way out
     beamOn: 0, satsAt: 0, beamRank: 0, beamLean: 0, beamLock: 0, enemyAt: -Infinity, drawnAt: 0,
+    flown: false, firstAt: -Infinity, hintEnd: -Infinity, title: 0, bars: 0, note: 0, noteText: '', noteInk: '',   // the top of the screen: what's faded in, and how far
     flying: false, parked: false, flyAt: -Infinity,   // parked: a window is open, and the autopilot covers from where the player left the ship
     boost: 0, inputAt: -Infinity, x: 0, vx: 0, dir: 0, heldMs: 0, y: 0, vy: 0, dirY: 0, heldMsY: 0, firedAt: -Infinity, power: 1, gun: 1, charge: 0, streak: 0, streakAt: -Infinity, streakText: '', holdAt: 0, hurtAt: -Infinity, hurtText: '', upAt: -Infinity, hintAt: -Infinity, endedAt: -Infinity,
     keys: new Set(), tapped: false,   // tapped: a fire key went down since the last frame
@@ -856,9 +857,17 @@
     _gunnerRelease();
     gunner.power = 1; gunner.charge = gunner.streak = 0; gunner.sats.length = 0;
     for (const e of P1.entities) e.aim = 0;
-    gunner.inputAt = gunner.hintAt = gunner.endedAt = gunner.hurtAt = gunner.upAt = gunner.streakAt = -Infinity;
+    gunner.inputAt = gunner.hintAt = gunner.endedAt = gunner.hurtAt = gunner.upAt = gunner.streakAt = gunner.flyAt = gunner.firstAt = -Infinity;
+    gunner.flown = false; gunner.title = gunner.bars = gunner.note = 0; gunner.noteText = '';
     if (on) _gunnerInput();
     _applyGunnerTouch();
+  }
+  // The player takes the ship. The first time brings up the power bars, and keeps the key hint a little longer if it's
+  // still there. After that it's only the autopilot switching off.
+  function _gunnerTook(t) {
+    if (gunner.flown) { gunner.flyAt = t; return; }
+    gunner.flown = true; gunner.firstAt = t;
+    if (t < gunner.hintEnd) gunner.hintEnd = t + GUNNER_SHOW_MS;
   }
   // A drag steers, so the browser mustn't take it as a pan.
   function _applyGunnerTouch() { canvas.style.touchAction = gunnerMode ? 'none' : ''; }
@@ -923,7 +932,7 @@
     const tapped = gunner.tapped;
     gunner.tapped = false;
     if (!gunner.flying) { gunner.holdAt = 0; if (wasFlying && !windowOpen) gunner.endedAt = t; return; }
-    if (!wasFlying) { if (!wasParked) gunner.flyAt = t; gunner.x = P1.shipX; gunner.vx = 0; gunner.dir = 0; gunner.y = P1.shipY; gunner.vy = 0; gunner.dirY = 0; }
+    if (!wasFlying) { if (!wasParked) _gunnerTook(t); gunner.x = P1.shipX; gunner.vx = 0; gunner.dir = 0; gunner.y = P1.shipY; gunner.vy = 0; gunner.dirY = 0; }
     // The longer a key is held the faster the ship goes; turning starts over, and letting go lets it drift to rest.
     // A drag flies the same way: the ship heads for the pointer with its own weight and top speed.
     const dir = gunner.steering ? 0 : _gunnerHeld('right') - _gunnerHeld('left');
@@ -932,8 +941,9 @@
     gunner.heldMsY = dirY === gunner.dirY ? gunner.heldMsY + dt : 0;
     gunner.dir = dir; gunner.dirY = dirY;
     const fromX = gunner.x, fromY = gunner.y;
-    [gunner.x, gunner.vx] = _gunnerThrust(gunner.x, gunner.vx, dir, gunner.heldMs, gunner.goalX, 1, dt);
-    [gunner.y, gunner.vy] = _gunnerThrust(gunner.y, gunner.vy, dirY, gunner.heldMsY, gunner.goalY, GUNNER_RISE, dt);
+    const drive = 1 - 0.5 * P1.idleBlend;   // half speed while the engines are down to a glow in a quiet stretch, back when they are
+    [gunner.x, gunner.vx] = _gunnerThrust(gunner.x, gunner.vx, dir, gunner.heldMs, gunner.goalX, drive, dt);
+    [gunner.y, gunner.vy] = _gunnerThrust(gunner.y, gunner.vy, dirY, gunner.heldMsY, gunner.goalY, GUNNER_RISE * drive, dt);
     // Taking over below the limit (a tall ship on a short screen) eases up to it instead of jumping.
     const [edgeY, edgeVy] = _gunnerEdge(fromY, gunner.y, gunner.vy, _gunnerTopY(), _gunnerBottomY(), dt), easeY = Math.min(gunner.y, P1.shipY - 0.4 * dt);
     [gunner.y, gunner.vy] = easeY > edgeY ? [easeY, 0] : [edgeY, edgeVy];
@@ -1124,38 +1134,44 @@
   function _drawGunner() {
     if (!gunnerMode || !active) return;
     const t = performance.now(), maxW = _gunnerW() - 24, midX = _gunnerW() / 2;
-    _drawGunnerSats(t, Math.min(100, t - gunner.satsAt)); gunner.satsAt = t;   // before the check below, so they fade when blocking is turned off
-    if (shipPowerState !== 'up') return;
-    const line = (text, size, y, color) => { _fitLabelFont(text, maxW, size); ctx.fillStyle = color; ctx.fillText(text, midX, y); };
-    if (gunner.hintAt === -Infinity) gunner.hintAt = t + 6000;   // long enough to outlast the intro
-    // Once the autopilot has it: say so for a few seconds, then leave the screen clean.
-    const since = t - Math.max(gunner.hintAt, gunner.endedAt), a = Math.min(1, Math.max(0, (6000 - since) / 1000));
-    if (!gunner.flying && (a <= 0 || _gunnerWindowOpen())) return;
+    const dt = Math.min(100, t - gunner.satsAt); gunner.satsAt = t;
+    _drawGunnerSats(t, dt);
+    const up = shipPowerState === 'up';
+    if (up && gunner.hintAt === -Infinity) { gunner.hintAt = t; gunner.hintEnd = t + 11000; }   // long enough to outlast the intro
+    // Everything up here fades: the title, the power bars, and one line of text under them. The bars and the text that
+    // came with them leave together, and the key hint shows once.
+    const ease = (v, on, down = 700) => Math.max(0, Math.min(1, v + (on ? dt / 250 : -dt / down)));
+    const shows = up && !_gunnerWindowOpen(), hinting = t < gunner.hintEnd;
+    const eventAt = Math.max(gunner.upAt, gunner.hurtAt, gunner.streakAt), event = gunner.flying && t - eventAt < GUNNER_EVENT_MS;
+    const switchAt = Math.max(gunner.flyAt, gunner.endedAt);
+    let text = '', ink = 'rgba(175,200,238,0.65)';
+    if (event && eventAt >= switchAt) {
+      if (eventAt === gunner.hurtAt) { text = gunner.hurtText; ink = 'rgba(255,90,80,0.95)'; }
+      else if (eventAt === gunner.streakAt) { text = gunner.streakText; ink = gunner.streakInk; }
+      else { text = ['', '', 'DOUBLE SHOT', 'BEAM', shipGuns(P1.currentShip).fire.seeker.length ? 'SEEKERS' : 'FULL POWER'][gunner.power]; ink = GUNNER_INK[gunner.power - 1]; }
+    } else if (t - switchAt < GUNNER_SWITCH_MS) text = gunner.flying ? 'AUTOPILOT OFF' : 'AUTOPILOT ON';
+    else if (hinting) text = _lastPtrType === 'touch' || _coarsePointer.matches ? 'HOLD AND DRAG TO FLY' : 'ARROWS OR WASD: MOVE   SPACE: FIRE';
+    if (gunner.note <= 0 && text) { gunner.noteText = text; gunner.noteInk = ink; }
+    const same = text === gunner.noteText;
+    gunner.note = ease(gunner.note, shows && text && same, text && !same ? 120 : 700);   // quicker when another line is waiting
+    gunner.title = ease(gunner.title, shows && !gunner.flown && hinting, gunner.flown ? 220 : 700);
+    gunner.bars = ease(gunner.bars, shows && gunner.flying && gunner.title < 0.15 && (event || t - gunner.firstAt < GUNNER_SHOW_MS));
+    if (gunner.title + gunner.bars + gunner.note <= 0) return;
+    const line = (words, size, y, color, alpha) => { _fitLabelFont(words, maxW, size); ctx.globalAlpha = alpha; ctx.fillStyle = color; ctx.fillText(words, midX, y); };
     ctx.save();
     ctx.textAlign = 'center';
-    const hint = _lastPtrType === 'touch' || _coarsePointer.matches ? 'HOLD AND DRAG TO FLY' : 'ARROWS OR WASD: MOVE   SPACE: FIRE';
-    if (gunner.flying) {
-      // Gun power: one bar per level, the next one filling as it charges. It shows when the player takes over and when
-      // something happens (a level, a streak, a hit taken), then fades so the sky stays clear.
-      const shown = from => Math.max(0, Math.min(1, (GUNNER_SHOW_MS + GUNNER_FADE_MS - (t - from)) / GUNNER_FADE_MS));
-      const bar = shown(Math.max(gunner.flyAt, gunner.upAt, gunner.hurtAt, gunner.streakAt)), hintA = shown(gunner.flyAt);
-      if (bar <= 0) { ctx.restore(); return; }
-      const INK = GUNNER_INK, bw = 34, gap = 6, bh = 7, y = 24 + safeTop, x0 = midX - (bw * 4 + gap * 3) / 2;
-      const hurt = t - gunner.hurtAt < 1600, up = t - gunner.upAt < 1600;
+    if (gunner.title > 0) line('GUNNER MODE', 12, 34 + safeTop, 'rgba(215,225,248,0.85)', gunner.title);
+    if (gunner.bars > 0) {
+      // Gun power: one bar per level, the next one filling as it charges.
+      const bw = 34, gap = 6, bh = 7, y = 24 + safeTop, x0 = midX - (bw * 4 + gap * 3) / 2, hurt = t - gunner.hurtAt;
       for (let i = 0; i < 4; i++) {
         const x = Math.round(x0 + i * (bw + gap)), fill = i < gunner.power ? 1 : i === gunner.power ? gunner.charge / GUNNER_CHARGE[i - 1] : 0;
-        ctx.globalAlpha = bar; ctx.fillStyle = 'rgba(140,160,190,0.22)'; ctx.fillRect(x, y, bw, bh);
-        ctx.fillStyle = hurt && Math.floor((t - gunner.hurtAt) / 120) % 2 === 0 ? '#ff4040' : INK[gunner.power - 1];
-        ctx.globalAlpha = (i < gunner.power ? 0.95 : 0.5) * bar; ctx.fillRect(x, y, Math.round(bw * fill), bh); ctx.globalAlpha = 1;
+        ctx.globalAlpha = gunner.bars; ctx.fillStyle = 'rgba(140,160,190,0.22)'; ctx.fillRect(x, y, bw, bh);
+        ctx.fillStyle = hurt < 1600 && Math.floor(hurt / 120) % 2 === 0 ? '#ff4040' : GUNNER_INK[gunner.power - 1];
+        ctx.globalAlpha = (i < gunner.power ? 0.95 : 0.5) * gunner.bars; ctx.fillRect(x, y, Math.round(bw * fill), bh);
       }
-      if (hurt) line(gunner.hurtText, 9, 50 + safeTop, 'rgba(255,90,80,0.95)');
-      else if (t - gunner.streakAt < 2200) line(gunner.streakText, 9, 50 + safeTop, gunner.streakInk);
-      else if (up) line(['', '', 'DOUBLE SHOT', 'BEAM', shipGuns(P1.currentShip).fire.seeker.length ? 'SEEKERS' : 'FULL POWER'][gunner.power], 9, 50 + safeTop, INK[gunner.power - 1]);
-      else if (gunner.power === 1 && gunner.charge === 0 && hintA > 0) line(hint, 9, 50 + safeTop, `rgba(175,200,238,${0.65 * hintA})`);
-    } else {
-      line(gunner.endedAt > gunner.hintAt ? 'AUTOPILOT' : 'GUNNER MODE', 12, 34 + safeTop, `rgba(215,225,248,${0.85 * a})`);
-      line(hint, 9, 56 + safeTop, `rgba(175,200,238,${0.65 * a})`);
     }
+    if (gunner.note > 0) line(gunner.noteText, 9, 53 + safeTop, gunner.noteInk, gunner.note);
     ctx.restore();
   }
 
