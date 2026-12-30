@@ -53,7 +53,18 @@
 }
 .set-tab:hover { color: rgba(215, 225, 248, 0.95); }
 .set-tab.on { color: rgba(50, 215, 120, 0.95); }
-.set-tab.on::before { content: "\25B8  "; }
+/* Drawn, not typed: the pixel font has no arrow, and a borrowed one sits low. As tall as its capitals. */
+.set-tab.on::before {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 1em;
+  margin-right: 0.75em;
+  position: relative;
+  top: -1px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
 
 .set-body {
   flex: 1;
