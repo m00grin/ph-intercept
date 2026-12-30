@@ -1,0 +1,58 @@
+# What runs for what changed. tests/run.py reads this file; nothing else decides.
+# Same input (the changed files, their diff, pending upstream signals), same tests.
+#
+# Targets: L0, L1, L2, L3, L3:<provider>, L4, L5, L5:<platform>.
+# L0 and L1 run on every change, whatever matched (they take seconds).
+# A rule matches when any changed file matches one of its globs; `lines` (optional) narrows it
+# to files whose changed lines (added or removed) match the regex, ignoring case.
+# A file no rule matches still gets L0 and L1, and run.py names it, so a new folder never goes unnoticed.
+
+always: [L0, L1]
+
+rules:
+  # Ad-blocker modules: that ad-blocker's real-server tests.
+  - {globs: [core/pihole.py], run: [L3:pihole]}
+  - {globs: [core/adguard.py], run: [L3:adguard]}
+  - {globs: [core/technitium.py], run: [L3:technitium]}
+  - {globs: [core/blocky.py], run: [L3:blocky]}
+  - {globs: [core/telltale.py], run: [L3:telltale]}
+  # Shared plumbing every ad-blocker goes through.
+  - {globs: [app.py, core/providers.py, core/detect.py, core/settings.py, core/config.py, core/scan.py,
+             core/redact.py, core/notice.py, core/multiplayer.py], run: [L3]}
+  - {globs: [core/*.py], run: []}
+
+  # The page.
+  - {globs: ["static/**", templates/*.html, "bg/**"], run: [L2]}
+
+  # The image and what goes into it.
+  - {globs: [Dockerfile, .dockerignore, requirements.txt, requirements.in], run: [L3, L4]}
+
+  # Recipes. L0 checks them all against tests/promises.yaml; these run them for real.
+  - {globs: [compose.yaml, compose.override.yaml, adguard/compose.yaml, technitium/compose.yaml], run: [L4]}
+  - {globs: ["kubernetes/**"], run: [L4]}
+  - {globs: ["casaos/**"], run: []}
+  # Install guides are run word for word by L4 and L5, so a change in one runs its platform.
+  - {globs: [docs/install/podman.md, docs/install/kubernetes.md], run: [L4]}
+  - {globs: [docs/install/incus.md], run: ["L5:incus"]}
+  - {globs: [docs/install/proxmox.md], run: ["L5:proxmox"]}
+  - {globs: [docs/install/nixos.md], run: ["L5:nixos"]}
+  - {globs: [docs/install/truenas.md], run: ["L5:truenas"]}
+  # The README's Quick Start compose is what L4's compose tests and TrueNAS run.
+  - {globs: [README.md, compose.yaml], lines: "image:|BLOCKER_|read_only|cap_drop|healthcheck|deploy:", run: [L4, "L5:truenas"]}
+  - {globs: ["README.md", "docs/**", "*.md"], run: []}
+
+  # Project files the fast suite already covers (Unraid template check, workflows, scripts).
+  - {globs: [".github/**", "scripts/**", setup.cfg, pytest.ini, .gitignore, LICENSE], run: []}
+
+# Signals that aren't file changes. tests/watch.py --bump queues them in tests/runs/pending.json;
+# run.py --changed runs them and clears each one once its target passes.
+upstream:
+  pihole: ["L3:pihole"]
+  adguard: ["L3:adguard"]
+  technitium: ["L3:technitium"]
+  blocky: ["L3:blocky"]
+  telltale: ["L3:telltale"]
+  incus: ["L5:incus"]
+  proxmox: ["L5:proxmox"]
+  nixos: ["L5:nixos"]
+  truenas: ["L5:truenas"]

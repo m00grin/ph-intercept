@@ -1,0 +1,3818 @@
+{
+  "chromium": {
+    "1p_early": {
+      "hash": "e724ca6a6b799de4090ae3b05e7edead91707b2d0748f0de88aa2dd775bda1e1",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 2,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 491.9709748295824,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_intercept_off": {
+      "hash": "c00e9ae38b593dc3e34cd1a6171bbc1c6a529b247b32a3e686ec99724a7ae914",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "present",
+        "crewCount": 0,
+        "entities": 2,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 603.9920257376517,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_intercept_timer": {
+      "hash": "eae498ee8ee7252b46c3b41f167124884956a8b339ee4f8279bd72cadf00f9a9",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": false,
+        "carrierState": "present",
+        "crewCount": 1,
+        "entities": 2,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 603.999896264606,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_late": {
+      "hash": "d02dd44fd5591b757147652a2cb37e412d7ab59e6fca0297dee9210e3117a37b",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.8681875027139,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_bg_flyout": {
+      "hash": "39fa4350fbfa7dbae9d8aad8e58a12238f3cb7dfc876e734ca5669b862bbde3f",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 385
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 423
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 451
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 489
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 517
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 545
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 572
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 110,
+              "x": 82,
+              "y": 638
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 26,
+              "x": 14,
+              "y": 638
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 312,
+          "w": 186,
+          "x": 6,
+          "y": 374
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_settings": {
+      "hash": "92ac95be95ed4216c281647df231d31965aa33bd043c61a004b7715f7e082727",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 385
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 423
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 451
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 489
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 517
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 545
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 572
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 110,
+              "x": 82,
+              "y": 638
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 26,
+              "x": 14,
+              "y": 638
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 312,
+          "w": 186,
+          "x": 6,
+          "y": 374
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_shield": {
+      "hash": "55525e203cb3c9c479a6f9899b9938d74c6fb5d71917b9d331f5ce2410418b56",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 574
+          },
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 600
+          },
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 626
+          },
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 652
+          }
+        ],
+        "shieldMenu": {
+          "h": 120,
+          "w": 150,
+          "x": 45,
+          "y": 566
+        },
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_ship": {
+      "hash": "ec6c7085be52232eedffe98105f04c9f5593e3f8b14bbc86adeb8bf144dd5f67",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_mobile": {
+      "hash": "653b1c16824470d735cb5f28ab17fe73eda57902285e90011fc11fb27dc2cc32",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 532.0578366143588,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_mobile_settings": {
+      "hash": "925aba90f7ed7022cf158fa12bdf8c31e39e7784d72728c3a11170c39b0d9e3a",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 453
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 491
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 519
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 557
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 585
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 613
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 640
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 94,
+              "x": 98,
+              "y": 706
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 26,
+              "x": 14,
+              "y": 706
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 312,
+          "w": 186,
+          "x": 6,
+          "y": 442
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 543.6576513751673,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_rpi": {
+      "hash": "39fff62af6c25fd1e748e658fc4953f7519f0c723c2c464a793257b61c7bb2c6",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 295.45783661435917,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_rpi_ship": {
+      "hash": "3f9a6f3f66f785003eac9245f88222ff844d0e445a50377df59d74b33fa6dbc5",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 307.0576513751673,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_settled": {
+      "hash": "ec1896c5687729718857c5d5b496c9cc1dbee1c68f490932cc62c14d9658591a",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 503.45783661435917,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_wide": {
+      "hash": "1fc424ed2a7a0c1336ecaf23bbdaf740c194c741a0de0247fc19cee6ee799310",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 685.4578366143589,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "2p_both_off": {
+      "hash": "2a09e1c9ce57d7fd8e73bbf373e54efc0a6984364643925fe7e14a5347981522",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "present",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 6800.000000000035,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 518.6968519148201,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 538.9994629837698,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_early": {
+      "hash": "57d8319e0d983e9ac3d87cac764dc99808b0a2ca15156e9562239954e06338b5",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 1,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 515.7342147647959,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 503.2174408693671,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_late": {
+      "hash": "c188b9d24a199ec062a8fd6de52547ceca79f5251e6a373b9a11c2368919c30d",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.9969657915746,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.9880627412069,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_menu_settings": {
+      "hash": "a5038423af2a2582935f3ea99029cc65346a4bf02316b9b726c2ea89548b5269",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.8862314564544,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 292
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 330
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 358
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 396
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 424
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 452
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 479
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 545
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 33,
+              "x": 14,
+              "y": 573
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 340,
+          "w": 186,
+          "x": 6,
+          "y": 281
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.5524089460732,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_menu_ship": {
+      "hash": "7a7c3974faf54475852aac39649df66d3115c0839f456d9ac411bcfa9c1a7d38",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.8862314564544,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.5524089460732,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_mobile": {
+      "hash": "c259c328ca99fab0890721ae69e596920a63835f3f240df16cb1ca422d6b5f3f",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 1,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 548.2192138640291,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 547.1019016451398,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_p1_off": {
+      "hash": "eaf4c5643ac2b1b160afb733945890e9d8d493f1915014910dda580435902a1d",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "present",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.9491548446401,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 538.9981315739611,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_p2_off": {
+      "hash": "4ab3b01148d1dd93a1bbec4b0e87a508d19d5f1bc72651f88d60f4f9570e7de0",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 6800.000000000035,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 518.6968519148201,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.7999637161083,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_settled": {
+      "hash": "719afd829c1c7bcb6cc239e22f1c4611cde123b2039165c926a3f71764ecf64a",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.6192138640291,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 518.5019016451398,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_wide": {
+      "hash": "85c5622e76998edb8dce819b11300fd28ce28fa32a4553fb70dbd077e570849d",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 1,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 701.6192138640291,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 700.5019016451398,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    }
+  },
+  "firefox": {
+    "1p_early": {
+      "hash": "b3abf99679d6657f0f6b795b5bea57df96cab9705711b99f51904d8e31a74d4a",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 2,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 491.9709748295824,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_intercept_off": {
+      "hash": "ac6941baf966bdc3f4d299040f10f7f1ea5286d7f8c0f8fa73cddfd71611295f",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "present",
+        "crewCount": 0,
+        "entities": 2,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 603.9920257376517,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_intercept_timer": {
+      "hash": "68222afbfbbe0962fe57468fba32715a02732177f76e407ee42ea9d028b29fdf",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": false,
+        "carrierState": "present",
+        "crewCount": 1,
+        "entities": 2,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 603.999896264606,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_late": {
+      "hash": "a46833e4f39fe27725ff2e9fb05b157fd3df6929165d213ae448d5dd6a4d7f96",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.8681875027139,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_bg_flyout": {
+      "hash": "944ce47ca3270c46f85090bb69d329f104c9fa2900ba9ed71e3af17029930fff",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 385
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 423
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 451
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 489
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 517
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 545
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 572
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 110,
+              "x": 82,
+              "y": 638
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 26,
+              "x": 14,
+              "y": 638
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 312,
+          "w": 186,
+          "x": 6,
+          "y": 374
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_settings": {
+      "hash": "64dfbdf834f753766a6684f04e9cb12ae08191b47ac61f280534a3bba371bca5",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 385
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 423
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 451
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 489
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 517
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 545
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 572
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 110,
+              "x": 82,
+              "y": 638
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 26,
+              "x": 14,
+              "y": 638
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 312,
+          "w": 186,
+          "x": 6,
+          "y": 374
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_shield": {
+      "hash": "ec0c85945b98e88d958df8af31fd47e0ff255983ca5943a9310b9ea36e29e5d6",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 574
+          },
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 600
+          },
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 626
+          },
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 652
+          }
+        ],
+        "shieldMenu": {
+          "h": 120,
+          "w": 150,
+          "x": 45,
+          "y": 566
+        },
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_ship": {
+      "hash": "bf2b1d8c4a61e73d29cc265ddb6b0106bff57c5e45ac03639133e152a2ec9a85",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_mobile": {
+      "hash": "0ca5499fe9d1210cc474855018b004bafc1b39d4f674357b6ffda1de0baa0639",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 532.0578366143588,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_mobile_settings": {
+      "hash": "728f3cdc2cfd5e73530195ea21a0acd9001c1b92652deb6070e7bd52f429734a",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 453
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 491
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 519
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 557
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 585
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 613
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 640
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 94,
+              "x": 98,
+              "y": 706
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 26,
+              "x": 14,
+              "y": 706
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 312,
+          "w": 186,
+          "x": 6,
+          "y": 442
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 543.6576513751673,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_rpi": {
+      "hash": "975d6da6d74ef65d067cda5f0bf50fb31fa8c58dbd26e3a7554e4e4acb4fefa4",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 295.45783661435917,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_rpi_ship": {
+      "hash": "b5c3bbbba5f1207d48d3a47b155a1379d6ab55b45d65b14c96e90fddf0979a23",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 307.0576513751673,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_settled": {
+      "hash": "a1f3ebdcf92eb42ba483648fc8f08ee3120da2be4cf0e92fe97b9c3b3b34ed4c",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 503.45783661435917,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_wide": {
+      "hash": "b91bef71e18f177ce83ce42344671d56ac0489ba06e83be180be621c3af98fed",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 685.4578366143589,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "2p_both_off": {
+      "hash": "b4a1afe4882b0291a5a99fbd549798491f7d56caa58cd7344bb1790e635c66fd",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "present",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 6800.000000000035,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 518.6968519148201,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 538.9994629837698,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_early": {
+      "hash": "11b0882d9f61c8763a872564ed1fc6d481fb3fe28084ace3aa47c392afa1e556",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 1,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 515.7342147647959,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 503.2174408693671,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_late": {
+      "hash": "77df4f706d737b1eb642f83b8f627156360054e39c3742037013f1b1e6399821",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.9969657915746,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.9880627412069,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_menu_settings": {
+      "hash": "25b7501e2a05705d0bb572d4c3931d809d4ce575fd3045702d099da6ef223c55",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.8862314564544,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 292
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 330
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 358
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 396
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 424
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 452
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 479
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 545
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 33,
+              "x": 14,
+              "y": 573
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 340,
+          "w": 186,
+          "x": 6,
+          "y": 281
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.5524089460732,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_menu_ship": {
+      "hash": "bbfb3e503afb6efcb1e9c2dcb16bb594b3e91e20bb4c6d5f52124886d75bda0a",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.8862314564544,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.5524089460732,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_mobile": {
+      "hash": "1a5a477ede1292d74de8f407445bb1bc6b9f51fc53c0a43da361c52bf3779974",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 1,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 548.2192138640291,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 547.1019016451398,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_p1_off": {
+      "hash": "339cceaaf364c50063285a20f0222deb9cf6b3b248045bf4fc1e418f8d9d9044",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "present",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.9491548446401,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 538.9981315739611,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_p2_off": {
+      "hash": "d9ff04eac0ff92e26dc10987dac26d238a05fb5b136cabaf1b86fa11f9d93cb8",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 6800.000000000035,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 518.6968519148201,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.7999637161083,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_settled": {
+      "hash": "ad9dbbdbd95a5df6e687461f848d21b622e42df2accb0292137162277db32764",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.6192138640291,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 518.5019016451398,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_wide": {
+      "hash": "1b3f22ef6bf345daa0d20264799b33ce20980922a5effdf6cde68da742595415",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 1,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 701.6192138640291,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 700.5019016451398,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    }
+  },
+  "webkit": {
+    "1p_early": {
+      "hash": "c5ca3c7889c9312d667635405bf2ec3a81cb0e3c1e80de2f127ef96ae1e59f9b",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 2,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 491.9709748295824,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_intercept_off": {
+      "hash": "98a92d8a37520272559bd676af34e4486437bbe1c6c9d1d0c2d4a1ff822be2a5",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "present",
+        "crewCount": 0,
+        "entities": 2,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 603.9920257376517,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_intercept_timer": {
+      "hash": "9bb3ca9a7256c7724cbd048704886dca1a0df6e29dc2de7007f33d8e752e1ce7",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": false,
+        "carrierState": "present",
+        "crewCount": 1,
+        "entities": 2,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 603.999896264606,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_late": {
+      "hash": "86b8c995c5555b2f16e2a166571c525cb5af133708b285856c7fb5dd302c0a15",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.8681875027139,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_bg_flyout": {
+      "hash": "81be958d657752e1089b36240c76f9309a2b2d10c8967eec93df721fa50be1c1",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 385
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 423
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 451
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 489
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 517
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 545
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 572
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 110,
+              "x": 82,
+              "y": 638
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 26,
+              "x": 14,
+              "y": 638
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 312,
+          "w": 186,
+          "x": 6,
+          "y": 374
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_settings": {
+      "hash": "89ff47525b8b0eb875b0fe7a3e20afa26d86b4935429243cfba3cf382756613f",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 385
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 423
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 451
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 489
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 517
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 545
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 572
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 600
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 110,
+              "x": 82,
+              "y": 638
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 26,
+              "x": 14,
+              "y": 638
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 312,
+          "w": 186,
+          "x": 6,
+          "y": 374
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_shield": {
+      "hash": "068bb5a8fdafd4a3286b88869fc65c6ff838b6beb722ef3df1e318502869693e",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 574
+          },
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 600
+          },
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 626
+          },
+          {
+            "h": 26,
+            "w": 150,
+            "x": 45,
+            "y": 652
+          }
+        ],
+        "shieldMenu": {
+          "h": 120,
+          "w": 150,
+          "x": 45,
+          "y": 566
+        },
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_menu_ship": {
+      "hash": "9aa125c3caf8d1d3d28a8247e11fb9c3ac7078156013d5a90eea15465b5b5b64",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 515.0576513751674,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_mobile": {
+      "hash": "7774b98ab86a88cbebd5a97cfbca26825086e1dde2344317a931d1d976bd74b4",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 532.0578366143588,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_mobile_settings": {
+      "hash": "03e835fb39c4e48b27a4214881f91e8deb3764ff1cad8ff79ef470290354fa62",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 453
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 491
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 519
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 557
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 585
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 613
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 640
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 668
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 94,
+              "x": 98,
+              "y": 706
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 26,
+              "x": 14,
+              "y": 706
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 312,
+          "w": 186,
+          "x": 6,
+          "y": 442
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 543.6576513751673,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_rpi": {
+      "hash": "e5a3661e2b33cf59a3dd23bc89ad10cf76f2cfcfa874f4061e1206921c8f33cd",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 295.45783661435917,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_rpi_ship": {
+      "hash": "23c87163056656dfe4a2900ac1432f0b8c6b44d04e0044496530b3a118dd3de1",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 307.0576513751673,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_settled": {
+      "hash": "d74f59034a3c3a2e9c011e2ea1ff6d34a2d2d5a26fb8ef2e5745f3242dbccbe3",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 503.45783661435917,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "1p_wide": {
+      "hash": "67765ab0cdca1c064597ca5f649eeb602db6a309131f0042f04c2c6ae464bbf5",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": null,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": -300,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 685.4578366143589,
+        "startupAt": 0,
+        "twoPlayerMode": "off"
+      }
+    },
+    "2p_both_off": {
+      "hash": "15a727571a4773dfd89892d63d4a5d0ae157bc2eac3af4c5c6a73aab8273e7e5",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "present",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 6800.000000000035,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 518.6968519148201,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 538.9994629837698,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_early": {
+      "hash": "d985f42c9bc90c98ff56f2ec4dca2663fb051bd2c16d8ee0ba385ca805ea5b96",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 1,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 515.7342147647959,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 503.2174408693671,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_late": {
+      "hash": "00637e5c489e03b726372a30d0e183eff7748e923b9c6a6d7ac02ecf99efc9d4",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.9969657915746,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.9880627412069,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_menu_settings": {
+      "hash": "d47b5b186ab79bc52b3b600b4f4f0d31a65452f4b5d60d50d4d02b57f93fca4d",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.8862314564544,
+        "p2StartupAt": 0,
+        "settingsItems": [
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 292
+            },
+            "key": "friendlies",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 330
+            },
+            "key": "client",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 358
+            },
+            "key": "domain",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 396
+            },
+            "key": "crt",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 424
+            },
+            "key": "autohide",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 26,
+              "w": 44,
+              "x": 140,
+              "y": 452
+            },
+            "key": "gunner",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 479
+            },
+            "key": "bg-mode",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 22.5,
+              "x": 138,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": 0
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 11,
+              "x": 160.5,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": 1
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 20.5,
+              "x": 171.5,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": 2
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 507
+            },
+            "key": "read-time",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 28,
+              "w": 186,
+              "x": 6,
+              "y": 545
+            },
+            "key": "settings",
+            "level": null
+          },
+          {
+            "hitbox": {
+              "h": 38,
+              "w": 33,
+              "x": 14,
+              "y": 573
+            },
+            "key": "pihole-link",
+            "level": null
+          }
+        ],
+        "settingsMenu": {
+          "h": 340,
+          "w": 186,
+          "x": 6,
+          "y": 281
+        },
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.5524089460732,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_menu_ship": {
+      "hash": "cb169f3ae3fe7303c011595a6405ea0da325e6af28d21f3aca85d52b0c899fc0",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.8862314564544,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.5524089460732,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_mobile": {
+      "hash": "c77982a5efc6da59c1129c451582e80f78e7a7dbb765d5474bfdcc68aa489f15",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 1,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 548.2192138640291,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 547.1019016451398,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_p1_off": {
+      "hash": "b9362b736a2f404bb0558c522948fbcbd6f0055e95970ac6115b304c42973bfe",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "present",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.9491548446401,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "down",
+        "shipY": 538.9981315739611,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_p2_off": {
+      "hash": "ec298d6182beec468f752b6b374237fc4d552e72bbd8083b57bd371463d2568a",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 0,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 6800.000000000035,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 518.6968519148201,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 519.7999637161083,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_settled": {
+      "hash": "562e40416d54d55368748b7d903438a8499db5978b1164e3af59f299d022b5a0",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 0,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 519.6192138640291,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 518.5019016451398,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    },
+    "2p_wide": {
+      "hash": "48aebef288838a54bbcc5f8590f5f0d9509e05b4d093d118042dcf2c0555cab5",
+      "state": {
+        "blockingCmdExpected": null,
+        "blockingEnabled": true,
+        "carrierState": "none",
+        "crewCount": 0,
+        "entities": 1,
+        "launchAt": 0,
+        "p2BlockingEnabled": true,
+        "p2CmdExpected": null,
+        "p2CrewCount": 0,
+        "p2Entities": 1,
+        "p2LaunchAt": 0,
+        "p2PowerdownAt": 0,
+        "p2ShieldItems": [],
+        "p2ShieldMenu": null,
+        "p2ShipY": 701.6192138640291,
+        "p2StartupAt": 0,
+        "settingsItems": [],
+        "settingsMenu": null,
+        "shieldItems": [],
+        "shieldMenu": null,
+        "shipPowerState": "up",
+        "shipY": 700.5019016451398,
+        "startupAt": 0,
+        "twoPlayerMode": "local"
+      }
+    }
+  }
+}

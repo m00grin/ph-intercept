@@ -1,0 +1,34 @@
+{
+  "_about": "Platform versions L5 last passed on. Ad-blocker versions live in tests/l3/versions.json. Updated by tests/watch.py --bump after a rebuild and a green run. tests/test_version_claims.py holds the docs to this file.",
+  "incus": "7.7",
+  "proxmox": "9.3",
+  "nixos": "26.11",
+  "truenas": "25.10.8",
+  "_pinned": {
+    "_about": "L4 platforms watch.py doesn't track. Podman is Debian 13's package in the L4 VM (test_l4 checks it); Kubernetes is K3S in tests/l4/provision.sh (test_version_claims checks it).",
+    "podman": "5.4",
+    "kubernetes": "1.37"
+  },
+  "_thresholds": {
+    "_about": "Version thresholds the docs state (a floor, or where behavior changes). These come from upstream source or release notes, not from a run, so each carries its reason. Docs may name only these, the tested versions, and versions.json's oldest and newest.",
+    "incus": {
+      "6.8": "storage_initial_owner API extension, needed for initial.uid on volumes"
+    },
+    "proxmox": {
+      "9.1": "first release with OCI container templates"
+    },
+    "nixos": {
+      "22.05": "virtualisation.oci-containers.backend defaults to podman from this stateVersion"
+    },
+    "podman": {
+      "6.0": "podman-restart.service picks up unless-stopped from here; before it, only always"
+    },
+    "kubernetes": {
+      "1.36": "floor the hostUsers: false section names, per Kubernetes' user namespaces docs"
+    },
+    "blocky": {
+      "0.32": "first release with the statistics setting",
+      "0.31": "last release without it (strict config parsing)"
+    }
+  }
+}

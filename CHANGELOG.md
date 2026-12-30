@@ -4,6 +4,27 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
+## [2.0.0] - 2026-12-30
+
+2.0 is about hearing your network, making it yours, and taking the controls.
+
+### Added
+
+- **Sound** -- music and effects made live from your DNS traffic, on models of three old sound chips. Pick a mood: Nebula (PlayStation), Deep space (PlayStation 2), or Crystal (Nintendo 64). Off until you turn it on, and nothing is downloaded for it until then. See [Sound](docs/using.md#sound).
+- **The hangar** -- draw your own ships dot by dot, with guns, engines, and lines to say, then fly them. Keeps up to 12, and ships can be exported and imported as files. It started from [@Conargle](https://github.com/Conargle)'s [ship creator](https://github.com/Conargle/ph-intercept-ship-creator). See [The hangar](docs/using.md#the-hangar).
+- **Gunner mode** -- fly the ship and shoot the blocked queries yourself. Off by default, and not on phones or tablets yet. By [@Harsh-741-hash](https://github.com/Harsh-741-hash). See [Gunner mode](docs/using.md#gunner-mode). ([#66](https://github.com/m00grin/ph-intercept/issues/66), [#78](https://github.com/m00grin/ph-intercept/pull/78))
+- **Arwing** -- an eighth ship to pick from, drawn by Andrew Sprague.
+- **`ADMIN_KEY`** -- type your key once in a browser to get past `READ_ONLY`, `HIDE_CLIENT`, and `HIDE_DOMAIN` there. Everyone else stays as set. See [Optional settings](README.md#optional). ([#68](https://github.com/m00grin/ph-intercept/issues/68))
+- **Settings window** -- sound, 2-player, and the admin key in one place, with the version at the bottom.
+- **Tests in the repo** -- the whole suite, about 3,000 tests. See [how it's tested](docs/testing.md).
+
+### Changed
+
+- **Scans** -- the reply time is your upstream server's alone, and the share answered from cache has its own line.
+- **Ship selector on short screens** -- it shrinks to fit, so every ship can be picked on a phone held sideways.
+
+---
+
 ## [1.8.0] - 2026-12-26
 
 ### Added

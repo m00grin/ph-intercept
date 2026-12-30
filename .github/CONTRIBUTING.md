@@ -49,7 +49,7 @@ Open http://127.0.0.1:8000. Add `LOG_LEVEL=debug` to see what it's doing.
 ## Review and CI
 
 - Workflows in this repo don't run on pull requests from forks, and runs from outside contributors need approval, which isn't given. Your PR won't show any checks; that's expected.
-- I review every PR myself and run the full test suite locally before merging. CI runs after the merge, on `develop`.
+- I review every PR myself and run the full [test suite](../docs/testing.md) on my own machine before merging. To run the quick part yourself, see [Running it](../docs/testing.md#running-it). CI runs after the merge, on `develop`.
 - I'm the only person who merges. I may push small fixups to your branch or ask for changes; either way you keep the credit.
 
 ## License

@@ -1,0 +1,8 @@
+# Made by the runs, or too big to keep here
+runs/
+__pycache__/
+fuzz/.pythons/
+fuzz/.uvtool/
+fuzz/.venv314/
+fuzz/corpus/
+fuzz/crashes/
