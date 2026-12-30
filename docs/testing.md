@@ -31,7 +31,7 @@ python3 -m venv .venv
 .venv/bin/python -m pytest tests -n auto -p no:playwright -o addopts= --ignore-glob='tests/test_browser*' --ignore=tests/l3 --ignore=tests/l4 --ignore=tests/l5
 ```
 
-`tests/run.py` runs everything else. It needs Linux with systemd, Docker, and KVM, and a release run takes a few hours.
+`tests/run.py` runs everything else. It needs Linux with systemd, Docker, and KVM, and a release run takes about an hour and a half.
 
 ---
 
