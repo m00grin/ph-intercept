@@ -836,6 +836,8 @@
   // What the sound needs to know about a shot: the gun it came from, how long the trigger has been held, and the time to the next one.
   const _gunnerShot = () => ({ gunner: gunner.gun, held: gunner.holdAt ? performance.now() - gunner.holdAt : 0, gap: GUNNER_COOLDOWN[gunner.power - 1] });
   const _gunnerW = () => twoPlayerMode !== 'off' ? W / 2 : W;
+  // How far right the ship may go. With two players its wing stops at the line: the other half is the other ad-blocker's.
+  const _gunnerMaxX = () => twoPlayerMode !== 'off' ? W / 2 - Math.max(40, bmpW(_SHIP_CONFIGS[P1.currentShip].bmp) * PX / 2 * shipEggScale + 6) : W - 40;
 
   function _gunnerInput() {
     gunner.inputAt = performance.now();
@@ -867,7 +869,7 @@
   // A finger moves the ship by a little more than it moves, wherever it is on the
   // screen, so a thumb never has to sit on the ship. At the edges the grip slides, so turning back is instant.
   function _gunnerSteer(clientX, clientY) {
-    const d = gunner.drag, lo = 40, hi = _gunnerW() - 40;
+    const d = gunner.drag, lo = 40, hi = _gunnerMaxX();
     gunner.goalX += (clientX - d.lastX) * 1.3;
     gunner.goalX = Math.max(lo, Math.min(hi, gunner.goalX));
     gunner.goalY = Math.max(_gunnerTopY(), Math.min(_gunnerBottomY(), gunner.goalY + (clientY - d.lastY) * 1.3));
@@ -919,7 +921,7 @@
     // Taking over below the limit (a tall ship on a short screen) eases up to it instead of jumping.
     const y = Math.max(_gunnerTopY(), Math.min(_gunnerBottomY(), gunner.y), Math.min(gunner.y, P1.shipY - 0.4 * dt));
     if (y !== gunner.y) { gunner.y = y; gunner.vy = 0; }
-    const x = Math.max(40, Math.min(_gunnerW() - 40, gunner.x));
+    const x = Math.max(40, Math.min(_gunnerMaxX(), gunner.x));
     if (x !== gunner.x) { gunner.x = x; gunner.vx = 0; }
     const holding = gunner.steering || _gunnerHeld('fire');
     gunner.holdAt = holding ? gunner.holdAt || t : 0;
