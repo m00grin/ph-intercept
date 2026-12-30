@@ -751,7 +751,13 @@ async def pihole2_scan(request: Request) -> JSONResponse:
 
 
 async def ships_list(request: Request) -> JSONResponse:
-    return JSONResponse({**custom_ships.summary(), "read_only": _admin.view(_admin.is_admin(request.cookies))["read_only"]})
+    try:
+        listing = custom_ships.summary()
+    except OSError:
+        # An error, not an empty list: a browser must never take this for "your ships are gone".
+        logger.exception("Hangar: could not read %s", custom_ships.SHIPS_FILE)
+        return JSONResponse({"error": "could not read the hangar"}, status_code=503)
+    return JSONResponse({**listing, "read_only": _admin.view(_admin.is_admin(request.cookies))["read_only"]})
 
 
 async def ships_versions(request: Request) -> JSONResponse:
@@ -759,6 +765,8 @@ async def ships_versions(request: Request) -> JSONResponse:
         found = custom_ships.versions(request.query_params.get("id"))
     except custom_ships.ShipError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "could not read the hangar"}, status_code=503)
     if found is None:
         return JSONResponse({"error": "no such ship"}, status_code=404)
     return JSONResponse({"versions": found})
@@ -846,14 +854,14 @@ async def admin_unlock(request: Request) -> JSONResponse:
         return JSONResponse({"error": "wrong key"}, status_code=403)
     response = JSONResponse({"admin": True, **_admin.view(True)})
     response.set_cookie(_admin.COOKIE, token, max_age=_admin.COOKIE_MAX_AGE, path="/", httponly=True,
-                        samesite="strict", secure=request.url.scheme == "https")
+                        samesite="lax", secure=request.url.scheme == "https")
     return response
 
 
 async def admin_lock(request: Request) -> JSONResponse:
     response = JSONResponse({"admin": False, **_admin.view(False)})
     if _admin.ENABLED:
-        response.delete_cookie(_admin.COOKIE, path="/", httponly=True, samesite="strict",
+        response.delete_cookie(_admin.COOKIE, path="/", httponly=True, samesite="lax",
                                secure=request.url.scheme == "https")
     return response
 

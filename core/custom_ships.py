@@ -26,6 +26,7 @@ import logging
 import os
 import re
 import secrets
+import shutil
 import time
 from pathlib import Path
 
@@ -193,6 +194,10 @@ def validate(raw) -> dict:
             "quotes": quotes, "savedAt": saved_at}
     if blast is not None:
         ship["blast"] = blast
+    try:
+        json.dumps(ship, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError as exc:        # half an emoji: it could be stored, then never sent
+        raise ShipError("the text holds a broken character") from exc
     return ship
 
 
@@ -207,18 +212,21 @@ def _clean_list(items, what: str) -> list[dict]:
 
 
 def _read() -> dict:
-    """The whole hangar. A missing or damaged file reads as empty, never as an error."""
+    """The whole hangar. A missing file is an empty hangar, and so is a damaged one, but then "damaged" is set and
+    the next write keeps the old file (_set_aside). A file that is there but can't be read right now raises
+    OSError: treating that as empty would let the next save replace every ship."""
     empty = {"ships": [], "versions": {}, "trash": []}
     try:
         data = json.loads(SHIPS_FILE.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+        if not isinstance(data, dict):
+            raise ValueError("not a hangar")
+    except (FileNotFoundError, NotADirectoryError):
         return empty
-    except Exception as exc:
-        logger.warning("Hangar: could not read %s (%s); showing no ships", SHIPS_FILE, exc)
-        return empty
-    if not isinstance(data, dict):
-        return empty
+    except (ValueError, RecursionError) as exc:
+        logger.warning("Hangar: %s is damaged (%s); showing no ships", SHIPS_FILE, exc)
+        return {**empty, "damaged": True}
     ships = _clean_list(data.get("ships"), "ship")[:MAX_SHIPS]
+    damaged = isinstance(data.get("ships"), list) and len(ships) < len(data["ships"])
     versions = {}
     raw_versions = data.get("versions")
     for ship_id, items in (raw_versions.items() if isinstance(raw_versions, dict) else []):
@@ -232,7 +240,7 @@ def _read() -> dict:
             ship = _clean_list([t.get("ship")], "trashed ship")
             if ship:
                 trash.append({"ship": ship[0], "deletedAt": t["deletedAt"]})
-    return {"ships": ships, "versions": versions, "trash": _prune_trash(trash)}
+    return {"ships": ships, "versions": versions, "trash": _prune_trash(trash), "damaged": damaged}
 
 
 def _prune_trash(trash: list[dict]) -> list[dict]:
@@ -240,12 +248,29 @@ def _prune_trash(trash: list[dict]) -> list[dict]:
     return [t for t in trash if t["deletedAt"] >= cutoff][-MAX_TRASH:]
 
 
+def _set_aside() -> None:
+    """Keep a copy of a file with something unreadable in it before it's replaced."""
+    kept = SHIPS_FILE.with_name(f"{SHIPS_FILE.name}.damaged-{int(_now())}")
+    shutil.copyfile(SHIPS_FILE, kept)
+    logger.warning("Hangar: the damaged file is kept as %s", kept)
+
+
 def _write(state: dict) -> None:
     SHIPS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    if state.get("damaged"):
+        _set_aside()
+    here = {s["id"] for s in state["ships"]} | {t["ship"]["id"] for t in state["trash"]}
     tmp = SHIPS_FILE.with_name(SHIPS_FILE.name + ".tmp")
-    payload = {"version": 2, "ships": state["ships"], "versions": state["versions"], "trash": state["trash"]}
-    tmp.write_text(json.dumps(payload, indent=1), encoding="utf-8")
-    tmp.chmod(0o600)
+    payload = {"version": 2, "ships": state["ships"], "versions": {k: v for k, v in state["versions"].items() if k in here},
+               "trash": state["trash"]}
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(json.dumps(payload, indent=1))
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        tmp.chmod(0o600)
+    except OSError:
+        pass                             # some network and USB drives have no permissions to set
     os.replace(tmp, SHIPS_FILE)          # atomic: a crash never leaves half a file
 
 
@@ -258,8 +283,12 @@ def writable() -> bool:
 
 
 def load() -> list[dict]:
-    """The ships in the hangar, in hangar order."""
-    return _read()["ships"]
+    """The ships in the hangar, in hangar order. The page loads without them if the file can't be read."""
+    try:
+        return _read()["ships"]
+    except OSError as exc:
+        logger.warning("Hangar: could not read %s (%s); showing no ships", SHIPS_FILE, exc)
+        return []
 
 
 def summary() -> dict:

@@ -37,6 +37,8 @@ def resolve(raw: str, admin: bool = False) -> str | None:
     raw = (raw or "").strip()
     if HIDE_DOMAIN and not admin:
         return real_domain(raw) if _TOKEN_RE.match(raw) else None
+    if HIDE_DOMAIN and _TOKEN_RE.match(raw):
+        return real_domain(raw) or raw      # unlocked while a ship named by its token was still on screen
     return raw if _DOMAIN_RE.match(raw) else None
 
 

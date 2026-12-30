@@ -121,6 +121,9 @@ def _read_secret(name: str, path: str, notes: list[str]) -> str | None:
     except OSError as exc:
         notes.append(f"{name}_FILE: could not read {path.strip()} ({exc.strerror or exc})")
         return None
+    except UnicodeDecodeError:
+        notes.append(f"{name}_FILE: {path.strip()} isn't text. Use one made of plain characters")
+        return None
 
 
 @dataclass
