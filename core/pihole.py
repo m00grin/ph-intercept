@@ -9,11 +9,11 @@ import httpx
 from .config import (
     p2_name, p2_name_cap,
     PIHOLE_BASE, PIHOLE_PASSWORD, PIHOLE2_URL, PIHOLE2_PASSWORD,
-    HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
+    P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
 from .notice import clear, unreachable, warn_once
 from .settings import display_url
-from .redact import public_domain
+from .fanout import send
 
 logger = logging.getLogger("ph-intercept")
 
@@ -245,16 +245,7 @@ async def trigger_p2_gravity_update(http_client: httpx.AsyncClient) -> dict:
 
 
 async def _broadcast(events: list[dict]) -> None:
-    if not events or not _pihole_ws_clients:
-        return
-    payload = json.dumps(events)
-    for q in list(_pihole_ws_clients):
-        try:
-            q.put_nowait(payload)
-        except asyncio.QueueFull:
-            q.get_nowait()   # full: make room, so the close sentinel always lands
-            q.put_nowait(None)
-            _pihole_ws_clients.discard(q)
+    send(_pihole_ws_clients, events)
 
 
 def add_ws_client(q: asyncio.Queue) -> None:
@@ -348,10 +339,10 @@ async def query_poller(http_client: httpx.AsyncClient) -> None:
                 else:
                     source = "blocked"
                 events.append({
-                    "domain": public_domain(domain),
+                    "domain": domain,
                     "status": "blocked" if is_blocked else "allowed",
                     "source": source,
-                    "client": "" if HIDE_CLIENT else client_label,
+                    "client": client_label,
                 })
             await _broadcast(events)
 
@@ -444,16 +435,7 @@ async def get_p2_pihole_stats(http_client: httpx.AsyncClient) -> dict | None:
 
 
 async def _p2_broadcast(events: list[dict]) -> None:
-    if not events or not _p2_pihole_ws_clients:
-        return
-    payload = json.dumps(events)
-    for q in list(_p2_pihole_ws_clients):
-        try:
-            q.put_nowait(payload)
-        except asyncio.QueueFull:
-            q.get_nowait()   # full: make room, so the close sentinel always lands
-            q.put_nowait(None)
-            _p2_pihole_ws_clients.discard(q)
+    send(_p2_pihole_ws_clients, events)
 
 
 def add_p2_ws_client(q: asyncio.Queue) -> None:
@@ -534,10 +516,10 @@ async def query_p2_poller(http_client: httpx.AsyncClient) -> None:
                 else:
                     source = "blocked"
                 events.append({
-                    "domain": public_domain(domain),
+                    "domain": domain,
                     "status": "blocked" if is_blocked else "allowed",
                     "source": source,
-                    "client": "" if HIDE_CLIENT else client_label,
+                    "client": client_label,
                 })
             await _p2_broadcast(events)
 

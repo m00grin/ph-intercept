@@ -4,6 +4,28 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
+## [2.0.0] - 2026-12-30
+
+Hear your network, draw your own ships, and fly them yourself.
+
+### Added
+
+- **Sound** -- your DNS traffic, played live as music on working models of three consoles' sound hardware, down to the sample compression and reverb. Friendlies play the background music, and baddies are the sound effects. No recordings: every instrument is synthesized from scratch in your browser. Pick a mood: Nebula (two PlayStation SPUs), Deep space (the PlayStation 2's SPU2), or Crystal (the Nintendo 64's RSP). Off until you turn it on, and nothing is downloaded for it until then. See [Sound](docs/using.md#sound).
+- **The hangar** -- draw your own ships, add guns and engines, name them, and use them to defend your network. Keep up to 12, with options to export and import them as files. It started from [@Conargle](https://github.com/Conargle)'s [ship creator](https://github.com/Conargle/ph-intercept-ship-creator). See [The hangar](docs/using.md#the-hangar).
+- **Gunner mode** -- fly the ship and shoot the blocked queries yourself. Off by default (not on phones or tablets yet). Thanks to [@Harsh-741-hash](https://github.com/Harsh-741-hash) for the PR that got it started. See [Gunner mode](docs/using.md#gunner-mode). ([#66](https://github.com/m00grin/ph-intercept/issues/66), [#78](https://github.com/m00grin/ph-intercept/pull/78))
+- **Arwing** -- the ship from Star Fox, drawn by [@andrewmsprague](https://github.com/andrewmsprague). Try it with the Crystal mood and its Star Fox 64 reverb.
+- **`ADMIN_KEY`** -- type your key once in a browser to get past `READ_ONLY`, `HIDE_CLIENT`, and `HIDE_DOMAIN` there. Everyone else stays as set. See [Optional settings](README.md#optional). ([#68](https://github.com/m00grin/ph-intercept/issues/68))
+- **Settings window** -- sound, 2-player, and the admin key in one place, with the version at the bottom.
+- **Tests in the repo** -- the whole suite, about 3,000 tests. See [how it's tested](docs/testing.md).
+
+### Changed
+
+- **Scans** -- the reply time is your upstream server's alone, and the share answered from cache has its own line.
+- **Ship selector on short screens** -- it shrinks to fit, so every ship can be picked on a phone held sideways.
+- **Dependency bump** -- `anyio` 4.16.0 -> 4.17.0.
+
+---
+
 ## [1.8.0] - 2026-12-26
 
 ### Added

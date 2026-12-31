@@ -20,10 +20,10 @@ import httpx
 from .config import (
     p2_name, p2_name_cap,
     TELLTALE_BASE, TELLTALE_TOKEN, TELLTALE2_BASE, TELLTALE2_TOKEN,
-    HIDE_CLIENT, P2_PLACEHOLDER, env_prefix, ignore_patterns,
+    P2_PLACEHOLDER, env_prefix, ignore_patterns,
 )
 from .notice import clear, unreachable, warn_once
-from .redact import public_domain
+from .fanout import send
 from .settings import display_url
 
 logger = logging.getLogger("ph-intercept")
@@ -255,10 +255,10 @@ def _row_to_event(row: dict, inst: _Instance | None = None) -> dict | None:
         return None
     source = _source(status)
     return {
-        "domain": public_domain(domain),
+        "domain": domain,
         "status": "blocked" if source == "blocked" else "allowed",
         "source": source,
-        "client": "" if HIDE_CLIENT else label,
+        "client": label,
     }
 
 
@@ -338,26 +338,13 @@ async def _stream(http_client: httpx.AsyncClient, inst: _Instance) -> bool:
         return False
 
 
-async def _broadcast(inst: _Instance, events: list[dict]) -> None:
-    if not events or not inst.ws_clients:
-        return
-    payload = json.dumps(events)
-    for q in list(inst.ws_clients):
-        try:
-            q.put_nowait(payload)
-        except asyncio.QueueFull:
-            q.get_nowait()   # full: make room, so the close sentinel always lands
-            q.put_nowait(None)
-            inst.ws_clients.discard(q)
-
-
 async def _flush_loop(inst: _Instance) -> None:
     while True:
         await asyncio.sleep(_FLUSH_S)
         if inst.pending:
             batch, inst.pending = inst.pending[-_BURST:], []
             try:
-                await _broadcast(inst, batch)
+                send(inst.ws_clients, batch)
             except Exception:
                 logger.debug("TelltaleDNS broadcast error", exc_info=True)
 

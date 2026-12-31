@@ -24,16 +24,20 @@ from starlette.templating import Jinja2Templates
 
 from core.config import (
     BG_MODE, BG_IMAGE, PROVIDER, READ_ONLY, RETURN_URL, SKY_PRESET, SKY_PRESETS,
-    HIDE_CLIENT, HIDE_DOMAIN, SIDE1, SIDE2, RESOLVED, DASHBOARD_OVERRIDE,
+    SIDE1, SIDE2, RESOLVED, DASHBOARD_OVERRIDE,
     TWO_PLAYER_LOCAL_CONFIGURED, TWO_PLAYER_ENABLED, P2_DASHBOARD, P2_VERIFY_SSL,
 )
+from core import admin as _admin
 from core import banner as _banner
 from core import config as _config
 from core import settings as _settings
+from core import custom_ships
 from core.detect import identify
+from core.fanout import ADMIN_QUEUES
 from core.multiplayer import get_status as mp_status, set_mode as mp_set_mode
 from core.providers import Slot, p2_config_error, surface
-from core.scan import scan as run_scan
+from core.scan import scan as run_scan, view as scan_view
+from core.version import VERSION
 
 logger = logging.getLogger("ph-intercept")
 _COLOR = _banner.COLOR
@@ -445,6 +449,10 @@ class _GzipStaticFiles(StaticFiles):
         return Response(hit[1], headers=headers)
 
 
+# POSTs READ_ONLY still lets through: checking a ship file (writes nothing) and the ADMIN_KEY unlock.
+_READ_ONLY_POST_ALLOWED = ("/api/ships/check", "/api/admin/unlock", "/api/admin/lock")
+
+
 class ResponseHeaderMiddleware:
     """Refuses unsafe writes and adds the security and cache headers. Plain ASGI rather than
     BaseHTTPMiddleware, which costs every request and every live-event chunk an extra task and
@@ -478,8 +486,10 @@ class ResponseHeaderMiddleware:
 
         if _is_cross_site_write(request):
             response = JSONResponse({"error": "cross-site request refused"}, status_code=403)
-        elif READ_ONLY and request.method == "POST":
-            # Every POST route changes the ad-blocker or the 2-player mode.
+        elif (READ_ONLY and request.method == "POST" and path not in _READ_ONLY_POST_ALLOWED
+              and not _admin.is_admin(request.cookies)):
+            # Every other POST route changes the ad-blocker, the 2-player mode, or the hangar.
+            # A browser unlocked with ADMIN_KEY is let through.
             response = JSONResponse({"error": "read-only mode"}, status_code=403)
         elif _too_big(request):
             response = JSONResponse({"error": "request body too large"}, status_code=413)
@@ -507,6 +517,8 @@ async def index(request: Request) -> HTMLResponse:
     preset = SKY_PRESETS.get(SKY_PRESET, SKY_PRESETS["summer_triangle"])
     await _await_settled(_P1)
     await _await_settled(_P2)
+    admin = _admin.is_admin(request.cookies)
+    held = _admin.view(admin)
     return templates.TemplateResponse(request, "index.html", {
         "bg_mode": BG_MODE,
         "provider": _side_provider(1),
@@ -514,9 +526,13 @@ async def index(request: Request) -> HTMLResponse:
         "pihole_dashboard": _DASHBOARD,
         "p2_dashboard": _P2_DASHBOARD,
         "two_player_enabled": TWO_PLAYER_ENABLED,
-        "read_only": READ_ONLY,
-        "hide_client": HIDE_CLIENT,
-        "hide_domain": HIDE_DOMAIN,
+        "read_only": held["read_only"],
+        "hide_client": held["hide_client"],
+        "hide_domain": held["hide_domain"],
+        "admin_enabled": _admin.ENABLED,
+        "admin": admin,
+        "custom_ships": custom_ships.load(),
+        "app_version": VERSION,
         "bg_config": {
             "bg_mode": BG_MODE,
             "bg_image": BG_IMAGE,
@@ -552,8 +568,36 @@ def _stats_payload(data: dict) -> dict:
             for k in _STAT_KEYS}
 
 
+_STATS_FRESH = 0.75   # seconds; tabs poll once a second, so one tab still reads every time
+_stats_share = {1: {"at": 0.0, "data": None, "task": None}, 2: {"at": 0.0, "data": None, "task": None}}
+
+
+async def _shared_stats(slot: int, fetch):
+    """One ad-blocker read serves every tab asking within _STATS_FRESH of it, and tabs asking while
+    a read is under way wait for that read. With several tabs open (or a wall display plus a phone)
+    the ad-blocker and the server see one read a second instead of one per tab."""
+    s = _stats_share[slot]
+    if s["task"] is None:
+        if time.monotonic() - s["at"] < _STATS_FRESH:
+            return s["data"]
+        task = asyncio.ensure_future(fetch())
+
+        def done(t, s=s):
+            if s["task"] is t:
+                s["task"], s["at"] = None, time.monotonic()
+                s["data"] = None if t.cancelled() or t.exception() else t.result()
+        s["task"] = task
+        task.add_done_callback(done)
+    return await asyncio.shield(s["task"])
+
+
+def _stats_changed(slot: int) -> None:
+    """After a toggle or a gravity update the next read must be new, not one already under way."""
+    _stats_share[slot].update(at=0.0, task=None)
+
+
 async def pihole_stats(_request: Request) -> JSONResponse:
-    data = await get_stats(_http_client)
+    data = await _shared_stats(1, lambda: get_stats(_http_client))
     if not data:
         return _with_provider(_P1, {})
     return _with_provider(_P1, _stats_payload(data))
@@ -571,7 +615,9 @@ async def pihole_toggle(request: Request) -> JSONResponse:
                 timer = None
         except (TypeError, ValueError):
             timer = None
-    return JSONResponse(await toggle_blocking(_http_client, bool(body.get("enable", True)), timer))
+    result = await toggle_blocking(_http_client, bool(body.get("enable", True)), timer)
+    _stats_changed(1)
+    return JSONResponse(result)
 
 
 async def two_player_status(_request: Request) -> JSONResponse:
@@ -602,7 +648,7 @@ async def two_player_set_mode(request: Request) -> JSONResponse:
 async def pihole2_stats(_request: Request) -> JSONResponse:
     if not TWO_PLAYER_LOCAL_CONFIGURED or not _http_client2:
         return JSONResponse({})
-    data = await get_p2_stats(_http_client2)
+    data = await _shared_stats(2, lambda: get_p2_stats(_http_client2))
     if not data:
         return _with_provider(_P2, {})
     return _with_provider(_P2, _stats_payload(data))
@@ -612,13 +658,16 @@ _SSE_MAX = 100   # live-event connections per side; a tab holds one per side, an
 _SSE_OPEN = {1: set(), 2: set()}
 
 
-def _event_stream(slot: int, add, remove, reset):
+def _event_stream(request: Request, slot: int, add, remove, reset):
     if len(_SSE_OPEN[slot]) >= _SSE_MAX:
         return JSONResponse({"error": "too many live connections"}, status_code=503)
+    admin = _admin.is_admin(request.cookies)
 
     async def generate():
         q: asyncio.Queue = asyncio.Queue(maxsize=60)
         _SSE_OPEN[slot].add(q)
+        if admin:
+            ADMIN_QUEUES.add(q)
         try:
             add(q)
             reset()
@@ -633,6 +682,7 @@ def _event_stream(slot: int, add, remove, reset):
         finally:
             remove(q)
             _SSE_OPEN[slot].discard(q)
+            ADMIN_QUEUES.discard(q)
 
     return StreamingResponse(
         generate(),
@@ -644,11 +694,13 @@ def _event_stream(slot: int, add, remove, reset):
 async def pihole2_events(request: Request) -> StreamingResponse:
     if not TWO_PLAYER_LOCAL_CONFIGURED:
         return StreamingResponse(iter([]), media_type="text/event-stream")
-    return _event_stream(2, add_p2_ws_client, remove_p2_ws_client, reset_p2_watermark)
+    return _event_stream(request, 2, add_p2_ws_client, remove_p2_ws_client, reset_p2_watermark)
 
 
 async def pihole_gravity_update(request: Request) -> JSONResponse:
-    return JSONResponse(await trigger_filter_update(_http_client))
+    result = await trigger_filter_update(_http_client)
+    _stats_changed(1)
+    return JSONResponse(result)
 
 
 async def pihole2_toggle(request: Request) -> JSONResponse:
@@ -665,22 +717,27 @@ async def pihole2_toggle(request: Request) -> JSONResponse:
                 timer = None
         except (TypeError, ValueError):
             timer = None
-    return JSONResponse(await toggle_p2_blocking(_http_client2, bool(body.get("enable", True)), timer))
+    result = await toggle_p2_blocking(_http_client2, bool(body.get("enable", True)), timer)
+    _stats_changed(2)
+    return JSONResponse(result)
 
 
 async def pihole2_gravity_update(_request: Request) -> JSONResponse:
     if not TWO_PLAYER_LOCAL_CONFIGURED or not _http_client2:
         return JSONResponse({"error": "not configured"}, status_code=400)
-    return JSONResponse(await trigger_p2_gravity_update(_http_client2))
+    result = await trigger_p2_gravity_update(_http_client2)
+    _stats_changed(2)
+    return JSONResponse(result)
 
 
 async def _scan_side(request: Request, target, client) -> JSONResponse:
-    if READ_ONLY:
+    admin = _admin.is_admin(request.cookies)
+    if _admin.view(admin)["read_only"]:
         return JSONResponse({"error": "scan is off in read-only mode"}, status_code=403)
     if target is None or client is None:
         return JSONResponse({"error": "not configured"}, status_code=400)
     slot = 1 if target is _P1 else 2
-    result = await run_scan(slot, target.scan, client, request.query_params.get("domain", ""))
+    result = scan_view(await run_scan(slot, target.scan, client, request.query_params.get("domain", ""), admin), admin)
     return JSONResponse(result, status_code=400 if result.get("error") == "bad domain" else 200)
 
 
@@ -692,8 +749,121 @@ async def pihole2_scan(request: Request) -> JSONResponse:
     return await _scan_side(request, _P2 if TWO_PLAYER_LOCAL_CONFIGURED else None, _http_client2)
 
 
+async def ships_list(request: Request) -> JSONResponse:
+    try:
+        listing = custom_ships.summary()
+    except OSError:
+        # An error, not an empty list: a browser must never take this for "your ships are gone".
+        logger.exception("Hangar: could not read %s", custom_ships.SHIPS_FILE)
+        return JSONResponse({"error": "could not read the hangar"}, status_code=503)
+    return JSONResponse({**listing, "read_only": _admin.view(_admin.is_admin(request.cookies))["read_only"]})
+
+
+async def ships_versions(request: Request) -> JSONResponse:
+    try:
+        found = custom_ships.versions(request.query_params.get("id"))
+    except custom_ships.ShipError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "could not read the hangar"}, status_code=503)
+    if found is None:
+        return JSONResponse({"error": "no such ship"}, status_code=404)
+    return JSONResponse({"versions": found})
+
+
+def _hangar_write(action):
+    """A hangar POST: bad input is a 400 with a message for the user, a full disk or a
+    read-only volume a 500 that says where to look."""
+    async def handler(request: Request) -> JSONResponse:
+        body = await _json_body(request)
+        if body is None:
+            return _bad_body()
+        try:
+            return action(body, request)
+        except custom_ships.ShipError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=409 if isinstance(exc, custom_ships.HangarFull) else 400)
+        except OSError:
+            logger.exception("Hangar: could not write %s", custom_ships.SHIPS_FILE)
+            return JSONResponse({"error": "could not write the hangar (is /app/data writable?)"}, status_code=500)
+    return handler
+
+
+def _not_found(what: str) -> JSONResponse:
+    return JSONResponse({"error": f"no such {what}"}, status_code=404)
+
+
+@_hangar_write
+def ships_save(body: dict, _request: Request) -> JSONResponse:
+    return JSONResponse({"ship": custom_ships.save(body.get("ship"))})
+
+
+@_hangar_write
+def ships_check(body: dict, _request: Request) -> JSONResponse:
+    # An imported ship file, run through the same checks as a save, with nothing written.
+    # The id is dropped so a file can never touch a ship already in the hangar.
+    raw = body.get("ship")
+    if isinstance(raw, dict):
+        raw = {k: v for k, v in raw.items() if k not in ("id", "savedAt")}
+    ship = custom_ships.validate(raw)
+    del ship["id"], ship["savedAt"]
+    return JSONResponse({"ship": ship})
+
+
+@_hangar_write
+def ships_delete(body: dict, _request: Request) -> JSONResponse:
+    if not custom_ships.delete(body.get("id")):
+        return _not_found("ship")
+    return JSONResponse({"trashed": True})
+
+
+@_hangar_write
+def ships_restore(body: dict, _request: Request) -> JSONResponse:
+    ship = custom_ships.restore(body.get("id"))
+    return JSONResponse({"ship": ship}) if ship else _not_found("ship in the trash")
+
+
+@_hangar_write
+def ships_revert(body: dict, _request: Request) -> JSONResponse:
+    ship = custom_ships.revert(body.get("id"), body.get("savedAt"))
+    return JSONResponse({"ship": ship}) if ship else _not_found("version")
+
+
+@_hangar_write
+def ships_order(body: dict, _request: Request) -> JSONResponse:
+    return JSONResponse({"ships": custom_ships.reorder(body.get("ids"))})
+
+
+async def admin_unlock(request: Request) -> JSONResponse:
+    if not _admin.ENABLED:
+        return JSONResponse({"error": "no admin key is set"}, status_code=404)
+    address = request.client.host if request.client else ""
+    if _admin.blocked(address):
+        return JSONResponse({"error": "too many wrong keys; try again in a few minutes"}, status_code=429)
+    body = await _json_body(request)
+    if body is None:
+        return _bad_body()
+    # Again after the await: requests that passed the first gate together must not all get a guess.
+    if _admin.blocked(address):
+        return JSONResponse({"error": "too many wrong keys; try again in a few minutes"}, status_code=429)
+    token = _admin.check(address, body.get("key"))
+    if token is None:
+        return JSONResponse({"error": "wrong key"}, status_code=403)
+    response = JSONResponse({"admin": True, **_admin.view(True)})
+    response.set_cookie(_admin.COOKIE, token, max_age=_admin.COOKIE_MAX_AGE, path="/", httponly=True,
+                        samesite="lax", secure=request.url.scheme == "https")
+    return response
+
+
+async def admin_lock(request: Request) -> JSONResponse:
+    response = JSONResponse({"admin": False, **_admin.view(False)})
+    if _admin.ENABLED:
+        response.delete_cookie(_admin.COOKIE, path="/", httponly=True, samesite="lax",
+                               secure=request.url.scheme == "https")
+    return response
+
+
 async def pihole_events(request: Request) -> StreamingResponse:
-    return _event_stream(1, add_ws_client, remove_ws_client, reset_watermark)
+    return _event_stream(request, 1, add_ws_client, remove_ws_client, reset_watermark)
 
 
 app = Starlette(
@@ -712,6 +882,16 @@ app = Starlette(
         Route("/api/pihole2/gravity-update", pihole2_gravity_update, methods=["POST"]),
         Route("/api/pihole2/events", pihole2_events),
         Route("/api/pihole2/scan", pihole2_scan),
+        Route("/api/ships", ships_list),
+        Route("/api/ships/versions", ships_versions),
+        Route("/api/ships/save", ships_save, methods=["POST"]),
+        Route("/api/ships/check", ships_check, methods=["POST"]),
+        Route("/api/ships/delete", ships_delete, methods=["POST"]),
+        Route("/api/ships/restore", ships_restore, methods=["POST"]),
+        Route("/api/ships/revert", ships_revert, methods=["POST"]),
+        Route("/api/ships/order", ships_order, methods=["POST"]),
+        Route("/api/admin/unlock", admin_unlock, methods=["POST"]),
+        Route("/api/admin/lock", admin_lock, methods=["POST"]),
         Mount("/static", _GzipStaticFiles(directory=_base / "static"), name="static"),
         Mount("/bg", _OptionalStaticFiles(directory=_base / "static" / "bg", check_dir=False), name="bg"),
     ],

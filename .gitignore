@@ -16,6 +16,6 @@ bg/
 compose.override.yaml
 **/compose.override.yaml
 htmlcov/
-pytest.ini
-tests/
+tests/devices.yaml
+tests/lab/
 Thumbs.db

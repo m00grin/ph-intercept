@@ -1,0 +1,104 @@
+# The promises every way of running ph-intercept keeps. tests/test_promises.py reads each
+# recipe, works out what it actually does, and fails on any difference that isn't listed
+# under that recipe's `exempt` with a reason. An exemption the recipe no longer needs fails
+# too, so this file can't go stale. A reason starting with UNREVIEWED is a difference nobody
+# has decided on yet: test_no_unreviewed_exemptions fails until each one is fixed or explained.
+# A reason starting with LAB: waits on a check on the real platform in the lab; a release run
+# (PH_RELEASE=1) fails while any are left.
+
+promises:
+  image: m00grin/ph-intercept      # any registry, any tag
+  port: 4653
+  user: 1000
+  read_only: true
+  cap_drop_all: true
+  no_new_privileges: true
+  memory_mb: 128
+  cpus: 1
+  pids: 20
+  healthcheck:
+    url: http://127.0.0.1:4653/api/2p/status
+    interval: 30
+    timeout: 3
+    start_period: 20
+    retries: 3
+  data_volume: true                # /app/data survives a container update (2-player mode)
+  secrets_as_files: true
+  log_rotation: true
+
+recipes:
+  dockerfile:
+    source: Dockerfile
+    exempt:
+      read_only: set by the runtime, not the image
+      cap_drop_all: set by the runtime, not the image
+      no_new_privileges: set by the runtime, not the image
+      memory_mb: set by the runtime, not the image
+      cpus: set by the runtime, not the image
+      pids: set by the runtime, not the image
+      data_volume: set by the runtime, not the image
+      secrets_as_files: set by the runtime, not the image
+      log_rotation: set by the runtime, not the image
+
+  compose:
+    source: compose.yaml
+    exempt: &compose_secrets
+      secrets_as_files: the Quick Start reads the password from a .env file; *_FILE with Docker secrets is in Configuration
+
+  compose-adguard:
+    source: adguard/compose.yaml
+    exempt: *compose_secrets
+
+  compose-technitium:
+    source: technitium/compose.yaml
+    exempt: *compose_secrets
+
+  casaos:
+    source: casaos/docker-compose.yml
+    exempt:
+      healthcheck: Docker runs the image's own healthcheck
+      secrets_as_files: CasaOS has no secret store; settings are typed into its app form
+      data_volume: &bind_data CasaOS and Unraid can only map host folders, which the app user (UID 1000) can't write; since 1.7.0 the 2-player choice is kept in memory and lasts until a restart (checked 2026-11-24)
+
+  unraid:
+    source: ~/unraid-templates/templates/ph-intercept.xml
+    exempt:
+      healthcheck: Docker runs the image's own healthcheck
+      secrets_as_files: Unraid has no secret store; password fields are masked
+      log_rotation: Unraid rotates Docker logs in its own Docker settings
+      data_volume: *bind_data
+
+  quadlet:
+    source: README.md (Podman, the ini block)
+    exempt:
+      log_rotation: Podman under systemd logs to the journal, which rotates itself
+
+  kubernetes:
+    source: kubernetes/ph-intercept.yaml
+    exempt:
+      pids: Kubernetes has no per-pod process limit; the kubelet's podPidsLimit sets it (README says so)
+      log_rotation: the kubelet rotates container logs
+      healthcheck: probes replace it; a startup probe allowing 60 s stands in for start_period (tests/test_kubernetes.py checks the probes)
+
+  nixos:
+    source: README.md (Other platforms, the nix block)
+    exempt:
+      log_rotation: Podman under systemd logs to the journal, which rotates itself
+
+  incus:
+    source: README.md (Other platforms, the incus block)
+    exempt:
+      healthcheck: Incus has no container healthchecks
+      log_rotation: Incus caps the console log (lxc.console.size=auto, about 128 KB) and wraps it (checked in the lab, 2026-11-25)
+
+  proxmox:
+    source: README.md (Other platforms, the pct create block)
+    exempt:
+      healthcheck: Proxmox has no container healthchecks
+      read_only: Proxmox writes the network settings into the root on every start, so a read-only root won't start (checked in the lab, 2026-11-25)
+      no_new_privileges: Proxmox's config refuses lxc.no_new_privs; the bounding set is empty and the image has no setuid programs
+      log_rotation: Proxmox keeps no log file for these containers; LXC drains the console in memory, and a flood never blocked the app (lab, 2026-11-25)
+
+  truenas:
+    source: README.md (Other platforms, TrueNAS)
+    same_as: compose

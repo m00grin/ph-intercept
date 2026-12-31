@@ -121,8 +121,11 @@
       const span = q.since ? ' in ' + fmtSpan(now() - q.since) : '';
       row(s, 'QUERIES', q.total.toLocaleString() + (q.more ? '+' : '') + span);
       if (q.sampled) {
-        const pct = Math.round(100 * q.blocked / q.sampled);
-        row(s, 'BLOCKED', pct + '%' + (q.total > q.sampled || q.more ? ` of last ${q.sampled}` : ''));
+        const of = q.total > q.sampled || q.more ? ` of last ${q.sampled}` : '';
+        // 0% and 100% only when it's none or all of them.
+        const pct = n => (n === 0 ? 0 : n === q.sampled ? 100 : Math.min(99, Math.max(1, Math.round(100 * n / q.sampled)))) + '%' + of;
+        row(s, 'BLOCKED', pct(q.blocked));
+        if (q.cache + q.upstream) row(s, 'CACHED', pct(q.cache));
       }
       row(s, 'LAST SEEN', q.last ? fmtSpan(now() - q.last) + ' ago' : null);
       if (q.upstream && q.upstreams.length) row(s, 'UPSTREAM', q.upstreams.map(([t]) => t).join(', '));
@@ -232,6 +235,8 @@
     cancelAnimationFrame(raf);
     lastX = Math.round(ent.x); lastY = Math.round(ent.y);
     track();
+    const snd = k => { if (window.PhSound && window.PhSound.ui) window.PhSound.ui(k); };
+    snd('scanStart');
     const id = ++reqId;
     const minDelay = new Promise(r => setTimeout(r, 450));
     const req = fetch(`/api/${api || 'pihole'}/scan?domain=` + encodeURIComponent(ent.domain), { signal: AbortSignal.timeout(15000) })
@@ -239,6 +244,7 @@
     Promise.all([req, minDelay]).then(([data]) => {
       if (id !== reqId || !isOpen()) return;
       render(ent, data || {});
+      snd(data && !data.error ? 'scanDone' : 'scanFail');
       place(mx, my);
     });
   }
@@ -246,6 +252,8 @@
   function close() {
     if (!isOpen()) return;
     reqId++;
+    if (window.PhSound && window.PhSound.ui) window.PhSound.ui('close');
+    if (root.contains(document.activeElement)) document.activeElement.blur();   // or the keys keep going to a button nobody sees
     root.classList.remove('open');
     root.classList.add('closing');
     setTimeout(() => {

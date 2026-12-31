@@ -1,0 +1,7 @@
+{
+  "pihole": {"oldest": "2025.02.0", "newest": "2026.12.0"},
+  "adguard": {"oldest": "v0.107.52", "newest": "v1.0.3"},
+  "technitium": {"oldest": "13.0", "newest": "15.6.2"},
+  "blocky": {"oldest": "v0.28.0", "newest": "v0.39.0"},
+  "telltale": {"oldest": "0.10.0", "newest": "0.14.0"}
+}

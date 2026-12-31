@@ -1,7 +1,7 @@
 name: ph-intercept
 services:
   ph-intercept:
-    image: m00grin/ph-intercept:1.8.0
+    image: m00grin/ph-intercept:2.0.0
     container_name: ph-intercept
     restart: unless-stopped
     network_mode: bridge
@@ -147,10 +147,10 @@ x-casaos:
     - amd64
     - arm64
     - arm
-  version: "1.8.0"
-  update_at: "2026-12-26"
+  version: "2.0.0"
+  update_at: "2026-12-30"
   release_notes:
-    en_US: "Added: TelltaleDNS; Read time. Changed: Settings button. Fixed: Auto-hide with the mouse outside the window; Settings menu on short screens."
+    en_US: "Added: Sound; The hangar; Gunner mode; Arwing; ADMIN_KEY; Settings window; Tests in the repo. Changed: Scans; Ship selector on short screens; Dependency bump."
   website: https://hub.docker.com/r/m00grin/ph-intercept
   repo: https://github.com/m00grin/ph-intercept
   support: https://github.com/m00grin/ph-intercept/issues

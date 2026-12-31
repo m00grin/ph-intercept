@@ -4,7 +4,7 @@ Tested on NixOS 26.11, with the Podman backend (the default since NixOS 22.05; o
 
 ```nix
 virtualisation.oci-containers.containers.ph-intercept = {
-  image = "ghcr.io/m00grin/ph-intercept:1.8.0";
+  image = "ghcr.io/m00grin/ph-intercept:2.0.0";
   ports = [ "4653:4653" ];
   environment = {
     BLOCKER_URL = "http://CHANGE.ME";

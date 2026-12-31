@@ -1,0 +1,44 @@
+# Settings combinations. tests/combos.py builds a pairwise set from these dimensions
+# (every pair of values appears together in at least one combination) from a fixed seed,
+# so the set is the same on every run. `named` are hand-picked risky full combinations,
+# always included. Constraints live in combos.py next to the code that turns a
+# combination into environment variables.
+
+seed: 20261124
+
+dimensions:
+  p1: [pihole, adguard, technitium, blocky, telltale]
+  p2: [none, pihole, adguard, technitium, blocky, telltale]
+  style: [new, legacy, mixed]          # mixed: side 1 BLOCKER_*, side 2 the older names
+  creds: [plain, file, userpass, token, totp, none]
+  tls: [http, https, https_noverify]
+  read_only: [false, true]
+  hide_client: [false, true]
+  hide_domain: [false, true]
+  ignore: [none, shared, per_side]
+  log_level: [info, debug, warning]
+  background: [starfield, image_url, image_path]
+  return_url: [none, https, script]
+  dashboard: [none, set]
+
+named:
+  mixed-providers-hidden-file-noverify:
+    {p1: adguard, p2: technitium, style: new, creds: file, tls: https_noverify, read_only: true,
+     hide_client: true, hide_domain: true, ignore: per_side, log_level: debug, background: image_url,
+     return_url: script, dashboard: set}
+  technitium-totp-both-sides:
+    {p1: technitium, p2: technitium, style: new, creds: totp, tls: https, read_only: false,
+     hide_client: false, hide_domain: true, ignore: shared, log_level: info, background: starfield,
+     return_url: https, dashboard: none}
+  telltale-token-file-hidden-vs-pihole:
+    {p1: telltale, p2: pihole, style: new, creds: file, tls: https_noverify, read_only: true,
+     hide_client: true, hide_domain: true, ignore: per_side, log_level: debug, background: starfield,
+     return_url: script, dashboard: set}
+  telltale-legacy-mirror:
+    {p1: telltale, p2: telltale, style: legacy, creds: token, tls: https, read_only: false,
+     hide_client: false, hide_domain: false, ignore: shared, log_level: info, background: image_url,
+     return_url: https, dashboard: none}
+  blocky-legacy-mirror:
+    {p1: blocky, p2: blocky, style: legacy, creds: none, tls: http, read_only: false,
+     hide_client: true, hide_domain: false, ignore: none, log_level: warning, background: image_path,
+     return_url: none, dashboard: none}

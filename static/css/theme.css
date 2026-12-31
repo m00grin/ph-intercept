@@ -8,6 +8,7 @@
   --bg:   #000;
   --mono: 'IBM Plex Mono', monospace;
   --sab:  env(safe-area-inset-bottom, 0px);
+  --sat:  env(safe-area-inset-top, 0px);
 }
 
 * {

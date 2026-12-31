@@ -1,0 +1,16 @@
+# Test environment. Compile with pip-compile --generate-hashes into requirements.txt;
+# install with pip install --require-hashes -r tests/requirements.txt into .venv/.
+-r ../requirements.txt
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-timeout==2.4.0
+pytest-xdist==3.9.0
+pytest-randomly==5.1.0
+pytest-cov==7.1.0
+pyyaml==6.0.5
+httpx2==2.18.4
+hypothesis==6.179.0
+mutmut==3.10.0
+pytest-playwright==0.10.0
+playwright==1.66.1
+websockets

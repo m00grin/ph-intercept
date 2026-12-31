@@ -13,6 +13,7 @@ seconds, summarises, and strips what HIDE_DOMAIN / HIDE_CLIENT keep private.
 """
 
 import asyncio
+import copy
 import math
 import re
 import time
@@ -30,12 +31,14 @@ _cache: dict[tuple[int, str], tuple[float, asyncio.Future]] = {}
 _gate = asyncio.Semaphore(4)   # scans reaching the ad-blockers at once, across both sides
 
 
-def resolve(raw: str) -> str | None:
-    """The real domain for a request, or None. With HIDE_DOMAIN the browser only
+def resolve(raw: str, admin: bool = False) -> str | None:
+    """The real domain for a request, or None. With HIDE_DOMAIN a locked browser only
     holds opaque tokens, so the token is looked up instead."""
     raw = (raw or "").strip()
-    if HIDE_DOMAIN:
+    if HIDE_DOMAIN and not admin:
         return real_domain(raw) if _TOKEN_RE.match(raw) else None
+    if HIDE_DOMAIN and _TOKEN_RE.match(raw):
+        return real_domain(raw) or raw      # unlocked while a ship named by its token was still on screen
     return raw if _DOMAIN_RE.match(raw) else None
 
 
@@ -71,7 +74,8 @@ def summarize(raw: dict) -> dict:
     # type is dropped here, once for all of them, so the panel and JSON never see it.
     recs = raw.get("records") or []
     times = [r["t"] for r in recs if _number(r.get("t")) and r["t"]]
-    ms = [r["ms"] for r in recs if _number(r.get("ms")) and r["ms"] >= 0]
+    # The upstream's speed: answers from the cache take microseconds and would hide it.
+    ms = [r["ms"] for r in recs if r.get("kind") == "upstream" and _number(r.get("ms")) and r["ms"] >= 0]
     kinds = [r.get("kind") for r in recs]
     clients = [_text(r.get("client")) for r in recs]
     total = raw.get("total")
@@ -98,7 +102,15 @@ def summarize(raw: dict) -> dict:
                     | {"allow": bool(m.get("allow")), "mine": bool(m.get("mine"))}
                     for m in raw.get("matches") or []],
     }
-    return redact(out)
+    return out
+
+
+def view(result: dict, admin: bool = False) -> dict:
+    """A scan as this browser may see it. The cache keeps the full result, shared by every tab,
+    so each reply is a copy with HIDE_CLIENT / HIDE_DOMAIN applied unless ADMIN_KEY unlocked it."""
+    if admin or result.get("error") or not (HIDE_CLIENT or HIDE_DOMAIN):
+        return result
+    return redact(copy.deepcopy(result))
 
 
 def redact(out: dict) -> dict:
@@ -115,11 +127,12 @@ def redact(out: dict) -> dict:
     return out
 
 
-async def scan(slot: int, fetch, http_client, raw_domain: str) -> dict:
-    """fetch is the side's provider scan op: async (http_client, domain) -> raw dict."""
-    domain = resolve(raw_domain)
+async def scan(slot: int, fetch, http_client, raw_domain: str, admin: bool = False) -> dict:
+    """fetch is the side's provider scan op: async (http_client, domain) -> raw dict.
+    The result is the full one; pass it through view() before it goes to a browser."""
+    domain = resolve(raw_domain, admin)
     if domain is None:
-        return {"error": "target no longer tracked" if HIDE_DOMAIN else "bad domain"}
+        return {"error": "target no longer tracked" if HIDE_DOMAIN and not admin else "bad domain"}
     now = time.monotonic()
     key = (slot, domain.lower())
     hit = _cache.get(key)
