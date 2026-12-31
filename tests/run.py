@@ -21,7 +21,6 @@ import fnmatch
 import json
 import os
 import re
-import shutil
 import signal
 import socket
 import subprocess
@@ -153,7 +152,7 @@ def survivors(prefixes: list[str]) -> dict[str, list[str]]:
     r = subprocess.run([str(ROOT / ".venv/bin/mutmut"), "results"], cwd=ROOT, capture_output=True, text=True)
     out = {p: [] for p in prefixes}
     for line in r.stdout.splitlines():
-        m = re.match(r"\s*(\S+)__mutmut_(\d+): survived", line)
+        m = re.match(r"\s*(\S+)__mutmut_(\d+): (?:survived|no tests)", line)
         if m and m.group(1) in out:
             out[m.group(1)].append(m.group(2))
     return out
@@ -224,7 +223,7 @@ def run_step(s: Step) -> None:
     else:
         raise ValueError(L)
     if s.status == "not run":
-        s.status = "passed" if rc == 0 else ("skipped" if rc == 5 else "FAILED")
+        s.status = "passed" if rc == 0 else ("INCOMPLETE" if rc == 5 else "FAILED")
     if not s.note:
         s.note = s.tail()
 
@@ -235,16 +234,25 @@ def run_l2(s: Step) -> int:
             s.status, s.note = "FAILED", f"port {L2_PORT} is in use (a dev server?); L2 starts its own with fake settings"
             return 1
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG")} | L2_ENV
-    with open(s.log, "a") as log:
-        server = subprocess.Popen([PY, "-c", L2_SERVER],
-                                  cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-    try:
+
+    def serve():
+        with open(s.log, "a") as log:
+            p = subprocess.Popen([PY, "-c", L2_SERVER],
+                                 cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         for _ in range(60):
             with socket.socket() as sock:
                 if sock.connect_ex(("127.0.0.1", L2_PORT)) == 0:
-                    break
+                    return p, True
             time.sleep(0.5)
-        else:
+        return p, False
+
+    def stop(p):
+        os.killpg(p.pid, signal.SIGTERM)
+        p.wait(timeout=30)
+
+    server, up = serve()
+    try:
+        if not up:
             s.status, s.note = "FAILED", "the page server didn't start (see log)"
             return 1
         files = sorted(str(p.relative_to(ROOT)) for p in TESTS.glob("test_browser*.py"))
@@ -276,6 +284,12 @@ def run_l2(s: Step) -> int:
         rc_webkit = s.sh([PY, "-m", "pytest", "-p", "no:cacheprovider", "-q", "-o", "addopts=--timeout=30", *quiet,
                           *alone, "--browser", "webkit"], timeout=600) or rc_webkit
         webkit += " + alone: " + s.tail()
+        # The pictures need a server nobody has used: ships the hangar tests saved would be in the ship menu.
+        stop(server)
+        server, up = serve()
+        if not up:
+            s.status, s.note = "FAILED", "the page server didn't come back for the pictures (see log)"
+            return 1
         # The pixel baseline: scenes side by side (each worker has its own browsers).
         # WebKit steps the page clock ~50x slower and timed out at 12 jobs alongside the others, so it
         # runs after them with 4.
@@ -285,16 +299,18 @@ def run_l2(s: Step) -> int:
                          timeout=1200) or rc_pixels
         pixels = "pixel baseline " + ("matches" if rc_pixels == 0 else "DIFFERS (see log)" if rc_pixels == 1
                                       else f"exit {rc_pixels}")
-        s.note = ("sound tests not run, PULSE_SERVER isn't set | " if silent else "") + f"chromium+firefox: {fast} | webkit: {webkit} | {pixels}"[:400]
-        return rc_fast or rc_webkit or rc_pixels
+        s.note = (f"NOT RUN, PULSE_SERVER isn't set: {', '.join(sound)} | " if silent else "") + f"chromium+firefox: {fast} | webkit: {webkit} | {pixels}"[:400]
+        rc = rc_fast or rc_webkit or rc_pixels
+        if silent and not rc:
+            s.status = "INCOMPLETE"
+        return rc
     finally:
-        os.killpg(server.pid, signal.SIGTERM)
-        server.wait(timeout=30)
+        stop(server)
 
 
 def run_atheris(s: Step) -> int:
     if not FUZZ_PY.exists():
-        s.status, s.note = "not set up", "tests/fuzz/.venv314 missing (see tests/fuzz/README.md)"
+        s.status, s.note = "INCOMPLETE", "not run: tests/fuzz/.venv314 missing (see tests/fuzz/README.md)"
         return 0
     crashes = FUZZ / "crashes"
     before = set(crashes.rglob("finding-*")) if crashes.exists() else set()
@@ -496,14 +512,16 @@ def main():
         PENDING.write_text(json.dumps(pending, indent=2) + "\n")
 
     failed = [s for s in results if s.status == "FAILED"]
+    partial = [s for s in results if s.status not in ("passed", "FAILED")]
     summary = [f"run {run_dir.name}: {head}{dirty}", *notes, ""]
     summary += [f"{s.name:<22} {s.status:<10} {s.secs / 60:5.1f} min  {s.note}" for s in results]
     summary += ["", f"total {(time.monotonic() - t0) / 60:.1f} min; " +
-                ("ALL PASSED" if not failed else f"FAILED: {', '.join(s.name for s in failed)}"),
+                "; ".join([f"FAILED: {', '.join(s.name for s in failed)}"] * bool(failed)
+                          + [f"NOT EVERYTHING RAN: {', '.join(s.name for s in partial)}"] * bool(partial) or ["ALL PASSED"]),
                 f"logs: {run_dir}"]
     (run_dir / "summary.txt").write_text("\n".join(summary) + "\n")
     print("\n" + "\n".join(summary))
-    return 1 if failed else 0
+    return 1 if failed or partial else 0
 
 
 if __name__ == "__main__":

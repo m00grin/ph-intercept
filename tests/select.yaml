@@ -19,10 +19,19 @@ rules:
   # Shared plumbing every ad-blocker goes through.
   - {globs: [app.py, core/providers.py, core/detect.py, core/settings.py, core/config.py, core/scan.py,
              core/redact.py, core/notice.py, core/multiplayer.py], run: [L3]}
+  # The page's own server side: the content policy, the hangar, and the admin key.
+  - {globs: [app.py, core/custom_ships.py, core/admin.py], run: [L2, L3]}
   - {globs: [core/*.py], run: []}
 
   # The page.
   - {globs: ["static/**", templates/*.html, "bg/**"], run: [L2]}
+
+  # An edited test runs in its own layer (the rest are L0 and L1, which always run).
+  - {globs: ["tests/test_browser*.py", tests/visual_baseline.py, tests/run.py, tests/conftest.py], run: [L2]}
+  - {globs: ["tests/l3/**"], run: [L3]}
+  - {globs: ["tests/l4/**"], run: [L4]}
+  - {globs: ["tests/l5/**"], run: [L5]}
+  - {globs: ["tests/**"], run: []}
 
   # The image and what goes into it.
   - {globs: [Dockerfile, .dockerignore, requirements.txt, requirements.in], run: [L3, L4]}

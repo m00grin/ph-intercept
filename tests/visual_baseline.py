@@ -403,12 +403,12 @@ def report_engine(engine, results, old_all, mode, write_diffs):
         by_hash.setdefault(v["hash"], []).append(k)
     dupes = [v for v in by_hash.values() if len(v) > 1]
     if dupes:
-        print(f"[{engine}] WARNING: {len(dupes)} group(s) render identically "
+        print(f"[{engine}] {len(dupes)} group(s) render identically "
               f"(one is not testing what it claims): {dupes}")
 
     if mode == "capture":
         print(f"[{engine}] captured {len(results)} scenes")
-        return True, bool(err_scenes)
+        return not dupes, bool(err_scenes)
 
     old = old_all.get(engine)
     if not old:
@@ -417,6 +417,7 @@ def report_engine(engine, results, old_all, mode, write_diffs):
 
     changed = [n for n in old if n in results and old[n]["hash"] != results[n]["hash"]]
     missing = [n for n in old if n not in results]
+    new = [n for n in results if n not in old]
 
     if write_diffs and changed:
         d = DIFFDIR / engine
@@ -426,7 +427,7 @@ def report_engine(engine, results, old_all, mode, write_diffs):
                 (d / f"{n}.png").write_bytes(base64.b64decode(results[n]["png"].split(",", 1)[1]))
         print(f"[{engine}] wrote {len(changed)} changed scene PNGs to {d}")
 
-    if changed or missing:
+    if changed or missing or new or dupes:
         if changed:
             print(f"[{engine}] PIXEL REGRESSION in {len(changed)}/{len(old)} scene(s):")
             for n in changed:
@@ -435,6 +436,8 @@ def report_engine(engine, results, old_all, mode, write_diffs):
                     print(f"      state also differs: {old[n]['state']} -> {results[n]['state']}")
         if missing:
             print(f"[{engine}] MISSING scenes: {missing}")
+        if new:
+            print(f"[{engine}] not in the baseline, so not checked: {new}")
         return False, bool(err_scenes)
 
     print(f"[{engine}] PASS: all {len(old)} scenes pixel-identical to baseline")
