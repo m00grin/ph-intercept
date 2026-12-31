@@ -1,10 +1,8 @@
 """Shared fixtures for ph-intercept test suite."""
 
-import asyncio
-import importlib
 import os
 import sys
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 import httpx
@@ -23,6 +21,7 @@ _hyp.load_profile(os.environ.get("PH_HYPOTHESIS", "fast"))
 # headless produce a null origin via set_content() that prevents iframe loading.
 # Deselected at collection time so they never appear as skips in the output.
 _IFRAME_CHROMIUM_WEBKIT_SKIP = frozenset({
+    "test_iframe_loads_without_js_errors",
     "test_iframe_canvas_is_visible",
     "test_iframe_window_focus_clears_cache",
     "test_iframe_visibilitychange_clears_cache",
@@ -38,7 +37,7 @@ def pytest_collection_modifyitems(items):
     rest = [i for i in items if "test_browser" not in i.nodeid]
     items[:] = rest + browser
 
-    # Drop iframe tests for chromium/webkit — they can't load iframes via set_content.
+    # Drop iframe tests for chromium/webkit - they can't load iframes via set_content.
     items[:] = [
         i for i in items
         if not (

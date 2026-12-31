@@ -116,6 +116,100 @@ def test_blocks_join_without_a_seam(page: Page):
     assert worst < 1e-4
 
 
+BOOKED = """() => {   // what the page books on plain http: when each block starts, and how loud each side is
+  window.__booked = []; window.__sides = [0, 0];
+  const start = AudioBufferSourceNode.prototype.start, copy = AudioBuffer.prototype.copyToChannel;
+  AudioBufferSourceNode.prototype.start = function (at, ...r) { if (this.buffer.length > 1) window.__booked.push([Math.round(at * this.buffer.sampleRate), this.buffer.length]); return start.call(this, at, ...r); };
+  AudioBuffer.prototype.copyToChannel = function (x, side, ...r) { for (const v of x) window.__sides[side] += v * v; return copy.call(this, x, side, ...r); };
+}"""
+
+
+def test_plain_http_books_every_block_where_the_last_one_ends(page: Page):
+    """A sample too early or too late between two blocks is a click. Only a block that came in late may start anew."""
+    visit(page, before=(NO_WORKLET, BOOKED))
+    switch(page)
+    wait_on(page)
+    noise(page)
+    page.wait_for_timeout(4000)
+    booked, late = page.evaluate("() => [window.__booked, PhSound.debug().late]")
+    assert len(booked) > 200
+    jumps = [(a, b) for a, b in zip(booked, booked[1:]) if b[0] != a[0] + a[1]]
+    assert len(jumps) <= late, f"{len(jumps)} seams, {late} late blocks: {jumps[:3]}"
+
+
+def test_plain_http_keeps_left_on_the_left(page: Page):
+    page.add_init_script("localStorage.setItem('ph_sound_mix', JSON.stringify({scape: 'nebula', friendlies: false}))")
+    visit(page, before=(NO_WORKLET, BOOKED))
+    switch(page)
+    wait_on(page)
+    page.wait_for_timeout(1500)
+    share = {}
+    for x in (0.02, 0.98):
+        page.evaluate("() => { window.__sides = [0, 0]; }")
+        for _ in range(8):
+            page.evaluate("x => PhSound.shot('a.example', x, 1)", x)
+            page.wait_for_timeout(120)
+        page.wait_for_timeout(500)
+        left, right = page.evaluate("() => window.__sides")
+        share[x] = left / (left + right)
+    assert share[0.02] > 0.55 and share[0.98] < 0.45, share
+
+
+SENT = """() => {
+  window.__sent = 0;
+  for (const P of [MessagePort.prototype, Worker.prototype]) { const was = P.postMessage;
+    P.postMessage = function (m, ...r) { const x = m && m.m ? m.m : m; if (x && x.op === 'regs') window.__sent++; return was.call(this, m, ...r); }; }
+  window.__sends = f => { const n = window.__sent; f(); return window.__sent - n; };
+}"""
+
+
+@pytest.mark.parametrize("worklet", [True, False], ids=["https", "plain-http"])
+def test_the_volume_slider_turns_it_down_and_back_up(page: Page, errors, worklet):
+    visit(page, before=() if worklet else (NO_WORKLET,))
+    switch(page)
+    wait_on(page)
+    page.wait_for_timeout(3000)
+
+    def heard(db):
+        page.locator("#settings-win .set-vol").fill(str(db))
+        page.wait_for_timeout(900)
+        top = 0
+        for _ in range(12):
+            noise(page)
+            page.wait_for_timeout(120)
+            top = max(top, page.evaluate("() => window.__loud()"))
+        return top
+    full, low, again = heard(0), heard(-40), heard(0)
+    assert full > 0.003 and low < full / 30, (full, low)
+    assert again > full / 3, (full, again)
+    assert page.evaluate("() => JSON.parse(localStorage.getItem('ph_sound')).db") == 0
+    assert not errors
+
+
+@pytest.mark.parametrize("worklet", [True, False], ids=["https", "plain-http"])
+@pytest.mark.parametrize("name,play", [
+    ("Baddies", "PhSound.ship('bad' + k + '.example', true, 0.5, () => 0.5, 1, 'tv')"),
+    ("Baddies", "PhSound.shot('bad.example', 0.5, 1)"),
+    ("Friendlies", "PhSound.ship('good' + k + '.example', false, 0.5, () => 0.5, 1, 'tv')"),
+    ("FX: menus, scans, and saves", "PhSound.ui('open')"),
+], ids=["baddies", "the gun", "friendlies", "fx"])
+def test_what_plays_can_be_switched_off(page: Page, errors, worklet, name, play):
+    visit(page, before=(SENT,) if worklet else (NO_WORKLET, SENT))
+    switch(page)
+    wait_on(page)
+    page.wait_for_timeout(1500)
+    tries = f"async () => {{ let n = 0; for (let k = 0; k < 8; k++) {{ n += __sends(() => {{ {play}; }}); await new Promise(r => setTimeout(r, 150)); }} return n; }}"
+    pill = page.get_by_role("switch", name=name, exact=True)
+    assert page.evaluate(tries) > 0, "silent while it is on"
+    pill.click()
+    page.wait_for_timeout(300)
+    assert page.evaluate(tries) == 0, "still plays while it is off"
+    pill.click()
+    page.wait_for_timeout(300)
+    assert page.evaluate(tries) > 0, "did not come back"
+    assert not errors
+
+
 GUARD_IN = """() => {
   const plug = AudioNode.prototype.connect, top = Math.pow(10, -1 / 20);
   window.__guard = { peak: 0, over: 0, reads: 0, top };
@@ -227,6 +321,46 @@ def test_plain_http_stays_under_the_ceiling_through_a_mood_switch(page: Page, er
     assert not errors
 
 
+KNOWS = """() => {   // on plain http: the volume each block's guard was told, against the volume the page really plays it at
+  window.__told = [];
+  const plug = AudioNode.prototype.connect, send = Worker.prototype.postMessage;
+  AudioNode.prototype.connect = function (to, ...r) {
+    if (this instanceof GainNode && to instanceof GainNode) to.__from = this;
+    if (to instanceof WaveShaperNode) this.context.__volume = () => this.gain.value * this.__from.gain.value;
+    return plug.call(this, to, ...r);
+  };
+  const owner = new WeakMap();
+  Worker.prototype.postMessage = function (m, ...r) {
+    if (m && m.start) owner.set(this, window.__made[window.__made.length - 1]);
+    const c = m && m.pull && owner.get(this);
+    if (c && c.__volume && c.state === 'running') window.__told.push([m.gain, c.__volume(), window.__made.indexOf(c)]);
+    return send.call(this, m, ...r);
+  };
+}"""
+
+
+def test_plain_http_guard_always_knows_the_real_volume(page: Page, errors, browser_name):
+    """Told a volume lower than the real one, the guard lets peaks through that are then cut flat. Through every mood
+    switch, both moods playing at once, and the slider, it must never be told less than the page plays."""
+    if browser_name != "chromium":
+        pytest.skip("only Chromium reports where a volume glide has got to")
+    visit(page, before=(NO_WORKLET, KNOWS))
+    switch(page)
+    wait_on(page)
+    page.wait_for_timeout(2500)
+    for mood in (0, 1, 2, 0, 2, 1):
+        page.locator("#settings-win .set-scape").nth(mood).click()
+        page.wait_for_timeout(5000)
+    for db in (-20, 0, -40, 0):
+        page.locator("#settings-win .set-vol").fill(str(db))
+        page.wait_for_timeout(500)
+    told = page.evaluate("() => window.__told")
+    assert len({chip for _, _, chip in told}) >= 5 and len(told) > 1000, "the moods were not switched"
+    low = [(round(said, 3), round(real, 3), chip) for said, real, chip in told if said < real * 0.98]
+    assert not low, f"{len(low)} of {len(told)} blocks: {low[:5]}"
+    assert not errors
+
+
 def test_plain_http_keeps_up_while_the_page_is_busy(page: Page):
     visit(page, before=(NO_WORKLET,))
     switch(page)
@@ -327,6 +461,26 @@ def test_a_failed_download_can_be_tried_again(page: Page, file):
     switch(page)
     page.wait_for_timeout(300)
     assert page.locator("#settings-win .set-state").first.inner_text() == ""
+    switch(page)
+    agrees(page, True)
+
+
+@pytest.mark.parametrize("file", ["n64-core.js", "spu-worklet.js"])
+def test_plain_http_a_chip_file_that_fails_can_be_tried_again(page: Page, file):
+    """On plain http the worker loads the chip's files itself, every one of them whatever the mood."""
+    down = {"on": True, "asked": 0}
+
+    def answer(route):
+        down["asked"] += 1
+        route.abort() if down["on"] else route.continue_()
+    page.route(re.compile(r"/sound/" + re.escape(file)), answer)
+    visit(page, before=(NO_WORKLET,))
+    switch(page)
+    page.wait_for_function("() => document.querySelector('#settings-win .set-state').textContent === 'FAILED'", timeout=20000)
+    assert down["asked"]
+    down["on"] = False
+    switch(page)
+    page.wait_for_timeout(300)
     switch(page)
     agrees(page, True)
 
