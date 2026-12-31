@@ -6,14 +6,14 @@ All notable changes to ph-intercept are documented here.
 
 ## [2.0.0] - 2026-12-30
 
-2.0 is about hearing your network, making it yours, and taking the controls.
+Hear your network, draw your own ships, and fly them yourself.
 
 ### Added
 
-- **Sound** -- music and effects made live from your DNS traffic, on models of three old sound chips. Pick a mood: Nebula (PlayStation), Deep space (PlayStation 2), or Crystal (Nintendo 64). Off until you turn it on, and nothing is downloaded for it until then. See [Sound](docs/using.md#sound).
-- **The hangar** -- draw your own ships dot by dot, with guns, engines, and lines to say, then fly them. Keeps up to 12, and ships can be exported and imported as files. It started from [@Conargle](https://github.com/Conargle)'s [ship creator](https://github.com/Conargle/ph-intercept-ship-creator). See [The hangar](docs/using.md#the-hangar).
-- **Gunner mode** -- fly the ship and shoot the blocked queries yourself. Off by default, and not on phones or tablets yet. By [@Harsh-741-hash](https://github.com/Harsh-741-hash). See [Gunner mode](docs/using.md#gunner-mode). ([#66](https://github.com/m00grin/ph-intercept/issues/66), [#78](https://github.com/m00grin/ph-intercept/pull/78))
-- **Arwing** -- an eighth ship to pick from, drawn by Andrew Sprague.
+- **Sound** -- your DNS traffic, played live as music on models of three old consoles' sound hardware. No recordings: every instrument is built in your browser. Pick a mood: Nebula (PlayStation), Deep space (PlayStation 2), or Crystal (Nintendo 64). Off until you turn it on, and nothing is downloaded for it until then. See [Sound](docs/using.md#sound).
+- **The hangar** -- draw your own ships, add guns and engines, then fly them. Keep up to 12, and export or import them as files. It started from [@Conargle](https://github.com/Conargle)'s [ship creator](https://github.com/Conargle/ph-intercept-ship-creator). See [The hangar](docs/using.md#the-hangar).
+- **Gunner mode** -- fly the ship and shoot the blocked queries yourself. Off by default (not on phones or tablets yet). By [@Harsh-741-hash](https://github.com/Harsh-741-hash). See [Gunner mode](docs/using.md#gunner-mode). ([#66](https://github.com/m00grin/ph-intercept/issues/66), [#78](https://github.com/m00grin/ph-intercept/pull/78))
+- **Arwing** -- the ship from Star Fox, drawn by [@andrewmsprague](https://github.com/andrewmsprague). Fly it with the Crystal mood on, which uses the reverb from Star Fox 64.
 - **`ADMIN_KEY`** -- type your key once in a browser to get past `READ_ONLY`, `HIDE_CLIENT`, and `HIDE_DOMAIN` there. Everyone else stays as set. See [Optional settings](README.md#optional). ([#68](https://github.com/m00grin/ph-intercept/issues/68))
 - **Settings window** -- sound, 2-player, and the admin key in one place, with the version at the bottom.
 - **Tests in the repo** -- the whole suite, about 3,000 tests. See [how it's tested](docs/testing.md).
