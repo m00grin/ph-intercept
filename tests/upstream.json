@@ -1,6 +1,6 @@
 {
   "_about": "Platform versions L5 last passed on. Ad-blocker versions live in tests/l3/versions.json. Updated by tests/watch.py --bump after a rebuild and a green run. tests/test_version_claims.py holds the docs to this file.",
-  "incus": "7.7",
+  "incus": "7.8.0",
   "proxmox": "9.3",
   "nixos": "26.11",
   "truenas": "25.10.8",

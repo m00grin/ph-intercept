@@ -1,6 +1,6 @@
 # Running ph-intercept on Incus
 
-Tested on Incus 7.7 with a `dir` storage pool; this needs Incus 6.8 or newer (OCI images, and a volume's starting owner), with `skopeo` on the host, which Incus uses to pull OCI images. Replace `default` with your storage pool's name if it's different. This keeps the compose file's hardening and limits, saves 2-player state on a storage volume, and reads the password from a file, so it stays out of `incus config show`. Set `BLOCKER_URL` as in the Quick Start:
+Tested on Incus 7.8 with a `dir` storage pool; this needs Incus 6.8 or newer (OCI images, and a volume's starting owner), with `skopeo` on the host, which Incus uses to pull OCI images. Replace `default` with your storage pool's name if it's different. This keeps the compose file's hardening and limits, saves 2-player state on a storage volume, and reads the password from a file, so it stays out of `incus config show`. Set `BLOCKER_URL` as in the Quick Start:
 
 ```bash
 incus remote add quay https://quay.io --protocol=oci
