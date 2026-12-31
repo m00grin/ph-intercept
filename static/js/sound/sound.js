@@ -2579,7 +2579,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     // the hardware runs, so reverb delays and every timing are the console's own. A device at another rate gets the
     // worklet's Kaiser converter (images 146 dB or more down, flat to 20 kHz); a matching device gets nothing.
     else RATE = audioPath.chip = engineNow === 'ps2' ? 48000 : 44100;
-    audioPath.latencyMs = Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000);
+    audioPath.latencyMs = Math.round(((ctx.baseLatency || 0) + outLag()) * 1000);
     const options = { cores: CORES, chipRate: audioPath.chip, engine: engineNow, bass: BASS_DB[mix.scape] || 0, mono: ctx.destination.maxChannelCount === 1 };
     const worklet = !!ctx.audioWorklet && typeof AudioWorkletNode === 'function';
     if (worklet) {
@@ -2862,14 +2862,17 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     if (engineNow && ENGINE() !== engineNow) restartSmooth(); else applyMix();
     return name;
   }
-  const debug = () => ({ path: !node ? null : node.lead ? 'worker' : 'worklet', late: node && node.late || 0, gain: master ? (paths.get(master.gain) || (() => master.gain.value))(ctx.currentTime) : null, ctxState: ctx && ctx.state, slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, guard: { reductionDb: +(20 * Math.log10(guardSeen.now ?? 1)).toFixed(2), truePeakDb: guardSeen.tp > 0 ? +(20 * Math.log10(guardSeen.tp)).toFixed(2) : null }, clamped, bends, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
+  const debug = () => ({ path: !node ? null : node.lead ? 'worker' : 'worklet', late: node && node.late || 0, gain: master ? (paths.get(master.gain) || (() => master.gain.value))(ctx.currentTime) : null, ctxState: ctx && ctx.state, slotKeys: slots.map(sl => sl.key ? `${sl.key} ${sl.level.toFixed(3)}/${sl.target.toFixed(3)}` : '-'), engine: engineNow, ctxUp: !!ctx, bedRunning, bedAgeS: bedRunning ? +((performance.now() - bedStartedAt) / 1000).toFixed(2) : null, guard: { reductionDb: +(20 * Math.log10(guardSeen.now ?? 1)).toFixed(2), truePeakDb: guardSeen.tp > 0 ? +(20 * Math.log10(guardSeen.tp)).toFixed(2) : null }, clamped, bends, voicing, scape: mix.scape, workletVersion, expected: WORKLET_VERSION, assetV: ASSET_V, chord, lead, chordAgeS: Math.round((performance.now() - chordSince) / 1000), slots: slots.map(sl => sl.key ? `${sl.key.replace(/^[^#]*/, '')} ${Math.round(sl.hz)}Hz ${sl.level.toFixed(2)}/${sl.target.toFixed(2)}` : '-'), latencyMs: ctx ? Math.round(((ctx.baseLatency || 0) + outLag()) * 1000) : null, aheadMs: Math.round(ahead()), dropouts: ctx && ctx.playoutStats ? ctx.playoutStats.fallbackFramesEvents : 'n/a',
     sounding: [0, 1].map(c => Array.from(env.slice(c * 24, c * 24 + 24)).filter(v => v > 0).length) });
+  // Firefox on Linux can lock up for good when asked for this (seen in 162), so there it counts as not reported.
+  const NO_LAG = /X11.*Firefox\//.test(navigator.userAgent);
+  const outLag = () => (!NO_LAG && ctx.outputLatency) || 0;
   // How far ahead the game should start sounds it can see coming: the output's latency (Bluetooth
   // headphones report 150-250 ms here), so the sound reaches the ears with the picture. Where the
   // browser doesn't report it, 0, and timing is as before.
   function ahead() {
     if (!on || !ctx || ctx.state !== 'running') return 0;
-    const ms = ((ctx.outputLatency || 0) + (ctx.baseLatency || 0) + (node && node.lead || 0)) * 1000;
+    const ms = (outLag() + (ctx.baseLatency || 0) + (node && node.lead || 0)) * 1000;
     return ms > 0 ? Math.min(400, ms) : 0;
   }
   window.PhSound = { ship, shot, boom, missile, drone, engine: motor, fx, ui, setMenuSounds, ahead, debug, recent: () => recentBlocked.slice().reverse(), tap: () => tapBuf.splice(0),

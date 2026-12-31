@@ -285,3 +285,18 @@ def test_twenty_moods_leave_one_chip(page: Page, errors):
     agrees(page, True)
     assert page.evaluate("() => PhSound.scape()") == "deep"
     assert not errors
+
+
+def test_linux_firefox_is_never_asked_for_its_latency(page: Page, errors, browser_name):
+    """Firefox 162 on Linux can lock up for good when a page reads outputLatency; other browsers still get asked."""
+    page.add_init_script("""{ window.__asked = 0; const was = Object.getOwnPropertyDescriptor(AudioContext.prototype, 'outputLatency');
+      Object.defineProperty(AudioContext.prototype, 'outputLatency', { configurable: true, get() { window.__asked++; return was ? 0.02 : undefined; } }); }""")
+    visit(page)
+    switch(page)
+    wait_on(page)
+    noise(page)
+    ahead = page.evaluate("() => { PhSound.debug(); return PhSound.ahead(); }")
+    linux = page.evaluate("() => /X11/.test(navigator.userAgent)")
+    asked = page.evaluate("() => window.__asked")
+    assert (asked == 0) if browser_name == "firefox" and linux else (asked > 0 and ahead > 0)
+    assert not errors
