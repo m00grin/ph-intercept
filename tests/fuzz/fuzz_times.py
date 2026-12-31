@@ -8,7 +8,6 @@ at all on a whole second), then Z or the server's offset."""
 import calendar
 import math
 import re
-import sys
 
 import atheris
 

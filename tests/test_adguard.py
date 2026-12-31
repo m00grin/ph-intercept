@@ -1,4 +1,4 @@
-"""Tests for core/adguard.py — stats, toggle, filter refresh, broadcast, poller."""
+"""Tests for core/adguard.py: stats, toggle, filter refresh, broadcast, poller."""
 
 import asyncio
 import json
@@ -688,7 +688,7 @@ async def test_query_poller_initialises_watermark_on_first_poll():
         except asyncio.CancelledError:
             pass
 
-    assert q.empty(), "First poll must not broadcast — only sets watermark"
+    assert q.empty(), "First poll must not broadcast, only sets watermark"
     ag.remove_ws_client(q)
 
 

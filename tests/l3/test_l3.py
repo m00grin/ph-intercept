@@ -258,10 +258,10 @@ import subprocess as sp  # noqa: E402
 import yaml  # noqa: E402
 
 PORTS = {"pihole": 80, "adguard": 3000, "technitium": 5380, "blocky": 4000, "telltale": 8053}
-COMPOSES = [(tag, f, p) for tag in ("v2.0.0", "v1.8.0", "v1.7.3", "v1.7.2", "v1.7.1", "v1.7.0", "v1.6.0", "v1.5.8")
+COMPOSES = [(tag, f, p) for tag in ("v2.0.1", "v2.0.0", "v1.8.0", "v1.7.3", "v1.7.2", "v1.7.1", "v1.7.0", "v1.6.0", "v1.5.8")
             for f, p in (("compose.yaml", "pihole"), ("adguard/compose.yaml", "adguard"),
                          ("technitium/compose.yaml", "technitium"))]
-COMPOSES += [(tag, f"docs/setup/{p}-compose.yaml", p) for tag in ("v2.0.0", "v1.8.0") for p in ("blocky", "telltale")]
+COMPOSES += [(tag, f"docs/setup/{p}-compose.yaml", p) for tag in ("v2.0.1", "v2.0.0", "v1.8.0") for p in ("blocky", "telltale")]
 
 
 def fill(value: str, b) -> str:
@@ -327,7 +327,7 @@ def test_previous_release_compose(lab, tag, path, provider, tmp_path):
 
 # ── D3: an update in place: the last release's container, then this one on the same data volume, and back ──
 
-RELEASED = "ghcr.io/m00grin/ph-intercept:1.8.0"
+RELEASED = [f"ghcr.io/m00grin/ph-intercept:{v}" for v in ("1.8.0", "2.0.0")]      # before and since the data volume
 SHIP = {"id": "", "name": "KEEP ME", "rows": ["0011100", "0111110", "1111111", "1101011", "1100011"],
         "guns": [{"c": 3, "r": 0, "type": "laser"}], "flares": [], "split": None, "quotes": []}
 
@@ -366,18 +366,21 @@ class Kept:
         return httpx.post(f"{self.base}/api/ships/save", json={"ship": SHIP}, timeout=5)
 
 
+@pytest.mark.parametrize("released", RELEASED, ids=lambda i: i.rsplit(":", 1)[1])
 @pytest.mark.parametrize("provider,which", [("pihole", "newest")])
-def test_update_in_place_and_back(lab, provider, which):
+def test_update_in_place_and_back(lab, provider, which, released):
     run, blockers = lab
     app = Kept(run, blockers[(provider, which)])
     try:
-        app.up(RELEASED)
+        app.up(released)
         app.up(IMAGE)
         assert app.ships()["writable"] is True and app.ships()["ships"] == []
         assert app.save().status_code == 200
         app.up(IMAGE)
         assert [s["name"] for s in app.ships()["ships"]] == ["KEEP ME"]
-        app.up(RELEASED)                       # going back works, and leaves the ships alone
+        app.up(released)                       # going back works, and leaves the ships alone
+        if not released.endswith(":1.8.0"):
+            assert [s["name"] for s in app.ships()["ships"]] == ["KEEP ME"]
         app.up(IMAGE)
         assert [s["name"] for s in app.ships()["ships"]] == ["KEEP ME"]
         assert "Traceback" not in stack.sh("docker", "logs", app.name)

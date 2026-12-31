@@ -1,6 +1,5 @@
-"""Tests for core/config.py — env var parsing and edge cases."""
+"""Tests for core/config.py: env var parsing and edge cases."""
 
-import importlib
 import os
 import sys
 from unittest.mock import patch
@@ -190,7 +189,6 @@ class TestIgnoreDomains:
         assert len(cfg.IGNORE_DOMAIN_PATTERNS) == 2
 
     def test_invalid_pattern_skipped_with_warning(self):
-        import logging
         cfg = _load_config({"PIHOLE_IGNORE_DOMAINS": r".*\.local$,[invalid,.*\.internal$"})
         assert len(cfg.IGNORE_DOMAIN_PATTERNS) == 2
         assert cfg.IGNORE_DOMAIN_PATTERNS[0].search("device.home.local")
@@ -219,7 +217,7 @@ class TestTwoPlayerConfig:
         assert cfg.TWO_PLAYER_LOCAL_CONFIGURED is True
 
     def test_two_player_enabled_always_true(self):
-        """TWO_PLAYER_ENABLED is always True now — the 2P button is always shown."""
+        """TWO_PLAYER_ENABLED is always True now: the 2P button is always shown."""
         cfg = _load_config({"PIHOLE2_URL": ""})
         assert cfg.TWO_PLAYER_ENABLED is True
 

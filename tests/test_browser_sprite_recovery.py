@@ -5,7 +5,7 @@ Three mechanisms clear the stale sprite cache:
   1. visibilitychange to visible (tab hidden/shown or OS screen lock)
   2. window 'focus' (window regains focus after alt-tab or browser app focus)
   3. Sleep-detection setInterval: fires late when machine sleeps with the tab
-     already focused — the only mechanism that catches that case.
+     already focused, the only mechanism that catches that case.
 
 Scenarios covered:
   - visibilitychange hidden -> visible clears cache
@@ -208,12 +208,12 @@ def test_tab_hidden_does_not_clear_cache(page: Page):
 def test_no_tab_switch_only_window_focus_fires(page: Page):
     """
     Tab stayed visible the entire time (machine slept, woke).
-    visibilitychange never fired — only window 'focus' can clear the cache.
+    visibilitychange never fired, only window 'focus' can clear the cache.
     This is the exact scenario the 1.1.6 fix addresses.
     """
     _wait_for_game(page)
     _install_spy(page)
-    # Do NOT fire visibilitychange — only focus
+    # Do NOT fire visibilitychange: only focus
     before = _clear_count(page)
     _fire_focus(page)
     assert _clear_count(page) > before, \
@@ -221,7 +221,7 @@ def test_no_tab_switch_only_window_focus_fires(page: Page):
 
 
 def test_window_focus_independent_of_visibility(page: Page):
-    """focus and visibilitychange are orthogonal — both independently clear."""
+    """focus and visibilitychange are orthogonal, both independently clear."""
     _wait_for_game(page)
     _install_spy(page)
 
@@ -289,6 +289,8 @@ def iframe_page(page: Page, context: BrowserContext):
 
     # Use a dedicated page (not the auto-fixture one) so routes don't conflict
     host = context.new_page()
+    host.seen_errors = []
+    host.on("pageerror", lambda e: host.seen_errors.append(str(e)))      # from the start, so loading counts
     host.route("**/api/pihole/stats",  handle_stats)
     host.route("**/api/pihole/events", handle_events)
 
@@ -320,11 +322,10 @@ def iframe_page(page: Page, context: BrowserContext):
 
 def test_iframe_loads_without_js_errors(iframe_page):
     """No JS errors when ph-intercept is embedded in an iframe."""
-    host, _frame = iframe_page
-    errors = []
-    host.on("pageerror", lambda e: errors.append(str(e)))
+    host, frame = iframe_page
+    assert frame and frame.evaluate("() => !!document.getElementById('pihole-canvas')"), "the page never loaded in the iframe"
     host.wait_for_timeout(500)
-    assert errors == [], f"JS errors in iframe embed: {errors}"
+    assert host.seen_errors == [], f"JS errors in iframe embed: {host.seen_errors}"
 
 
 def test_iframe_canvas_is_visible(iframe_page):
@@ -478,7 +479,7 @@ def test_sleep_detection_timer_clears_cache_on_wake(page: Page):
     assert _clear_count(page) > before, (
         "Sleep-detection timer did not call clearSpriteCache() after a "
         "simulated machine-sleep Date.now jump.  "
-        "No focus or visibilitychange events were fired — this is the exact "
+        "No focus or visibilitychange events were fired, this is the exact "
         "scenario that broke v1.1.6."
     )
 
@@ -488,7 +489,7 @@ def test_sleep_detection_timer_below_threshold_does_not_clear(page: Page):
     A Date.now jump well below the threshold (12 s) must NOT trigger a clear.
     Normal browser jitter or brief tab throttling should not cause a rebuild.
 
-    We use a 4 s jump — half the interval — so every tick sees a gap of
+    We use a 4 s jump, half the interval, so every tick sees a gap of
     ~4 s (elapsed) + 4 s (jump) = ~8 s, safely below 12 s regardless of
     timer jitter.  Using 8 s would be unreliable: 8 s + 4.2 s elapsed = 12.2 s,
     which crosses the threshold.
@@ -524,6 +525,6 @@ def test_sleep_detection_timer_removed_on_exit(page: Page):
     page.wait_for_timeout(5_500)
 
     assert _clear_count(page) == before, (
-        "Sleep-detection timer is still firing after exitPiholeMode() — "
+        "Sleep-detection timer is still firing after exitPiholeMode(), "
         "clearInterval was not called on exit."
     )

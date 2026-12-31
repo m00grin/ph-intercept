@@ -9,11 +9,9 @@ Run with:
 """
 
 import json
-import re
-import time
 
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Page, Route
 
 
 BASE = "http://localhost:8005"
@@ -410,7 +408,7 @@ def test_mobile_portrait_canvas_fills_viewport(page: Page):
 
 def test_bfcache_reentry_during_exit_does_not_blank_screen(page: Page):
     """enterPiholeMode called during the 650ms exit cleanup window should cancel the
-    timer so the canvas stays visible — this is the bfcache race condition fix."""
+    timer so the canvas stays visible: this is the bfcache race condition fix."""
     page.goto(BASE)
     page.wait_for_function("() => !document.getElementById('splash-canvas')", timeout=6000)
     page.wait_for_timeout(500)

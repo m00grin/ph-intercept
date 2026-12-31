@@ -1,14 +1,11 @@
 """Integration tests for 2P API routes (/api/2p/*, /api/pihole2/*)."""
 
-import asyncio
-import json
 import os
 import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 from pathlib import Path
 
 import httpx
-import pytest
 from starlette.testclient import TestClient
 
 
@@ -154,7 +151,7 @@ def test_2p_set_mode_get_not_allowed(tmp_path):
     assert resp.status_code == 405
 
 
-# Local mode — validation errors (all before any HTTP call, so no client mock needed)
+# Local mode: validation errors (all before any HTTP call, so no client mock needed)
 
 def test_2p_set_mode_local_no_url_returns_400(tmp_path):
     _app = _make_2p_app(tmp_path, pihole2_url="")
@@ -189,7 +186,7 @@ def test_2p_set_mode_local_no_password_returns_400(tmp_path):
     assert "PIHOLE2_PASSWORD" in resp.json()["error"]
 
 
-# Local mode — HTTP auth check scenarios
+# Local mode: HTTP auth check scenarios
 
 def test_2p_set_mode_local_auth_valid_returns_200(tmp_path):
     _app, _ = _make_2p_app_configured(tmp_path, pihole2_url="http://pihole2:8053/api")

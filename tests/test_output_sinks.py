@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = sorted([*ROOT.glob("static/js/*.js"), *ROOT.glob("templates/*.html")])
+FILES = sorted([*ROOT.glob("static/js/**/*.js"), *ROOT.glob("templates/*.html")])
 
 SINKS = re.compile(
     r"\.innerHTML\s*[+]?=|\.outerHTML\s*=|insertAdjacentHTML|document\.write|\beval\s*\(|new\s+Function\b"
@@ -22,6 +22,8 @@ SINKS = re.compile(
 )
 
 ALLOWED = {
+    ("static/js/sound/sound.js", "const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s);"):
+        "called only with the sound engine's own fixed same-origin files plus the URL-encoded version",
     ("static/js/settings.js", "s.src = SOUND_SRC;"):
         "fixed same-origin path to sound.js; only the template's version number varies, URL-encoded",
     ("static/js/ships.js", "const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/static/css/hangar.css?v=' + HANGAR_V;"):

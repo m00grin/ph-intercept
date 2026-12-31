@@ -231,7 +231,6 @@ def test_a_file_is_compressed_once_then_served_from_the_cache(tmp_path, monkeypa
 
 def test_compressed_bytes_never_depend_on_the_clock(tmp_path, monkeypatch):
     app_module, static, _, _ = _static_client(tmp_path, {"a.js": "a = 1;\n" * 400})
-    import time as _time
     monkeypatch.setattr(gzip.time, "time", lambda: 1_000_000_000.0)
     one = app_module._GzipStaticFiles._compress(static / "a.js")
     monkeypatch.setattr(gzip.time, "time", lambda: 1_900_000_000.0)

@@ -1,10 +1,10 @@
-"""Tests for core/pihole.py — auth, stats, toggle, broadcast, poller."""
+"""Tests for core/pihole.py: auth, stats, toggle, broadcast, poller."""
 
 import asyncio
 import json
 import os
 import sys
-from unittest.mock import AsyncMock, MagicMock, patch, PropertyMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import httpx
@@ -53,7 +53,7 @@ async def test_auth_success():
 
 @pytest.mark.asyncio
 async def test_auth_passwordless_valid_no_sid():
-    """Pi-hole v6 passwordless mode: valid=true but sid=null — should auth successfully with empty sid."""
+    """Pi-hole v6 passwordless mode: valid=true but sid=null: should auth successfully with empty sid."""
     ph = _fresh_pihole()
     client = AsyncMock(spec=httpx.AsyncClient)
     client.post.return_value = _make_response(200, {"session": {"valid": True, "sid": None}})
@@ -430,7 +430,7 @@ async def test_broadcast_delivers_to_clients():
 @pytest.mark.asyncio
 async def test_broadcast_no_clients_is_noop():
     ph = _fresh_pihole()
-  # No clients registered — should not raise
+  # No clients registered: should not raise
     await ph._broadcast([{"domain": "test.com", "status": "allowed"}])
 
 
@@ -518,7 +518,7 @@ async def test_query_poller_classifies_cache_status():
 @pytest.mark.asyncio
 async def test_query_poller_classifies_blocked_str_status():
     ph = _fresh_pihole()
-  # Pi-hole v6 FTL status strings — each must be classified as blocked
+  # Pi-hole v6 FTL status strings: each must be classified as blocked
     for status_str in ["GRAVITY", "REGEX", "DENYLIST", "DENYLIST_CNAME", "SPECIAL_DOMAIN", "EXTERNAL_BLOCKED_IP", "EDE_BLOCKED"]:
         is_blocked = any(kw in status_str for kw in ph._BLOCKED_STATUS_STR)
         assert is_blocked, f"Status '{status_str}' should be classified as blocked"
@@ -539,9 +539,27 @@ def test_query_poller_ede_str_classifies_as_blocked():
 
 
 def test_query_poller_blacklist_legacy_not_in_keyword_set():
-    """BLACKLIST was a v5 keyword dropped in v6 — it must not appear in the keyword set."""
+    """BLACKLIST was a v5 keyword dropped in v6, so it must not appear in the keyword set."""
     ph = _fresh_pihole()
     assert "BLACKLIST" not in ph._BLOCKED_STATUS_STR
+
+
+async def _run_poller(coro):
+    """Let a poller go round a few times. Its sleeps return at once, but really yield: a plain AsyncMock doesn't, and
+    the poller would be cancelled before its first line."""
+    real = asyncio.sleep
+
+    async def yielding_sleep(*_a, **_kw):
+        await real(0)
+    with patch("asyncio.sleep", side_effect=yielding_sleep):
+        poller = asyncio.create_task(coro)
+        for _ in range(10):
+            await real(0)
+        poller.cancel()
+        try:
+            await poller
+        except asyncio.CancelledError:
+            pass
 
 
 @pytest.mark.asyncio
@@ -549,7 +567,7 @@ async def test_query_poller_runs_one_cycle():
     """Test that query_poller fetches queries and broadcasts events."""
     ph = _fresh_pihole()
     ph._pihole_sid = "sid"
-    ph.reset_watermark()
+    ph._pihole_last_q_time = 1.0      # past the first poll, which only notes where the log is
 
     q = asyncio.Queue(maxsize=60)
     ph.add_ws_client(q)
@@ -567,17 +585,15 @@ async def test_query_poller_runs_one_cycle():
     client = AsyncMock(spec=httpx.AsyncClient)
     client.get.return_value = queries_resp
 
-  # Run one iteration manually (avoid the infinite loop + sleep)
-    with patch("asyncio.sleep", new_callable=AsyncMock):
-        poller = asyncio.create_task(ph.query_poller(client))
-        await asyncio.sleep(0)  # yield to let poller start
-        await asyncio.sleep(0)  # yield to let it process
-        poller.cancel()
-        try:
-            await poller
-        except asyncio.CancelledError:
-            pass
+    await _run_poller(ph.query_poller(client))
+    client.get.assert_awaited()
 
+    events = json.loads(q.get_nowait())
+    assert [(e["domain"], e["client"], e["status"]) for e in events] == [
+        ("blocked.example.com", "mypc", "blocked"),
+        ("allowed.example.com", "192.168.1.11", "allowed"),
+        ("cached.example.com", "192.168.1.12", "allowed")]
+    assert q.empty(), "the same queries were sent twice"
     ph.remove_ws_client(q)
 
 
@@ -669,7 +685,7 @@ async def test_query_poller_client_dict_uses_name_over_ip():
     """Poller should prefer client.name over client.ip."""
     ph = _fresh_pihole()
     ph._pihole_sid = "sid"
-    ph.reset_watermark()
+    ph._pihole_last_q_time = 1.0      # past the first poll, which only notes where the log is
 
     q = asyncio.Queue(maxsize=60)
     ph.add_ws_client(q)
@@ -681,20 +697,12 @@ async def test_query_poller_client_dict_uses_name_over_ip():
     client = AsyncMock(spec=httpx.AsyncClient)
     client.get.return_value = queries_resp
 
-    with patch("asyncio.sleep", new_callable=AsyncMock):
-        poller = asyncio.create_task(ph.query_poller(client))
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        poller.cancel()
-        try:
-            await poller
-        except asyncio.CancelledError:
-            pass
+    await _run_poller(ph.query_poller(client))
+    client.get.assert_awaited()
 
-    if not q.empty():
-        payload = json.loads(q.get_nowait())
-        event = payload[0]
-        assert event["client"] == "mydevice"
+    payload = json.loads(q.get_nowait())
+    event = payload[0]
+    assert event["client"] == "mydevice"
 
     ph.remove_ws_client(q)
 
@@ -704,7 +712,7 @@ async def test_query_poller_client_str_used_directly():
     """Poller should accept client as plain string."""
     ph = _fresh_pihole()
     ph._pihole_sid = "sid"
-    ph.reset_watermark()
+    ph._pihole_last_q_time = 1.0      # past the first poll, which only notes where the log is
 
     q = asyncio.Queue(maxsize=60)
     ph.add_ws_client(q)
@@ -715,19 +723,11 @@ async def test_query_poller_client_str_used_directly():
     client = AsyncMock(spec=httpx.AsyncClient)
     client.get.return_value = queries_resp
 
-    with patch("asyncio.sleep", new_callable=AsyncMock):
-        poller = asyncio.create_task(ph.query_poller(client))
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        poller.cancel()
-        try:
-            await poller
-        except asyncio.CancelledError:
-            pass
+    await _run_poller(ph.query_poller(client))
+    client.get.assert_awaited()
 
-    if not q.empty():
-        payload = json.loads(q.get_nowait())
-        assert payload[0]["client"] == "10.0.0.5"
+    payload = json.loads(q.get_nowait())
+    assert payload[0]["client"] == "10.0.0.5"
 
     ph.remove_ws_client(q)
 
@@ -737,7 +737,7 @@ async def test_query_poller_empty_queries_no_broadcast():
     """Empty queries list should not broadcast anything."""
     ph = _fresh_pihole()
     ph._pihole_sid = "sid"
-    ph.reset_watermark()
+    ph._pihole_last_q_time = 1.0      # past the first poll, which only notes where the log is
 
     q = asyncio.Queue(maxsize=60)
     ph.add_ws_client(q)
@@ -745,15 +745,8 @@ async def test_query_poller_empty_queries_no_broadcast():
     client = AsyncMock(spec=httpx.AsyncClient)
     client.get.return_value = _make_response(200, {"queries": []})
 
-    with patch("asyncio.sleep", new_callable=AsyncMock):
-        poller = asyncio.create_task(ph.query_poller(client))
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        poller.cancel()
-        try:
-            await poller
-        except asyncio.CancelledError:
-            pass
+    await _run_poller(ph.query_poller(client))
+    client.get.assert_awaited()
 
     assert q.empty(), "No events should be broadcast for an empty queries list"
     ph.remove_ws_client(q)
@@ -801,7 +794,7 @@ async def test_query_poller_missing_domain_and_name_falls_back_to_unknown():
     """Query record with neither 'domain' nor 'name' should emit domain='unknown'."""
     ph = _fresh_pihole()
     ph._pihole_sid = "sid"
-    ph.reset_watermark()
+    ph._pihole_last_q_time = 1.0      # past the first poll, which only notes where the log is
 
     q = asyncio.Queue(maxsize=60)
     ph.add_ws_client(q)
@@ -812,19 +805,11 @@ async def test_query_poller_missing_domain_and_name_falls_back_to_unknown():
     client = AsyncMock(spec=httpx.AsyncClient)
     client.get.return_value = queries_resp
 
-    with patch("asyncio.sleep", new_callable=AsyncMock):
-        poller = asyncio.create_task(ph.query_poller(client))
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        poller.cancel()
-        try:
-            await poller
-        except asyncio.CancelledError:
-            pass
+    await _run_poller(ph.query_poller(client))
+    client.get.assert_awaited()
 
-    if not q.empty():
-        payload = json.loads(q.get_nowait())
-        assert payload[0]["domain"] == "unknown"
+    payload = json.loads(q.get_nowait())
+    assert payload[0]["domain"] == "unknown"
     ph.remove_ws_client(q)
 
 
@@ -845,7 +830,7 @@ async def test_query_poller_domain_fallback_to_name_key():
     """Poller should fall back to 'name' key if 'domain' is absent."""
     ph = _fresh_pihole()
     ph._pihole_sid = "sid"
-    ph.reset_watermark()
+    ph._pihole_last_q_time = 1.0      # past the first poll, which only notes where the log is
 
     q = asyncio.Queue(maxsize=60)
     ph.add_ws_client(q)
@@ -856,19 +841,11 @@ async def test_query_poller_domain_fallback_to_name_key():
     client = AsyncMock(spec=httpx.AsyncClient)
     client.get.return_value = queries_resp
 
-    with patch("asyncio.sleep", new_callable=AsyncMock):
-        poller = asyncio.create_task(ph.query_poller(client))
-        await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        poller.cancel()
-        try:
-            await poller
-        except asyncio.CancelledError:
-            pass
+    await _run_poller(ph.query_poller(client))
+    client.get.assert_awaited()
 
-    if not q.empty():
-        payload = json.loads(q.get_nowait())
-        assert payload[0]["domain"] == "pihole-v5-compat.com"
+    payload = json.loads(q.get_nowait())
+    assert payload[0]["domain"] == "pihole-v5-compat.com"
 
 
 # ── Domain ignore filtering ───────────────────────────────────────────────────
@@ -1333,7 +1310,7 @@ async def test_query_p2_poller_runs_one_cycle():
     """query_p2_poller fetches queries and broadcasts events, mirroring the P1 poller."""
     ph = _fresh_pihole_p2()
     ph._p2_pihole_sid = "p2sid"
-    ph.reset_p2_watermark()
+    ph._p2_pihole_last_q_time = 1.0
 
     q = asyncio.Queue(maxsize=60)
     ph.add_p2_ws_client(q)
@@ -1349,19 +1326,10 @@ async def test_query_p2_poller_runs_one_cycle():
     client = AsyncMock(spec=httpx.AsyncClient)
     client.get.return_value = queries_resp
 
-    _real_sleep = asyncio.sleep
+    await _run_poller(ph.query_p2_poller(client))
 
-    async def yielding_sleep(*_a, **_kw):
-        await _real_sleep(0)
-
-    with patch("asyncio.sleep", side_effect=yielding_sleep):
-        poller = asyncio.create_task(ph.query_p2_poller(client))
-        for _ in range(10):
-            await _real_sleep(0)
-        poller.cancel()
-        try:
-            await poller
-        except asyncio.CancelledError:
-            pass
-
+    events = json.loads(q.get_nowait())
+    assert [(e["domain"], e["client"], e["status"]) for e in events] == [
+        ("blocked.example.com", "mypc", "blocked"), ("allowed.example.com", "192.168.1.11", "allowed")]
+    assert q.empty(), "the same queries were sent twice"
     ph.remove_p2_ws_client(q)

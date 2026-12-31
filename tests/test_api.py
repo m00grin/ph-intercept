@@ -1,14 +1,11 @@
 """Integration tests for Starlette routes and middleware."""
 
-import asyncio
 import json
 import os
 import re
 import sys
-from contextlib import asynccontextmanager
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
-import httpx
 import pytest
 from starlette.testclient import TestClient
 
@@ -510,7 +507,7 @@ def test_toggle_string_timer_sanitized():
         with TestClient(_app) as client:
             resp = client.post("/api/pihole/toggle", json={"enable": False, "timer": "not-a-number"})
     assert resp.status_code == 200
-  # toggle_blocking(http_client, enable, timer) — timer is 3rd positional arg
+  # toggle_blocking(http_client, enable, timer): timer is 3rd positional arg
     assert mock_toggle.call_args[0][2] is None
 
 

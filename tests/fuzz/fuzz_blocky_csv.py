@@ -1,6 +1,5 @@
 """Blocky's CSV query log as files: the live tail across two writes, and the scan panel's file search."""
 import os
-import sys
 
 import atheris
 

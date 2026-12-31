@@ -1,6 +1,5 @@
 """Pi-hole: stats, the live query feed, and the scan panel, from fuzzed API replies."""
 import functools
-import sys
 
 import atheris
 

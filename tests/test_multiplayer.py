@@ -1,4 +1,4 @@
-"""Unit tests for core/multiplayer.py — state persistence, mode validation."""
+"""Unit tests for core/multiplayer.py: state persistence, mode validation."""
 
 import json
 import sys
