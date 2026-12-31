@@ -496,11 +496,11 @@
           if (own) siy += smItemH;
         }
         // Dashboard logos, one per player, no text. A logo with nothing to open (BLOCKER_DASHBOARD
-        // not http(s), or READ_ONLY) stays as a dim, inert indicator.
+        // not http(s)) stays as a dim, inert indicator.
         {
           let bx = smX + 8;
           for (const L of _links) {
-            const live = !window.READ_ONLY && /^https?:\/\//i.test(L.url);
+            const live = /^https?:\/\//i.test(L.url);
             const ib = HUD.iconBox(bx + 4, siy + (smLinkRowH - _iconRowH) / 2, _iconRowH, L.side);
             const hb = { x: bx, y: siy, w: L.w, h: smLinkRowH };
             const hov = live && S.mouseX >= hb.x && S.mouseX <= hb.x + hb.w && S.mouseY >= hb.y && S.mouseY <= hb.y + hb.h;

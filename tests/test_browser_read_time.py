@@ -230,6 +230,21 @@ def test_settings_menu_stays_on_screen(page: Page, w, h, two_player):
         assert next(i for i in items if i["key"] == "bg-mode")["hitbox"]["h"] == 28, "roomy screens keep the usual size"
 
 
+@pytest.mark.parametrize("read_only", [False, True])
+@pytest.mark.parametrize("two_player", [False, True], ids=["1p", "2p"])
+def test_logos_open_the_dashboards(page: Page, two_player, read_only):
+    """READ_ONLY only stops changes, so the logos still open each ad-blocker's web page, as in 1.8.0."""
+    _open(page, two_player=two_player, read_only=read_only)
+    page.evaluate("""() => { document.getElementById('pihole-link').dataset.href = 'http://one.example/';
+      window.P2_DASHBOARD = 'http://two.example/'; window.opened = []; window.open = url => { window.opened.push(url); return null; }; }""")
+    want = {"pihole-link": "http://one.example/", **({"pihole-link-2": "http://two.example/"} if two_player else {})}
+    for key, url in want.items():
+        items = _menu(page)["settingsItems"]
+        assert [i["key"] for i in items if i["key"].startswith("pihole-link")] == list(want)
+        _click(page, next(i for i in items if i["key"] == key)["hitbox"])
+        assert page.evaluate("() => window.opened.pop()") == url
+
+
 def test_top_row_works_on_a_sideways_phone(page: Page):
     _open(page, {"friendlies": True}, size={"width": 780, "height": 360})
     hb = next(i for i in _menu(page)["settingsItems"] if i["key"] == "friendlies")["hitbox"]
