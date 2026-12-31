@@ -4,6 +4,14 @@ All notable changes to ph-intercept are documented here.
 
 ---
 
+## [2.0.1] - 2026-12-30
+
+### Fixed
+
+- **Crackling sound on plain `http://` pages**
+
+---
+
 ## [2.0.0] - 2026-12-30
 
 Hear your network, draw your own ships, and fly them yourself.
