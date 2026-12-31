@@ -1,6 +1,5 @@
 """1.5.5: one-time setup warnings."""
 
-import json
 import logging
 import os
 import sys

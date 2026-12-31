@@ -1,7 +1,6 @@
 """The scan summary on its own: core.scan.summarize and resolve, with the Hypothesis rule from
 tests/test_properties.py (test_scan_summary_is_consistent) as the oracle, over the record shapes the
 module docstring promises (and a few it doesn't)."""
-import sys
 
 import atheris
 

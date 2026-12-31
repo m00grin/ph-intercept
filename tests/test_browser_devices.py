@@ -247,7 +247,7 @@ def test_fire_7_landscape_canvas_fills(device_page):
 
 
 def test_fire_hd8_landscape_canvas_fills(device_page):
-    """Fire HD 8 landscape: 1280 × 800 — the most common dashboard tablet."""
+    """Fire HD 8 landscape: 1280 × 800, the most common dashboard tablet."""
     page = device_page(viewport={"width": 1280, "height": 800}, has_touch=True)
     page.goto(BASE)
     page.wait_for_timeout(500)
@@ -650,7 +650,7 @@ def test_keyboard_esc_no_errors_on_touch_device(device_page):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Display preferences — prefers-reduced-motion
+# Display preferences: prefers-reduced-motion
 # ══════════════════════════════════════════════════════════════════════════════
 
 def test_reduced_motion_splash_still_completes(device_page):
@@ -714,7 +714,7 @@ def test_reduced_motion_fire_tablet(device_page):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-# Display preferences — prefers-color-scheme
+# Display preferences: prefers-color-scheme
 # ══════════════════════════════════════════════════════════════════════════════
 
 def test_dark_mode_no_js_errors(device_page):
@@ -891,7 +891,7 @@ def test_stats_recovers_after_transient_500(page: Page):
     _wait_game(page)
     page.wait_for_timeout(5000)  # stats poll every 1 s; need at least 2 calls
     assert len(call_count) >= 2, (
-        f"Stats not retried after 500 — only {len(call_count)} call(s)")
+        f"Stats not retried after 500, only {len(call_count)} call(s)")
 
 
 def test_stats_polled_continuously(page: Page):
@@ -912,7 +912,7 @@ def test_stats_polled_continuously(page: Page):
 
 
 def test_all_pihole_endpoints_down_game_still_runs(device_page):
-    """All Pi-hole API endpoints returning 500 — page loads, game is active."""
+    """All Pi-hole API endpoints returning 500, page loads, game is active."""
     page = device_page(viewport={"width": 1280, "height": 800})
     # Override every pihole route to 500 (registered after _apply_pihole_mocks,
     # so this wildcard wins per Playwright last-registration-wins semantics)
@@ -961,7 +961,7 @@ def test_stars_json_empty_no_js_errors(device_page):
 
 
 def test_stars_json_404_no_js_errors(device_page):
-    """stars-lite.json returning 404 — starfield skips gracefully, game runs."""
+    """stars-lite.json returning 404, starfield skips gracefully, game runs."""
     page = device_page(viewport={"width": 1280, "height": 800})
     page.route("**/stars-lite.json",
                lambda r: r.fulfill(status=404, body="not found"))
@@ -976,7 +976,7 @@ def test_stars_json_404_no_js_errors(device_page):
 
 
 def test_stars_json_malformed_no_js_errors(device_page):
-    """stars-lite.json returning invalid JSON — starfield skips, game runs."""
+    """stars-lite.json returning invalid JSON, starfield skips, game runs."""
     page = device_page(viewport={"width": 1280, "height": 800})
     page.route("**/stars-lite.json", lambda r: r.fulfill(
         status=200, content_type="application/json", body="}{not json"))
@@ -1071,7 +1071,7 @@ def test_visibility_change_on_fire_tablet(device_page):
 def test_rapid_resize_across_breakpoints_no_js_errors(page: Page):
     """
     Resize through all three HUD breakpoints (<480, <660, ≥660) several times
-    — no JS errors.
+   , no JS errors.
     """
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))

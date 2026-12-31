@@ -2,7 +2,6 @@
 blocking toggle, the query log, the second-instance check, and the scan. Written from
 the mutmut survivors of 2026-11-24."""
 import asyncio
-import json
 import logging
 import os
 import re

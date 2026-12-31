@@ -1,5 +1,4 @@
 """Blocky: stats from its REST API, and one query-log row at a time."""
-import sys
 
 import atheris
 

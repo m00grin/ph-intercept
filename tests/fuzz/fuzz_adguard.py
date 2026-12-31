@@ -1,5 +1,4 @@
 """AdGuard Home: stats, the live query feed, and the scan panel, from fuzzed API replies."""
-import sys
 
 import atheris
 import httpx

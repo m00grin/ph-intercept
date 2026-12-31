@@ -5,8 +5,6 @@ dashboard link or a log line."""
 import importlib
 import io
 import logging
-import re
-import sys
 
 import atheris
 

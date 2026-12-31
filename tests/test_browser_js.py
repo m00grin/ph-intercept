@@ -10,7 +10,7 @@ Requires the dev server running on http://localhost:8005.
 import json
 
 import pytest
-from playwright.sync_api import Page, Route
+from playwright.sync_api import Page
 
 BASE = "http://localhost:8005"
 
@@ -71,7 +71,7 @@ def test_sprite_cache(page: Page):
         assert("has positive width",   sp1.w > 0);
         assert("has positive height",  sp1.h > 0);
 
-        // Cache hit — same reference
+        // Cache hit: same reference
         const sp2 = getCachedSprite(BMP2x2, COLOR, GLOW, PX);
         assert("same args → cache hit (identical reference)", sp1 === sp2);
 
