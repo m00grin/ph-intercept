@@ -2523,9 +2523,9 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
         get onmessage() { return handler; },
         set onmessage(f) { handler = f; if (f) for (const m of held.splice(0)) f({ data: m }); },
       };
-      const made = { port, lead: 0.08, late: 0, connect: to => out.connect(to) };
+      const made = { port, lead: 0.08, late: 0, level: masterTarget, connect: to => out.connect(to) };
       const booked = () => Math.max(0, next / rate - c.currentTime) + asked * BLOCK / rate;
-      const pump = () => { if (c.state !== 'closed') while (booked() < made.lead) { asked++; worker.postMessage({ pull: BLOCK }); } };
+      const pump = () => { if (c.state !== 'closed') while (booked() < made.lead) { asked++; worker.postMessage({ pull: BLOCK, gain: CHIP_TRIM * made.level() }); } };
       worker.onmessage = e => {
         const d = e.data;
         if (d.m) {
@@ -2592,14 +2592,19 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
     // It replaced the browser's DynamicsCompressor, which (measured, offline) added +0.57 dB and 6 ms of delay.
     master = ctx.createGain();
     if (fadingIn) master.gain.value = 0;
+    const sawGuard = m => { guardSeen.tp = Math.max(guardSeen.tp, m.tp); guardSeen.red = Math.min(guardSeen.red, m.red); guardSeen.now = m.red; };
     if (worklet) {
       guard = new AudioWorkletNode(ctx, 'ph-guard', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
-      guard.port.onmessage = e => { if (e.data.op === 'guard') { guardSeen.tp = Math.max(guardSeen.tp, e.data.tp); guardSeen.red = Math.min(guardSeen.red, e.data.red); guardSeen.now = e.data.red; } };
+      guard.port.onmessage = e => { if (e.data.op === 'guard') sawGuard(e.data); };
     } else {
-      // Without a worklet: untouched up to the same ceiling, and flat above it.
-      const top = Math.pow(10, -1.2 / 20);
+      // Without a worklet the guard runs in the worker (spu-worker.js). This only catches what was already booked when
+      // the volume went up: untouched up to -1 dB, and flat above it. The guard aims 0.2 dB lower, so its work never gets here.
+      const top = Math.pow(10, -1 / 20);
       guard = ctx.createWaveShaper();
       guard.curve = Float32Array.from({ length: 4097 }, (_, k) => Math.max(-top, Math.min(top, k / 2048 - 1)));
+      // The louder of where the volume is and where it is going. A mood fading out has only its own fade to go by.
+      const mine = node, c = ctx, vol = master.gain;
+      node.level = () => Math.max(node === mine && ENGINE() === engineNow ? masterTarget() : 0, paths.has(vol) ? paths.get(vol)(c.currentTime) : 0);
     }
     node.connect(stage); stage.connect(master); master.connect(guard);
     // The output, stereo or summed to mono (a listening check: what a mono speaker or phone plays). The mono path
@@ -2620,6 +2625,7 @@ deep: (x, g, beat) => { if (beat === 0) pitched('horn', (GUN_TONES[chord] || GUN
         if (workletVersion !== WORKLET_VERSION) { failed = 'stale'; console.warn('SPU: worklet version', workletVersion, 'expected', WORKLET_VERSION); }
       }
       else if (m.op === 'status') { env.set(m.env); if (bedRunning) bedTick(Math.min(2000, m.dt || 20)); if (TAP) tapStatus(m, m.dt || 20); }
+      else if (m.op === 'guard') sawGuard(m);
       else if (m.op === 'error') console.warn('SPU:', m.message);
     };
     // Encoded instruments are kept per engine and rate: encoding the N64 set took about 0.9 s on the main
