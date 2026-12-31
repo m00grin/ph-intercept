@@ -148,6 +148,8 @@ def start_adguard(run: Run, version: str, name: str) -> Blocker:
     api = f"{web}/control"
     auth = ("admin", PASSWORD)
     wait(lambda: httpx.get(f"{api}/status", auth=auth, timeout=2).status_code == 200, what="AdGuard configured")
+    if resolver():   # its default is an outside server, which a VPN or a strict network may block
+        httpx.post(f"{api}/dns_config", json={"upstream_dns": [resolver()], "bootstrap_dns": [resolver()]}, auth=auth, timeout=30).raise_for_status()
     httpx.post(f"{api}/filtering/set_rules", json={"rules": [f"||{BLOCKED}^"]}, auth=auth, timeout=10).raise_for_status()
     httpx.post(f"{api}/rewrite/add", json={"domain": ALLOWED, "answer": ANSWER}, auth=auth, timeout=10).raise_for_status()
     return Blocker("adguard", version, name, f"http://{name}:3000", api,

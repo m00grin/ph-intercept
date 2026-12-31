@@ -2,6 +2,7 @@
 through quick clicking, failed downloads, and audio the browser holds until a tap."""
 import random
 import re
+from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page
@@ -113,6 +114,117 @@ def test_blocks_join_without_a_seam(page: Page):
       }
       return worst; }""")
     assert worst < 1e-4
+
+
+GUARD_IN = """() => {
+  const plug = AudioNode.prototype.connect, top = Math.pow(10, -1 / 20);
+  window.__guard = { peak: 0, over: 0, reads: 0, top };
+  AudioNode.prototype.connect = function (to, ...r) {
+    if (to instanceof WaveShaperNode) {
+      const an = this.context.createAnalyser(); an.fftSize = 32768; plug.call(this, an);
+      const b = new Float32Array(32768);
+      setInterval(() => { an.getFloatTimeDomainData(b); __guard.reads++;
+        for (const x of b) { const v = Math.abs(x); if (v > __guard.peak) __guard.peak = v; if (v > top) __guard.over++; } }, 200);
+    }
+    return plug.call(this, to, ...r);
+  };
+}"""
+
+
+GUARDED = """({ rate, gain, parts, worker, worklet }) => {
+  // The real spu-worker.js and the real guard, with a known sound in place of the chip.
+  const n = Math.round(rate * 3 / 512) * 512, x = new Float32Array(n), y = new Float32Array(n), want = new Float32Array(n);
+  for (const [from, to, amp, hz] of parts) for (let i = Math.round(from * rate); i < Math.min(n, to * rate); i++) x[i] = amp / gain * Math.sin(i * 2 * Math.PI * hz / rate);
+  let at = 0, Guard;
+  const self = { postMessage: m => { if (m.L) { y.set(m.L, at - 512); } }, location: { search: '' } };
+  class Chip { constructor() { this.port = {}; } process(_, [[L, R]]) { L.set(x.subarray(at, at + 128)); R.set(L); at += 128; } }
+  const load = () => new Function('AudioWorkletProcessor', 'registerProcessor', 'sampleRate', worklet)(self.AudioWorkletProcessor,
+    (name, kind) => { if (name === 'ph-guard') Guard = kind; self.registerProcessor(name, name === 'ph-spu' ? Chip : kind); }, rate);
+  new Function('self', 'importScripts', worker)(self, load);
+  self.onmessage({ data: { start: { rate, options: {} } } });
+  while (at < n) self.onmessage({ data: { pull: 512, gain } });
+  // What an https page does: the volume first, then the guard.
+  const g = new Guard(), loud = x.map(v => v * gain);
+  for (let i = 0; i < n; i += 128) g.process([[loud.subarray(i, i + 128), loud.subarray(i, i + 128)]], [[want.subarray(i, i + 128), new Float32Array(128)]]);
+  const late = Math.max(16, Math.round(rate * 0.001)), out = { touched: 0, peak: 0, apart: 0, settled: 0 };
+  for (let i = 0; i < n; i++) {
+    const same = i < late ? 0 : x[i - late];
+    if (y[i] !== same) { out.touched++; if (i > 2.6 * rate) out.settled = Math.max(out.settled, Math.abs(y[i] - same)); }
+    out.peak = Math.max(out.peak, Math.abs(y[i] * gain)); out.apart = Math.max(out.apart, Math.abs(y[i] * gain - want[i]));
+  }
+  return out;
+}"""
+SOUND = Path(__file__).resolve().parents[1] / "static/js/sound"
+
+
+def guarded(page, **sound):
+    page.goto("about:blank")
+    return page.evaluate(GUARDED, {**sound, "worker": (SOUND / "spu-worker.js").read_text(), "worklet": "\n".join((SOUND / f).read_text() for f in ("spu-tables.js", "spu-core.js", "n64-core.js", "spu-worklet.js"))})
+
+
+@pytest.mark.parametrize("rate", [44100, 48000, 96000])
+@pytest.mark.parametrize("gain", [0.05, 1, 2.6])
+def test_plain_http_leaves_everything_under_the_ceiling_alone(page: Page, rate, gain):
+    """The guard is not a volume cut: up to the ceiling, every sample comes out exactly as it went in."""
+    got = guarded(page, rate=rate, gain=gain, parts=[[0, 1, 0.1, 220], [1, 2, 0.85, 440], [2, 3, 0.4, 1000]])
+    assert got["touched"] == 0 and got["peak"] > 0.84, got
+
+
+@pytest.mark.parametrize("rate", [44100, 48000, 96000])
+@pytest.mark.parametrize("gain", [0.05, 1, 2.6])
+def test_plain_http_turns_peaks_down_the_way_https_does(page: Page, rate, gain):
+    """One loud half second in the middle: held under the ceiling, the same as an https page, then back to normal."""
+    got = guarded(page, rate=rate, gain=gain, parts=[[0, 1, 0.4, 220], [1, 1.5, 1.4, 440], [1.5, 3, 0.4, 220]])
+    assert got["touched"] > 0 and got["peak"] <= 0.875, got      # aims at -1.2 dB; the cutoff after it is at -1 dB, 0.891
+    assert got["apart"] < 1e-4, f"plain http and https differ: {got}"
+    assert got["settled"] * gain < 1e-5, f"the level did not come back: {got}"
+
+
+FIRE = """async ms => {
+  const t0 = performance.now();
+  for (let i = 0; performance.now() - t0 < ms; i++) {
+    const x = 0.3 + 0.4 * (i % 5) / 4, d = 'ad' + i % 9 + '.example';
+    PhSound.ship(d, i % 2 === 0, x, () => x, 1, 'tv');
+    PhSound.shot(d, x, { ship: 'protector', gunner: 4, held: 3000, gap: 110 });
+    PhSound.boom(d, x, 1, true);
+    await new Promise(r => setTimeout(r, 110));
+  } }"""
+
+
+@pytest.mark.parametrize("mood", MOODS)
+def test_plain_http_never_cuts_the_top_off_the_sound(page: Page, errors, mood):
+    """Everything on, full volume, and the gun at full power: louder than the ceiling, so the guard has to turn it
+    down smoothly. Anything over the ceiling after that is cut flat, which crackles."""
+    page.add_init_script(f"localStorage.setItem('ph_sound_mix', JSON.stringify({{scape: '{mood}'}}))")
+    visit(page, before=(NO_WORKLET, GUARD_IN))
+    switch(page)
+    wait_on(page)
+    page.wait_for_timeout(2500)
+    page.evaluate(FIRE, 9000)
+    page.wait_for_timeout(400)
+    seen, guard = page.evaluate("() => window.__guard"), page.evaluate("() => PhSound.debug().guard")
+    assert page.evaluate("() => PhSound.debug().path") == "worker" and seen["reads"] > 20
+    assert seen["over"] == 0 and seen["peak"] <= seen["top"], seen
+    assert guard["truePeakDb"] > -1.2, f"not loud enough to test the guard: {guard}"
+    assert not errors
+
+
+def test_plain_http_stays_under_the_ceiling_through_a_mood_switch(page: Page, errors):
+    """The mood fading out is louder than the one coming in, so it has to be held to its own volume."""
+    page.add_init_script("localStorage.setItem('ph_sound_mix', JSON.stringify({scape: 'crystal'}))")
+    visit(page, before=(NO_WORKLET, GUARD_IN))
+    switch(page)
+    wait_on(page)
+    page.wait_for_timeout(2500)
+    page.evaluate("ms => { window.__fired = (" + FIRE + ")(ms); }", 9000)
+    page.wait_for_timeout(3000)
+    page.locator("#settings-win").get_by_text(re.compile("deep space", re.I)).first.click()
+    page.evaluate("() => window.__fired")
+    page.wait_for_timeout(400)
+    assert page.evaluate("() => PhSound.debug().scape") == "deep"
+    seen = page.evaluate("() => window.__guard")
+    assert seen["over"] == 0 and seen["reads"] > 20, seen
+    assert not errors
 
 
 def test_plain_http_keeps_up_while_the_page_is_busy(page: Page):

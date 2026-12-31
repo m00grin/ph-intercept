@@ -1,7 +1,7 @@
 name: ph-intercept
 services:
   ph-intercept:
-    image: m00grin/ph-intercept:2.0.0
+    image: m00grin/ph-intercept:2.0.1
     container_name: ph-intercept
     restart: unless-stopped
     network_mode: bridge
@@ -147,10 +147,10 @@ x-casaos:
     - amd64
     - arm64
     - arm
-  version: "2.0.0"
+  version: "2.0.1"
   update_at: "2026-12-30"
   release_notes:
-    en_US: "Added: Sound; The hangar; Gunner mode; Arwing; ADMIN_KEY; Settings window; Tests in the repo. Changed: Scans; Ship selector on short screens; Dependency bump."
+    en_US: "Fixed: Crackling sound on plain http:// pages."
   website: https://hub.docker.com/r/m00grin/ph-intercept
   repo: https://github.com/m00grin/ph-intercept
   support: https://github.com/m00grin/ph-intercept/issues
