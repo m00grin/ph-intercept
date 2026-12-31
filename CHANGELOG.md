@@ -10,7 +10,7 @@ Hear your network, draw your own ships, and fly them yourself.
 
 ### Added
 
-- **Sound** -- your DNS traffic, played live as music on models of three old consoles' sound hardware. No recordings: every instrument is built in your browser. Pick a mood: Nebula (PlayStation), Deep space (PlayStation 2), or Crystal (Nintendo 64). Off until you turn it on, and nothing is downloaded for it until then. See [Sound](docs/using.md#sound).
+- **Sound** -- your DNS traffic, played live as music on working models of three consoles' sound hardware, down to the sample compression and reverb. No recordings: every instrument is built from math in your browser. Pick a mood: Nebula (two PlayStation SPUs), Deep space (the PlayStation 2's SPU2), or Crystal (the Nintendo 64's RSP). Off until you turn it on, and nothing is downloaded for it until then. See [Sound](docs/using.md#sound).
 - **The hangar** -- draw your own ships, add guns and engines, then fly them. Keep up to 12, and export or import them as files. It started from [@Conargle](https://github.com/Conargle)'s [ship creator](https://github.com/Conargle/ph-intercept-ship-creator). See [The hangar](docs/using.md#the-hangar).
 - **Gunner mode** -- fly the ship and shoot the blocked queries yourself. Off by default (not on phones or tablets yet). By [@Harsh-741-hash](https://github.com/Harsh-741-hash). See [Gunner mode](docs/using.md#gunner-mode). ([#66](https://github.com/m00grin/ph-intercept/issues/66), [#78](https://github.com/m00grin/ph-intercept/pull/78))
 - **Arwing** -- the ship from Star Fox, drawn by [@andrewmsprague](https://github.com/andrewmsprague). Fly it with the Crystal mood on, which uses the reverb from Star Fox 64.
