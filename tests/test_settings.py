@@ -612,7 +612,7 @@ def test_missing_secret_file_says_why(tmp_path):
     ("http://h:5380/login.html?x=1#y", "http://h:5380"), ("http://h/API/", "http://h"), ("http://h/apis", "http://h/apis"),
     ("http://h///", "http://h"), ("http://h/pihole", "http://h/pihole"),
 ])
-def test_root_url(url, root):
+def test_root_url_odd_endings(url, root):
     assert S.root_url(url) == root
 
 
@@ -652,7 +652,6 @@ def test_unknown_provider_falls_back_to_pihole():
 # ── First boot: calm while the ad-blocker starts ─────────────────────────────
 
 def _story(caplog):
-    import logging
     return [(r.levelno, r.getMessage()) for r in caplog.records if r.name == "ph-intercept"]
 
 

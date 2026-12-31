@@ -210,8 +210,7 @@ async def test_an_ad_blocker_still_being_found_answers_every_call(tmp_path):
 @pytest.mark.parametrize("provider", PROVIDERS)
 async def test_a_poller_outlives_an_error(provider, slot, tmp_path):
     side = Side(provider, slot, tmp_path)
-    q = asyncio.Queue()
-    side.surface.add_ws_client(q)
+    q = await side.connect()
     calls = []
 
     def boom(*_a, **_k):
@@ -221,11 +220,15 @@ async def test_a_poller_outlives_an_error(provider, slot, tmp_path):
     saved = {n: getattr(side.module, n) for n in names}
     for n in names:
         setattr(side.module, n, boom)
-    side.fake.push("a.example", "10.0.0.2", "tv", "blocked") if hasattr(side.fake, "push") else None
+    side.fake.add("lost.example", "blocked")
     await side.ticks(4)
+    assert calls, "nothing failed, so nothing was tested"
     for n, f in saved.items():
         setattr(side.module, n, f)
-    await side.ticks(2)       # still there, still working
+    side.drain(q)
+    side.fake.add("next.example", "blocked")
+    await side.ticks(6)
+    assert "next.example" in [e["domain"] for e in side.drain(q)], "the poller never came back"
 
 
 @pytest.mark.asyncio
