@@ -258,10 +258,10 @@ import subprocess as sp  # noqa: E402
 import yaml  # noqa: E402
 
 PORTS = {"pihole": 80, "adguard": 3000, "technitium": 5380, "blocky": 4000, "telltale": 8053}
-COMPOSES = [(tag, f, p) for tag in ("v1.8.0", "v1.7.3", "v1.7.2", "v1.7.1", "v1.7.0", "v1.6.0", "v1.5.8")
+COMPOSES = [(tag, f, p) for tag in ("v2.0.0", "v1.8.0", "v1.7.3", "v1.7.2", "v1.7.1", "v1.7.0", "v1.6.0", "v1.5.8")
             for f, p in (("compose.yaml", "pihole"), ("adguard/compose.yaml", "adguard"),
                          ("technitium/compose.yaml", "technitium"))]
-COMPOSES += [("v1.8.0", f"docs/setup/{p}-compose.yaml", p) for p in ("blocky", "telltale")]
+COMPOSES += [(tag, f"docs/setup/{p}-compose.yaml", p) for tag in ("v2.0.0", "v1.8.0") for p in ("blocky", "telltale")]
 
 
 def fill(value: str, b) -> str:
